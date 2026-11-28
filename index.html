@@ -11,6 +11,19 @@
 <script src="https://cdn.tailwindcss.com/3.4.17"></script>
 <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.js"></script>
 <style>
+@media (max-width: 640px) {
+  .ar-boss-stage {
+    height: 360px !important;
+    min-height: 360px !important;
+  }
+  .ar-boss-media {
+    width: 100% !important;
+    height: 100% !important;
+    object-fit: cover !important;
+    object-position: center !important;
+    transform: scale(1.0);
+  }
+}
 :root{color-scheme:dark;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
 html{scroll-padding-top:env(safe-area-inset-top,0px)}
 body{background:#040d1a;color:#e8f6ff;font-family:'Chakra Petch',system-ui,sans-serif;min-height:100vh;overflow-x:hidden}
