@@ -1149,13 +1149,13 @@ function getMyWeekStats(s){
   }else if(['esteira','passadeira','bicicleta','eliptica','escadas','cardio (20/30min)'].includes(n)){
    (e.s||[]).forEach(([w,r])=>{
     if((n==='esteira'||n==='passadeira')&&+w>0)wkKm+=(+w||0);
-    else wkCardioEq+=xpE({n:e.n,s:[[w,r]]},swt(x))*5;
+    else wkCardioEq+=xpE({n:e.n,s:[[w,r]]},swt(x))*15;
    });
   }
  }));
  wkKm=Math.round(wkKm*10)/10;
  const kg=+D.p.kg||65;
- const rel=Math.round(((wkVol+wkKm*150+wkCardioEq)/kg)*10)/10;
+ const rel=Math.round((((wkVol+wkKm*500+wkCardioEq)/kg)*1.35)*10)/10;
  return{wk,wkTrades:duelSS.length,wkVol,wkXP,wkKm,kg,rel};
 }
 /* === NOTIFICAÇÕES PUSH EM SEGUNDO PLANO (ONESIGNAL) === */
