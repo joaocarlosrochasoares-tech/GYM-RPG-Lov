@@ -1159,6 +1159,10 @@ function getMyWeekStats(s){
   const n=nz(e.n);
   if(n==='corrida'||n==='corrida continua'||n==='cooper'||n==='marcha'){
    (e.s||[]).forEach(([w])=>{wkKm+=(n==='cooper'?(+w||0)/1000:(+w||0))});
+}else if(n==='series 400m'){
+   (e.s||[]).forEach(([,r])=>{wkKm+=((+r||0)*0.4)});
+  }else if(n==='lunges'){
+   wkCardioEq+=volE(e,swt(x))+xpE(e,swt(x))*15;
   }else if(['esteira','passadeira','bicicleta','eliptica','escadas','cardio (20/30min)'].includes(n)){
    (e.s||[]).forEach(([w,r])=>{
     if((n==='esteira'||n==='passadeira')&&+w>0)wkKm+=(+w||0);
