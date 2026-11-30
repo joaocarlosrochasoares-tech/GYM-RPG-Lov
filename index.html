@@ -2049,8 +2049,8 @@ function mountArena(){
     loadFighterMedia('tugVidR', 'tugImgR', ARENA_CFG.joaoBase, fbR, true);
 
     document.getElementById('tugStats').innerHTML = `
-      <div class="tug-stat-box"><strong style="color:${meCol}">${esc(DUO.me)} (Tu)</strong><br>Nv ${s.lv} · 🔥 ${s.stk}d · ${my.wkTrades} treinos</div>
-      <div class="tug-stat-box" style="text-align:right"><strong style="color:${rvCol}">${esc(p ? p.name : 'Parceiro')}</strong><br>Nv ${p ? p.lv : '—'} · 🔥 ${p ? p.stk : 0}d · ${peerActive ? (p.wkTrades||0) : 0} treinos</div>`;
+      <div class="tug-stat-box"><strong style="color:${meCol}">${esc(DUO.me)} (Tu)</strong><br>Nv ${s.lv} · 🔥 ${s.stk}d · ${my.wkTrades} treinos<div class="text-[10px] text-[#ffd166] font-bold mt-0.5">⚖️ Esforço: ${fm(my.rel)}× (${myPct}%)</div></div>
+      <div class="tug-stat-box" style="text-align:right"><strong style="color:${rvCol}">${esc(p ? p.name : 'Parceiro')}</strong><br>Nv ${p ? p.lv : '—'} · 🔥 ${p ? p.stk : 0}d · ${peerActive ? (p.wkTrades||0) : 0} treinos<div class="text-[10px] text-[#ffd166] font-bold mt-0.5">⚖️ Esforço: ${fm(pRel)}× (${100 - myPct}%)</div></div>`;
   }
 }
 
