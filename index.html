@@ -1965,13 +1965,17 @@ function vArena(){
     </div>
 
     <div class="tug-card">
-     <div class="tug-top">
-        <span>⚡ Choque Semanal · ${esc(leader === 'Empate' ? 'Empate' : leader + ' na frente')}</span>
+      <div class="tug-top">
+        <span>${weekEnded ? (leader === 'Empate' ? '🤝 Fim de Semana · Empate' : '🏆 Vencedor: ' + esc(leader)) : '⚡ Choque Semanal · ' + esc(leader === 'Empate' ? 'Empate' : leader + ' na frente')}</span>
         <div class="flex items-center gap-1.5">
-          <span id="tugCupBadge" class="tug-cup">🏆 ${myPct}% – ${100 - myPct}%</span>
+          <span id="tugCupBadge" class="tug-cup">🏆 ${weekEnded ? 50 : myPct}% – ${weekEnded ? 50 : 100 - myPct}%</span>
           <button class="g text-[11px] py-0.5 px-2" onclick="duoPushWorkout(null,null,S()).then(()=>duoPoll(true)).then(()=>R())">🔄</button>
         </div>
       </div>
+      ${weekEnded ? `<div class="text-center text-xs font-bold text-[#ffd166] bg-amber-500/15 border border-amber-400/35 rounded-lg py-1.5 px-2 mb-2">
+        ${leader === 'Empate' ? '🤝 A semana terminou empatada!' : `🏆 ${esc(leader)} venceu o Cabo de Guerra desta semana!`}
+        <div class="text-[10px] font-normal text-zinc-300 mt-0.5">Cabo de Guerra a zeros no fim de semana · recomeça Segunda-feira</div>
+      </div>` : ''}
       <div id="tugArena" class="tug-arena">
         <div class="tug-grid"></div>
         <div id="tugLeftBar" class="tug-side-l" style="width:50%"></div>
@@ -1983,7 +1987,7 @@ function vArena(){
           <video id="tugVidR" class="tug-fighter right" autoplay loop muted playsinline style="display:none"></video>
           <img id="tugImgR" class="tug-fighter right" style="display:none" alt="">
         </div>
-        <div class="tug-pcts"><span id="tugPctL">${myPct}%</span><span id="tugPctR">${100 - myPct}%</span></div>
+        <div class="tug-pcts"><span id="tugPctL">${weekEnded ? 50 : myPct}%</span><span id="tugPctR">${weekEnded ? 50 : 100 - myPct}%</span></div>
       </div>
       <div id="tugStats" class="tug-stats"></div>
     </div>
@@ -2036,8 +2040,13 @@ function mountArena(){
     const rvCol = ARENA_CFG.joaoCol;
     arena.style.setProperty('--me-col', meCol);
     arena.style.setProperty('--rv-col', rvCol);
+    const dow = new Date().getDay(), weekEnded = (dow === 6 || dow === 0);
     const totRel = my.rel + pRel;
-    const pct = totRel > 0 ? Math.min(92, Math.max(8, Math.round((my.rel / totRel) * 100))) : 50;
+    const pct = weekEnded ? 50 : (totRel > 0 ? Math.min(92, Math.max(8, Math.round((my.rel / totRel) * 100))) : 50);
+    const showMyRel = weekEnded ? 0 : my.rel;
+    const showPRel = weekEnded ? 0 : pRel;
+    const showMyTr = weekEnded ? 0 : my.wkTrades;
+    const showPTr = weekEnded ? 0 : (peerActive ? (p.wkTrades || 0) : 0);
     const visualPos = Math.max(20, Math.min(80, pct));
     document.getElementById('tugLeftBar').style.width = visualPos + '%';
     document.getElementById('tugRightBar').style.width = (100 - visualPos) + '%';
@@ -2049,8 +2058,8 @@ function mountArena(){
     loadFighterMedia('tugVidR', 'tugImgR', ARENA_CFG.joaoBase, fbR, true);
 
     document.getElementById('tugStats').innerHTML = `
-      <div class="tug-stat-box"><strong style="color:${meCol}">${esc(DUO.me)} (Tu)</strong><br>Nv ${s.lv} · 🔥 ${s.stk}d · ${my.wkTrades} treinos<div class="text-[10px] text-[#ffd166] font-bold mt-0.5">⚖️ Esforço: ${fm(my.rel)}× (${pct}%)</div></div>
-      <div class="tug-stat-box" style="text-align:right"><strong style="color:${rvCol}">${esc(p ? p.name : 'Parceiro')}</strong><br>Nv ${p ? p.lv : '—'} · 🔥 ${p ? p.stk : 0}d · ${peerActive ? (p.wkTrades||0) : 0} treinos<div class="text-[10px] text-[#ffd166] font-bold mt-0.5">⚖️ Esforço: ${fm(pRel)}× (${100 - pct}%)</div></div>`;
+      <div class="tug-stat-box"><strong style="color:${meCol}">${esc(DUO.me)} (Tu)</strong><br>Nv ${s.lv} · 🔥 ${s.stk}d · ${showMyTr} treinos<div class="text-[10px] text-[#ffd166] font-bold mt-0.5">⚖️ Esforço: ${fm(showMyRel)}× (${pct}%)</div></div>
+      <div class="tug-stat-box" style="text-align:right"><strong style="color:${rvCol}">${esc(p ? p.name : 'Parceiro')}</strong><br>Nv ${p ? p.lv : '—'} · 🔥 ${p ? p.stk : 0}d · ${showPTr} treinos<div class="text-[10px] text-[#ffd166] font-bold mt-0.5">⚖️ Esforço: ${fm(showPRel)}× (${100 - pct}%)</div></div>`;
   }
 }
 
