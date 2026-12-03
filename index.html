@@ -1833,22 +1833,24 @@ function loadBossMedia(bossNumber, tier){
       vid.style.display = 'block';
       vid.play().catch(()=>{});
     } else {
-    vid.style.display = 'none';
-  img.style.display = 'none';
+      vid.style.display = 'none';
+      img.src = c.src;
+      img.style.display = 'block';
+    }
+    return;
+  }
 
-  const candidates = [
-    { type:'vid', src: basePath + '.mp4' },
-    { type:'img', src: basePath + '.webp' },
-    { type:'img', src: basePath + '.jpg' },
-    { type:'img', src: basePath + '.png' }
-  ];
-
+  const maxT = Math.min(5, Math.max(1, tier || 1));
+  const candidates = [];
+  for(let t = maxT; t >= 1; t--){
+    candidates.push({ type:'vid', src:`media/boss_${bossNumber}_t${t}.mp4` });
+    candidates.push({ type:'img', src:`media/boss_${bossNumber}_t${t}.webp` });
+    candidates.push({ type:'img', src:`media/boss_${bossNumber}_t${t}.jpg` });
+    candidates.push({ type:'img', src:`media/boss_${bossNumber}_t${t}.png` });
+  }
   let i = 0;
   function tryNext(){
-    if(i >= candidates.length){
-      if(fallbackPhoto){ img.src = fallbackPhoto; img.style.display = 'block'; }
-      return;
-    }
+    if(i >= candidates.length) return;
     const c = candidates[i++];
     if(c.type === 'vid'){
       vid.onerror = tryNext;
