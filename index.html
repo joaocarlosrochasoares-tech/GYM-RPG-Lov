@@ -1798,44 +1798,106 @@ function getTierStyle(tier){
   return TIER_STYLES[idx];
 }
 
+const _mediaCache = {};
+
+function keepVideoAlive(vid){
+  if(!vid || vid._aliveBound) return;
+  vid._aliveBound = true;
+  vid.muted = true;
+  vid.defaultMuted = true;
+  vid.playsInline = true;
+  vid.loop = true;
+  const nudge = () => {
+    if(V === 'a' && vid.style.display !== 'none' && vid.paused){
+      vid.play().catch(()=>{});
+    }
+  };
+  vid.addEventListener('ended', () => { vid.currentTime = 0; nudge(); });
+  vid.addEventListener('stalled', nudge);
+  vid.addEventListener('pause', () => setTimeout(nudge, 150));
+}
+
+// Carrega o Boss com cache (evita repetir 404s) e sem travar
 function loadBossMedia(bossNumber, tier){
   const vid = document.getElementById('arBossVid');
   const img = document.getElementById('arBossImg');
   if(!vid || !img) return;
-  const maxT = Math.min(5, Math.max(1, tier || 1));
-  const candidates = [];
-  for(let t = maxT; t >= 1; t--){
-    candidates.push({ type:'vid', src:`media/boss_${bossNumber}_t${t}.mp4` });
-    candidates.push({ type:'img', src:`media/boss_${bossNumber}_t${t}.webp` });
-    candidates.push({ type:'img', src:`media/boss_${bossNumber}_t${t}.jpg` });
-    candidates.push({ type:'img', src:`media/boss_${bossNumber}_t${t}.png` });
-  }
+  keepVideoAlive(vid);
+
+  const cacheKey = `boss_${bossNumber}_${tier}`;
+  if(_mediaCache[cacheKey]){
+    const c = _mediaCache[cacheKey];
+    if(c.type === 'vid'){
+      img.style.display = 'none';
+      if(vid.getAttribute('src') !== c.src){ vid.src = c.src; vid.load(); }
+      vid.style.display = 'block';
+      vid.play().catch(()=>{});
+    } else {
+    vid.style.display = 'none';
+  img.style.display = 'none';
+
+  const candidates = [
+    { type:'vid', src: basePath + '.mp4' },
+    { type:'img', src: basePath + '.webp' },
+    { type:'img', src: basePath + '.jpg' },
+    { type:'img', src: basePath + '.png' }
+  ];
+
   let i = 0;
   function tryNext(){
-    if(i >= candidates.length) return;
+    if(i >= candidates.length){
+      if(fallbackPhoto){ img.src = fallbackPhoto; img.style.display = 'block'; }
+      return;
+    }
     const c = candidates[i++];
     if(c.type === 'vid'){
       vid.onerror = tryNext;
-      vid.onloadeddata = () => { img.style.display='none'; vid.style.display='block'; vid.play().catch(()=>{}); };
-      vid.src = c.src; vid.load();
+      vid.onloadeddata = () => {
+        _mediaCache[cacheKey] = c;
+        img.style.display = 'none';
+        vid.style.display = 'block';
+        vid.play().catch(()=>{});
+      };
+      vid.src = c.src;
+      vid.load();
     } else {
       img.onerror = tryNext;
-      img.onload = () => { vid.style.display='none'; img.style.display='block'; };
+      img.onload = () => {
+        _mediaCache[cacheKey] = c;
+        vid.style.display = 'none';
+        img.style.display = 'block';
+      };
       img.src = c.src;
     }
   }
   tryNext();
 }
 
+// Carrega os lutadores direto no elemento (sem vídeo probe duplicado) + cache
 function loadFighterMedia(vidId, imgId, basePath, fallbackPhoto, mirror){
   const vid = document.getElementById(vidId);
   const img = document.getElementById(imgId);
   if(!vid || !img) return;
+  keepVideoAlive(vid);
 
   vid.classList.toggle('mirror', !!mirror);
   img.classList.toggle('mirror', !!mirror);
 
-  // Mostra logo a foto de fallback enquanto verifica o vídeo/foto tug_*
+  if(_mediaCache[basePath]){
+    const c = _mediaCache[basePath];
+    if(c.type === 'vid'){
+      img.style.display = 'none';
+      if(vid.getAttribute('src') !== c.src){ vid.src = c.src; vid.load(); }
+      vid.style.display = 'block';
+      vid.play().catch(()=>{});
+    } else {
+      vid.style.display = 'none';
+      img.src = c.src;
+      img.style.display = 'block';
+    }
+    return;
+  }
+
   vid.style.display = 'none';
   img.style.display = 'block';
   img.src = fallbackPhoto || '';
@@ -1852,27 +1914,23 @@ function loadFighterMedia(vidId, imgId, basePath, fallbackPhoto, mirror){
     if(i >= candidates.length) return;
     const c = candidates[i++];
     if(c.type === 'vid'){
-      const probe = document.createElement('video');
-      probe.muted = true;
-      probe.playsInline = true;
-      probe.onloadeddata = () => {
+      vid.onerror = tryNext;
+      vid.onloadeddata = () => {
+        _mediaCache[basePath] = c;
         img.style.display = 'none';
-        vid.src = c.src;
         vid.style.display = 'block';
         vid.play().catch(()=>{});
       };
-      probe.onerror = tryNext;
-      probe.src = c.src;
-      probe.load();
+      vid.src = c.src;
+      vid.load();
     } else {
-      const probe = new Image();
-      probe.onload = () => {
+      img.onerror = tryNext;
+      img.onload = () => {
+        _mediaCache[basePath] = c;
         vid.style.display = 'none';
-        img.src = c.src;
         img.style.display = 'block';
       };
-      probe.onerror = tryNext;
-      probe.src = c.src;
+      img.src = c.src;
     }
   }
   tryNext();
@@ -1880,7 +1938,7 @@ function loadFighterMedia(vidId, imgId, basePath, fallbackPhoto, mirror){
 function stopBossCanvas(){
   if(_bossAnimId){ cancelAnimationFrame(_bossAnimId); _bossAnimId = null; }
 }
-
+// Canvas do Boss otimizado (sem shadowBlur pesado que travava os vídeos)
 function startBossCanvas(tier){
   stopBossCanvas();
   const cv = document.getElementById('arBossCanvas');
@@ -1889,30 +1947,31 @@ function startBossCanvas(tier){
   const st = getTierStyle(tier);
   cv.width = cv.clientWidth || 320;
   cv.height = cv.clientHeight || 400;
-  const pts = Array.from({ length: st.sparks }, () => ({
+  const pts = Array.from({ length: Math.min(45, st.sparks) }, () => ({
     x: Math.random() * cv.width, y: Math.random() * cv.height,
-    r: 1 + Math.random() * (tier >= 4 ? 2.6 : 1.9),
+    r: 1 + Math.random() * (tier >= 4 ? 2.4 : 1.8),
     vy: (0.4 + Math.random() * 1.2) * st.speed,
     vx: (Math.random() - 0.5) * 0.7 * st.speed,
     a: 0.25 + Math.random() * 0.75
   }));
   function tick(){
     ctx.clearRect(0, 0, cv.width, cv.height);
+    ctx.fillStyle = st.col;
     for(const p of pts){
       p.y -= p.vy; p.x += p.vx;
       if(p.y < -6){ p.y = cv.height + 6; p.x = Math.random() * cv.width; }
       if(p.x < -6) p.x = cv.width + 6;
       if(p.x > cv.width + 6) p.x = -6;
-      ctx.beginPath(); ctx.arc(p.x, p.y, p.r, 0, Math.PI * 2);
-      ctx.fillStyle = st.col; ctx.globalAlpha = p.a;
-      ctx.shadowBlur = 10; ctx.shadowColor = st.col; ctx.fill();
+      ctx.globalAlpha = p.a;
+      ctx.beginPath();
+      ctx.arc(p.x, p.y, p.r, 0, Math.PI * 2);
+      ctx.fill();
     }
     ctx.globalAlpha = 1;
     _bossAnimId = requestAnimationFrame(tick);
   }
   tick();
 }
-
 function vArena(){
   if(!DUO.url){
     return `<div class="c space-y-2" style="border-color:rgba(255,204,51,.45)">
@@ -2070,5 +2129,22 @@ function setArenaSub(mode){
   document.getElementById('arTrophyPanel').style.display = mode === 'trophy' ? 'grid' : 'none';
   document.getElementById('arFeedPanel').style.display = mode === 'feed' ? 'block' : 'none';
 }
+function preloadArenaMedia(){
+  if(!DUO || !DUO.url) return;
+  const wk = wkn(dnum(td()));
+  const bossNum = (Math.abs(wk) % BOSSES.length) + 1;
+  const tier = Math.min(5, Math.max(1, +DUO.bossTier || 1));
+
+  // Pré-carrega os vídeos dos dois lutadores e do Boss atual sem travar o Herói
+  const urls = [
+    ARENA_CFG.joaoBase + '.mp4',
+    ARENA_CFG.midinaBase + '.mp4',
+    `media/boss_${bossNum}_t${tier}.mp4`
+  ];
+  urls.forEach(src => {
+    fetch(src, { cache: 'force-cache' }).catch(() => {});
+  });
+}
+setTimeout(preloadArenaMedia, 1500);
 </script>
 </body></html>
