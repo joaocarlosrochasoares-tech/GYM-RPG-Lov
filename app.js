@@ -1000,7 +1000,7 @@ function playRestBeep() {
 }
 
 function startRest(sec) {
-  unlockAudio(); // Desbloqueia o áudio no telemóvel no momento do clique
+  unlockAudio();
   clearInterval(restTimer);
   restSec = sec;
   restEnd = Date.now() + sec * 1000;
@@ -1037,16 +1037,6 @@ function updateRestUI() {
   bar.classList.toggle('active', restSec > 0);
   val.textContent = fmtRest(restSec);
   if (stp) stp.classList.toggle('hidden', restSec <= 0);
-}
-  }, 1000);
-}
-function stopRest() { clearInterval(restTimer); restTimer = null; restSec = 0; updateRestUI(); }
-function fmtRest(s) { return s > 0 ? `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}` : '0:00'; }
-function updateRestUI() {
-  const bar = $('#restBar'), val = $('#restVal');
-  if (!bar || !val) return;
-  bar.classList.toggle('active', restSec > 0);
-  val.textContent = fmtRest(restSec);
 }
 
 function last(n) {

@@ -489,18 +489,7 @@ h1, h2, h3, .hud-font, .ar-boss-name, .hero-lv {
 
 .av-cover { object-fit: cover; }
 .av-blue { filter: url(#blueShift); }
-.hero-box {
-  position: relative;
-  isolation: isolate;
-  margin: 12px auto 0;
-  width: 100%;
-  max-width: 340px;
-  aspect-ratio: 2 / 3;
-  border-radius: 18px;
-  overflow: hidden;
-  background: var(--hero-bg);
-  border: 1px solid var(--border-hi);
-}
+
 #iV {
   -webkit-mask-image:
     linear-gradient(to right, transparent 0%, transparent 7%, #000 16%, #000 84%, transparent 93%, transparent 100%),
