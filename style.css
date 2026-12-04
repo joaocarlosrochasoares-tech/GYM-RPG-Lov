@@ -1,5 +1,5 @@
 /* ==========================================================================
-   GYM RPG v4.0 — Unified Design System (João & Midina)
+   GYM RPG v4.1 — Unified Design System (João & Midina)
    Partilhado entre os dois repositórios · Tema controlado por [data-theme]
    ========================================================================== */
 
@@ -683,7 +683,7 @@ h1, h2, h3, .hud-font, .ar-boss-name, .hero-lv {
   -webkit-backdrop-filter: blur(12px);
   border: 1px solid var(--border-hi);
   border-radius: 16px;
-  padding: 10px 12px;
+  padding: 9px 11px;
   box-shadow: 0 10px 30px rgba(0, 0, 0, 0.55);
 }
 
@@ -1259,6 +1259,54 @@ details.c summary::-webkit-details-marker { display: none; }
 @keyframes toastIn {
   from { opacity: 0; transform: translateY(8px); }
   to { opacity: 1; transform: translateY(0); }
+}
+
+/* Topbar Rest Chip */
+.chip-rest {
+  color: var(--accent-ink);
+  background: var(--accent);
+  border-color: transparent;
+  box-shadow: 0 0 12px rgba(var(--accent-rgb), 0.5);
+  font-family: 'Chakra Petch', sans-serif;
+  animation: arPulse 1.6s infinite ease-in-out;
+}
+
+/* Temporizador Flutuante no Workout Dock */
+.dock-rest {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding-bottom: 8px;
+}
+
+.dock-rest.active .rest-time-sm {
+  color: var(--accent);
+  text-shadow: 0 0 10px rgba(var(--accent-rgb), 0.55);
+}
+
+.rest-time-sm {
+  font-family: 'Chakra Petch', sans-serif;
+  font-size: 17px;
+  font-weight: 700;
+  color: var(--text-dim);
+  min-width: 46px;
+}
+
+/* Taça Anual na Arena */
+.tug-annual-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  flex-wrap: wrap;
+  font-size: 11px;
+  padding: 6px 10px;
+  margin-bottom: 8px;
+  border-radius: 10px;
+  background: var(--bg-surface-2);
+  border: 1px solid rgba(250, 204, 21, 0.24);
+  color: var(--text-dim);
 }
 
 /* Responsivo (Telemóvel) */

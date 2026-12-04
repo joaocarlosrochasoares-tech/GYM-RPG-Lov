@@ -1,5 +1,5 @@
 /* ==========================================================================
-   GYM RPG v4.0 — Motor Partilhado (João & Midina)
+   GYM RPG v4.1 — Motor Partilhado (João & Midina)
    Lê toda a configuração específica a partir de window.PROFILE (config.js)
    ========================================================================== */
 'use strict';
@@ -60,7 +60,7 @@ let subA = 'trophy';  // 'trophy' Troféus | 'feed' Atividade
 let day = DN[0], face = 'video', pe = 0, rng = 0, draft = {}, dv = '', rs = 0;
 let ch = null, rch = null, pm0 = 1, CK = 1, tmpEx = {}, cPick = 0;
 let runOff = 0, runMode = 'm';
-let hf = '', hdi = -1;
+let hf = '', hdi = -1, editIdx = -1, exChart = '__MAIN__';
 
 const CARDIO_OPTS = ['ESTEIRA', 'BICICLETA', 'ELÍPTICA', 'ESCADAS', 'CORRIDA'];
 const isCardioExtra = n => ['esteira', 'passadeira', 'bicicleta', 'eliptica', 'escadas', 'corrida', 'corrida continua'].includes(nz(n));
@@ -1032,11 +1032,18 @@ function fmtRest(s) {
 }
 
 function updateRestUI() {
+  const txt = fmtRest(restSec);
   const bar = $('#restBar'), val = $('#restVal'), stp = $('#restStop');
-  if (!bar || !val) return;
-  bar.classList.toggle('active', restSec > 0);
-  val.textContent = fmtRest(restSec);
-  if (stp) stp.classList.toggle('hidden', restSec <= 0);
+  if (bar && val) {
+    bar.classList.toggle('active', restSec > 0);
+    val.textContent = txt;
+    if (stp) stp.classList.toggle('hidden', restSec <= 0);
+  }
+  const topChip = $('#topRestChip'), topVal = $('#topRestVal');
+  if (topChip && topVal) {
+    topChip.classList.toggle('hidden', restSec <= 0);
+    topVal.textContent = txt;
+  }
 }
 
 function last(n) {
@@ -1078,21 +1085,22 @@ function vTreino() {
 }
 
 function vLog() {
+  const isEditing = editIdx >= 0 && D.ss[editIdx];
   const dr = draft[day] = draft[day] || {}, baseLen = (PL[day] || []).length;
-  let h = `<div class="day-grid">${DN.map(d => `<button onclick="day='${d}';R()" class="day-btn ${d.includes('Corrida') ? 'day-btn-wide' : ''} ${d === day ? 'b' : 'g'}">${d.includes('Corrida') ? '🏃 ' + d : d}</button>`).join('')}</div>
-  ${dlCard()}
-  <div class="g2">
-    <label class="c t-xs t-dim">Data do treino<input type="date" class="i i-sm mt1" id="dt" value="${dv || td()}" oninput="dv=this.value;pm0=pmul();upd()"></label>
-    <div id="restBar" class="rest-bar ${restSec > 0 ? 'active' : ''}">
-      <div><div class="t-xxs upper t-dim">⏱️ Descanso</div><div id="restVal" class="rest-time">${fmtRest(restSec)}</div></div>
-      <div class="row" style="gap:4px">
-        <button class="g btn-xs btn-sq" onclick="startRest(60)">60s</button>
-        <button class="g btn-xs btn-sq" onclick="startRest(90)">90s</button>
-        <button class="g btn-xs btn-sq" onclick="startRest(180)">3m</button>
-        <button id="restStop" class="g btn-xs btn-sq btn-danger ${restSec > 0 ? '' : 'hidden'}" onclick="stopRest()">✕</button>
-      </div>
-    </div>
-  </div>`;
+  let h = isEditing
+    ? `<div class="c c-warn row-between">
+        <div>
+          <b class="t-gold t-xs">✏️ A editar treino guardado</b>
+          <div class="t-xxs t-dim"><b>${esc(D.ss[editIdx].day)}</b> · ${fd(D.ss[editIdx].d)}</div>
+        </div>
+        <button class="g btn-xs" onclick="cancelEdit()">Cancelar</button>
+      </div>`
+    : `<div class="day-grid">${DN.map(d => `<button onclick="day='${d}';R()" class="day-btn ${d.includes('Corrida') ? 'day-btn-wide' : ''} ${d === day ? 'b' : 'g'}">${d.includes('Corrida') ? '🏃 ' + d : d}</button>`).join('')}</div>`;
+  h += `${dlCard()}
+  <label class="c row-between t-xs t-dim">
+    <span class="shrink0">📅 Data do treino</span>
+    <input type="date" class="i i-sm" style="max-width:170px" id="dt" value="${dv || td()}" oninput="dv=this.value;pm0=pmul();upd()">
+  </label>`;
 
   EX(day).forEach((n, i) => {
     const k = mk(n), c = cd(n), bw = c === BW, cx = car(n);
@@ -1135,7 +1143,21 @@ function vLog() {
     </div>` : ''}
   </div>`;
 
-  return h + `<div class="workout-dock" id="sumv"></div>`;
+  return h + `<div class="workout-dock">
+    <div id="restBar" class="dock-rest ${restSec > 0 ? 'active' : ''}">
+      <div class="row" style="gap:6px">
+        <span class="t-xxs upper t-dim">⏱️ Descanso</span>
+        <span id="restVal" class="rest-time-sm num">${fmtRest(restSec)}</span>
+      </div>
+      <div class="row" style="gap:4px">
+        <button class="g btn-xs btn-sq" onclick="startRest(60)">60s</button>
+        <button class="g btn-xs btn-sq" onclick="startRest(90)">90s</button>
+        <button class="g btn-xs btn-sq" onclick="startRest(180)">3m</button>
+        <button id="restStop" class="g btn-xs btn-sq btn-danger ${restSec > 0 ? '' : 'hidden'}" onclick="stopRest()">✕</button>
+      </div>
+    </div>
+    <div id="sumv" class="pt2"></div>
+  </div>`;
 }
 
 function pmul() {
@@ -1190,7 +1212,7 @@ function upd() {
       <div class="t-xxs upper t-dim">Vol. <b class="num">${fx(T)} kg</b> · ${on ? '<span class="t-acc">🔥 ×1,05</span>' : '×1,00'}</div>
       <div class="t-lg fw-b t-acc hud-font num">+${fx(x)} XP</div>
     </div>
-    <button class="b" onclick="fin()">💾 Guardar treino</button>
+    <button class="b" onclick="fin()">${editIdx >= 0 && D.ss[editIdx] ? '💾 Atualizar treino' : '💾 Guardar treino'}</button>
   </div>`;
 }
 
@@ -1238,21 +1260,37 @@ function fin() {
     if (s.length) ex.push({ n, s });
   });
   if (!ex.length) return toast('Introduz pelo menos uma série com reps.');
+  const isEdit = editIdx >= 0 && D.ss[editIdx];
+  const oldS = isEdit ? D.ss[editIdx] : null;
   const s0 = S();
   const dVal = ($('#dt') && $('#dt').value) || dv || td();
-  const ns = { d: dVal, day, ex, kg: wAt(dVal) || getLatestWeight() || +D.p.kg || 0 };
+  const ns = {
+    d: dVal,
+    day,
+    ex,
+    kg: (oldS && oldS.d === dVal && +oldS.kg > 0) ? +oldS.kg : (wAt(dVal) || getLatestWeight() || +D.p.kg || 0)
+  };
+  if (isEdit) {
+    D.ss.splice(editIdx, 1);
+    editIdx = -1;
+  }
   D.ss.push(ns); srt();
   const nw = chk(), s1 = S(), g = s1.sx.get(ns);
   delete draft[day]; delete tmpEx[day]; cPick = 0; dv = ''; sd();
   if (!g) { save(); R(); return toast('Esse treino já estava registado.'); }
   if (typeof bgPulse === 'function') bgPulse();
   if (typeof heroPulse === 'function') heroPulse();
-  duoPushWorkout(ns, g, s1);
-  toast(`Treino guardado! Vol. ${fx(g.v)} kg → +${fx(g.x)} XP${g.m > 1 ? ' (🔥 +5%)' : ''}`);
-  if (g.pr) toast('🏅 Novo recorde! +5% de XP neste treino');
-  if (s1.lv > s0.lv) toast('⬆️ Nível ' + s1.lv + '!');
-  if (stg(s1.lv)[0] > stg(s0.lv)[0]) { toast('🎉 Novo rank: ' + s1.t + ' — fase ' + fase(s1.lv) + '!'); face = 'video'; }
-  if (s1.stk > s0.stk) toast(`🔥 Streak: ${s1.stk} ${s1.stk === 1 ? 'dia' : 'dias'} — bónus +5% ativo`);
+  if (isEdit) {
+    duoPushWorkout(null, null, s1).then(() => duoPoll(true));
+    toast(`✏️ Treino atualizado! Vol. ${fx(g.v)} kg → +${fx(g.x)} XP`);
+  } else {
+    duoPushWorkout(ns, g, s1);
+    toast(`Treino guardado! Vol. ${fx(g.v)} kg → +${fx(g.x)} XP${g.m > 1 ? ' (🔥 +5%)' : ''}`);
+    if (g.pr) toast('🏅 Novo recorde! +5% de XP neste treino');
+    if (s1.lv > s0.lv) toast('⬆️ Nível ' + s1.lv + '!');
+    if (stg(s1.lv)[0] > stg(s0.lv)[0]) { toast('🎉 Novo rank: ' + s1.t + ' — fase ' + fase(s1.lv) + '!'); face = 'video'; }
+    if (s1.stk > s0.stk) toast(`🔥 Streak: ${s1.stk} ${s1.stk === 1 ? 'dia' : 'dias'} — bónus +5% ativo`);
+  }
   D.lv = s1.lv; save(); nb(nw); R();
 }
 
@@ -1271,8 +1309,47 @@ function dlf(n, t, m) {
   } catch (e) { toast('Não deu para descarregar. Usa Dados → Exportar.'); }
 }
 
+function hEdit(i) {
+  const s = D.ss[i];
+  if (!s) return;
+  editIdx = i;
+  day = dn(s.day);
+  dv = s.d;
+  tmpEx[day] = [];
+  const baseAndCustom = (PL[day] || []).concat((D.cx && D.cx[day]) || []);
+  const dr = {};
+  (s.ex || []).forEach(e => {
+    const match = baseAndCustom.find(x => nz(x) === nz(e.n));
+    const keyName = match || e.n;
+    if (!match) tmpEx[day].push(keyName);
+    dr[keyName] = (e.s || []).map(([w, r]) => [w ? String(w).replace('.', ',') : '', r ? String(r) : '']);
+    if (!dr[keyName].length) dr[keyName] = [['', '']];
+  });
+  draft[day] = dr;
+  subT = 'log';
+  V = 't';
+  sd();
+  toast(`✏️ A editar ${s.day} (${fd(s.d)})`);
+  R();
+  scrollTo(0, 0);
+}
+
+function cancelEdit() {
+  if (editIdx >= 0) {
+    delete draft[day];
+    delete tmpEx[day];
+    dv = '';
+    editIdx = -1;
+    sd();
+    toast('Edição cancelada');
+    R();
+  }
+}
+
 function hDel(i, b) {
   if (hdi !== i) { hdi = i; b.textContent = 'Toca outra vez para apagar'; return; }
+  if (editIdx === i) editIdx = -1;
+  else if (editIdx > i) editIdx--;
   D.ss.splice(i, 1); hdi = -1; invS(); D.lv = S().lv; save();
   duoPushWorkout(null, null, S()).then(() => duoPoll(true));
   toast('Treino apagado e Arena sincronizada'); R();
@@ -1302,7 +1379,10 @@ function vHist() {
         <div class="t-xxs t-mut mt1 num">${x.ex.length} exercícios · ${fx(v)} kg</div>
       </summary>
       ${x.ex.map(e => `<div class="mt2 t-xs"><b>${esc(e.n)}</b><div class="t-dim">${e.s.map(z => esc(fmt(e, z))).join(' · ')}</div></div>`).join('')}
-      <button class="g btn-sm btn-full btn-danger mt3" onclick="hDel(${i},this)">Apagar treino</button>
+      <div class="g2 mt3">
+        <button class="g btn-sm" onclick="hEdit(${i})">✏️ Editar treino</button>
+        <button class="g btn-sm btn-danger" onclick="hDel(${i},this)">🗑️ Apagar</button>
+      </div>
     </details>`;
   }).join('') : '<div class="c t-xs t-mut">Sem treinos registados neste filtro.</div>');
 }
@@ -1322,29 +1402,158 @@ function vProgresso() {
   return bar + body;
 }
 
-const vG0 = () => `<div class="g3">${[[90, '3 meses'], [365, '1 ano'], [0, 'Tudo']].map(([r, n]) => `<button class="day-btn ${rng === r ? 'b' : 'g'}" onclick="rng=${r};R()">${n}</button>`).join('')}</div>
-<div class="c">
-  <div class="t-xs t-dim mb2">Curva de 1RM por sessão (kg)</div>
-  <div class="chart-box">${D.ss.length ? '<canvas id="cv"></canvas>' : '<p class="t-mut t-xs">Guarda treinos ou importa o histórico para ver a evolução.</p>'}</div>
-</div>`;
+function getAllExercises() {
+  const map = new Map();
+  const add = n => { const k = nz(n); if (k && !map.has(k)) map.set(k, n); };
+  Object.values(PL).flat().forEach(add);
+  Object.values(D.cx || {}).flat().forEach(add);
+  D.ss.forEach(s => (s.ex || []).forEach(e => add(e.n)));
+  return [...map.values()].sort((a, b) => a.localeCompare(b, 'pt-PT'));
+}
+
+function vG0() {
+  const allEx = getAllExercises();
+  if (exChart !== '__MAIN__' && !allEx.some(x => nz(x) === nz(exChart))) exChart = '__MAIN__';
+  return `<div class="g3">${[[90, '3 meses'], [365, '1 ano'], [0, 'Tudo']].map(([r, n]) => `<button class="day-btn ${rng === r ? 'b' : 'g'}" onclick="rng=${r};R()">${n}</button>`).join('')}</div>
+  <div class="c">
+    <div class="row-between mb2 row-wrap">
+      <b class="t-xs t-acc">📈 Evolução por exercício</b>
+      <select id="exChartSel" class="i i-sm" style="max-width:240px" onchange="exChart=this.value;R()">
+        <option value="__MAIN__" ${exChart === '__MAIN__' ? 'selected' : ''}>⭐ 4 Levantamentos Principais (1RM)</option>
+        <optgroup label="Exercícios individuais">
+          ${allEx.map(n => `<option value="${esc(n)}" ${nz(exChart) === nz(n) ? 'selected' : ''}>${esc(n)}</option>`).join('')}
+        </optgroup>
+      </select>
+    </div>
+    <div id="exChartSub" class="t-xxs t-dim mb2">${exChart === '__MAIN__' ? 'Curva de 1RM estimado por sessão (kg)' : ''}</div>
+    <div class="chart-box">${D.ss.length ? '<canvas id="cv"></canvas>' : '<p class="t-mut t-xs">Guarda treinos ou importa o histórico para ver a evolução.</p>'}</div>
+  </div>`;
+}
 
 function dc() {
-  const cv = $('#cv');
+  const cv = $('#cv'), sub = $('#exChartSub');
   if (!cv) return;
   if (!window.Chart) { cv.outerHTML = '<p class="t-mut t-xs">Não foi possível carregar o Chart.js.</p>'; return; }
-  const s = S(), col = [P.accentHex, '#a855f7', '#f5d90a', '#ff6bd6'];
-  let ds = [...new Set(Object.values(s.h).flatMap(o => Object.keys(o)))].sort();
-  if (rng) ds = ds.filter(d => Date.parse(d) >= Date.now() - rng * 864e5);
   const ax = { ticks: { color: '#a1a1aa', maxTicksLimit: 6 }, grid: { color: 'rgba(255,255,255,.08)' } };
+  const cutoff = rng ? Date.now() - rng * 864e5 : 0;
+
+  if (exChart === '__MAIN__') {
+    const s = S(), col = [P.accentHex, '#a855f7', '#f5d90a', '#ff6bd6'];
+    let ds = [...new Set(Object.values(s.h).flatMap(o => Object.keys(o)))].sort();
+    if (rng) ds = ds.filter(d => Date.parse(d) >= cutoff);
+    ch = new Chart(cv, {
+      type: 'line',
+      data: {
+        labels: ds.map(fd),
+        datasets: Object.keys(L).map((k, i) => ({
+          label: L[k], data: ds.map(d => s.h[k][d] ? +s.h[k][d].toFixed(1) : null),
+          borderColor: col[i], backgroundColor: col[i], tension: 0.3, spanGaps: true, pointRadius: 3
+        }))
+      },
+      options: { responsive: true, maintainAspectRatio: false, scales: { x: ax, y: ax }, plugins: { legend: { labels: { color: '#e4e4e7' } } } }
+    });
+    return;
+  }
+
+  const target = nz(exChart), c = cd(exChart), isBW = c === BW, isCar = car(exChart);
+  const byDate = {};
+  D.ss.forEach(s => {
+    if (rng && Date.parse(s.d) < cutoff) return;
+    (s.ex || []).forEach(e => {
+      if (nz(e.n) !== target || !(e.s || []).length) return;
+      const prev = byDate[s.d] || { p1: null, p2: null };
+      if (!c) {
+        const best1rm = Math.max(...e.s.map(([w, r]) => w > 0 && r > 0 ? rm(w, r) : 0));
+        const maxW = Math.max(...e.s.map(([w]) => +w || 0));
+        if (best1rm > 0) prev.p1 = Math.max(prev.p1 ?? 0, +best1rm.toFixed(1));
+        if (maxW > 0) prev.p2 = Math.max(prev.p2 ?? 0, +maxW.toFixed(1));
+      } else if (isBW) {
+        const maxR = Math.max(...e.s.map(([, r]) => +r || 0));
+        const maxW = Math.max(...e.s.map(([w]) => +w || 0));
+        if (maxR > 0) prev.p1 = Math.max(prev.p1 ?? 0, maxR);
+        if (maxW > 0) prev.p2 = Math.max(prev.p2 ?? 0, +maxW.toFixed(1));
+      } else {
+        let v = 0;
+        if (target === 'corrida' || target === 'corrida continua' || target === 'marcha') {
+          v = e.s.reduce((a, [w]) => a + (+w || 0), 0);
+        } else if (target === 'cooper' || target === 'box jump') {
+          v = Math.max(...e.s.map(([w]) => +w || 0));
+        } else if (target === 'salto comprimento') {
+          v = Math.max(...e.s.map(([w]) => (+w > 20 ? +w / 100 : +w || 0)));
+        } else if (target === 'sprints 100m' || target === 'series 400m') {
+          const vals = e.s.map(([w]) => +w || 0).filter(x => x > 0);
+          v = vals.length ? Math.min(...vals) : 0;
+        } else if (target === 'prancha' || target === 'saltar corda') {
+          v = Math.max(...e.s.map(([, r]) => +r || 0));
+        } else if ((target === 'esteira' || target === 'passadeira') && e.s.some(([w]) => +w > 0)) {
+          v = e.s.reduce((a, [w]) => a + (+w || 0), 0);
+        } else {
+          v = e.s.reduce((a, [, r]) => a + (+r || 0), 0);
+        }
+        if (v > 0) {
+          const lowerBetter = (target === 'sprints 100m' || target === 'series 400m');
+          prev.p1 = prev.p1 == null ? +v.toFixed(2) : (lowerBetter ? Math.min(prev.p1, +v.toFixed(2)) : Math.max(prev.p1, +v.toFixed(2)));
+        }
+      }
+      if (prev.p1 != null) byDate[s.d] = prev;
+    });
+  });
+
+  const ds = Object.keys(byDate).sort();
+  if (!ds.length) {
+    if (sub) sub.innerHTML = `<span class="t-mut">Sem registos de <b>${esc(exChart)}</b> neste período.</span>`;
+    return;
+  }
+
+  let lbl1 = '1RM estimado (kg)', lbl2 = 'Carga máx. (kg)', unit = 'kg';
+  const lowerBetter = (target === 'sprints 100m' || target === 'series 400m');
+  if (isBW) { lbl1 = 'Máx. reps/série'; lbl2 = 'Lastro (kg)'; unit = 'reps'; }
+  else if (isCar) {
+    lbl2 = '';
+    if (target === 'corrida' || target === 'corrida continua' || target === 'marcha') { lbl1 = 'Distância (km)'; unit = 'km'; }
+    else if (target === 'cooper') { lbl1 = 'Distância (m)'; unit = 'm'; }
+    else if (target === 'box jump') { lbl1 = 'Altura (cm)'; unit = 'cm'; }
+    else if (target === 'salto comprimento') { lbl1 = 'Distância (m)'; unit = 'm'; }
+    else if (lowerBetter || target === 'prancha') { lbl1 = 'Tempo (s)'; unit = 's'; }
+    else if (target === 'saltar corda') { lbl1 = 'Saltos'; unit = 'saltos'; }
+    else if ((target === 'esteira' || target === 'passadeira') && ds.some(d => byDate[d].p1 < 25)) { lbl1 = 'Distância / Tempo'; unit = ''; }
+    else { lbl1 = 'Duração (min)'; unit = 'min'; }
+  }
+
+  const vals1 = ds.map(d => byDate[d].p1);
+  const bestVal = lowerBetter ? Math.min(...vals1) : Math.max(...vals1);
+  const lastVal = vals1[vals1.length - 1];
+  if (sub) {
+    sub.innerHTML = `${esc(lbl1)} · Melhor: <b class="t-acc num">${fm(bestVal)}${unit ? ' ' + unit : ''}</b> · Último: <b class="num">${fm(lastVal)}${unit ? ' ' + unit : ''}</b> (${ds.length} sessões)`;
+  }
+
+  const datasets = [{
+    label: lbl1,
+    data: vals1,
+    borderColor: P.accentHex,
+    backgroundColor: P.accentHex,
+    tension: 0.3,
+    spanGaps: true,
+    pointRadius: 3.5
+  }];
+
+  const vals2 = ds.map(d => byDate[d].p2);
+  if (lbl2 && vals2.some(v => v != null && v > 0)) {
+    datasets.push({
+      label: lbl2,
+      data: vals2,
+      borderColor: '#ffd166',
+      backgroundColor: '#ffd166',
+      borderDash: [5, 4],
+      tension: 0.3,
+      spanGaps: true,
+      pointRadius: 2.5
+    });
+  }
+
   ch = new Chart(cv, {
     type: 'line',
-    data: {
-      labels: ds.map(fd),
-      datasets: Object.keys(L).map((k, i) => ({
-        label: L[k], data: ds.map(d => s.h[k][d] ? +s.h[k][d].toFixed(1) : null),
-        borderColor: col[i], backgroundColor: col[i], tension: 0.3, spanGaps: true, pointRadius: 3
-      }))
-    },
+    data: { labels: ds.map(fd), datasets },
     options: { responsive: true, maintainAspectRatio: false, scales: { x: ax, y: ax }, plugins: { legend: { labels: { color: '#e4e4e7' } } } }
   });
 }
@@ -1462,13 +1671,29 @@ function wpick(ev) {
   $('#wc').setAttribute('cx', p[0]); $('#wc').setAttribute('cy', p[1]);
   $('#wv').textContent = f2(p[2].kg); $('#wd').textContent = fd(p[2].d);
 }
+function wGoalSave() {
+  const raw = (($('#wgoal') || {}).value || '').trim();
+  if (!raw) {
+    delete D.p.goalKg;
+    save(); R(); toast('Objetivo de peso removido');
+    return;
+  }
+  const g = pn(raw);
+  if (!(g >= 30 && g <= 300)) return toast('Verifica o objetivo (30 a 300 kg).');
+  D.p.goalKg = Math.round(g * 10) / 10;
+  save(); R(); toast(`🎯 Objetivo definido: ${fm(D.p.goalKg)} kg`);
+}
 function vPeso() {
   wInit();
   const h = D.wh.filter(x => +x.kg > 0).slice().sort((a, b) => a.d < b.d ? -1 : 1);
   if (!h.length) return '';
-  const W = 320, H = 145, pl = 8, pr = 34, pt = 14, pb = 18, n = h.length;
+  const goal = +D.p.goalKg > 0 ? +D.p.goalKg : 0;
+  const W = 320, H = 152, pl = 8, pr = 34, pt = 16, pb = 18, n = h.length;
   const t0 = dnum(h[0].d), t1 = Math.max(dnum(h[n - 1].d), t0 + 1);
-  const vs = h.map(x => +x.kg), lo0 = Math.min(...vs), hi0 = Math.max(...vs), pad = Math.max(1, (hi0 - lo0) * 0.25);
+  const vs = h.map(x => +x.kg);
+  const lo0 = goal ? Math.min(...vs, goal) : Math.min(...vs);
+  const hi0 = goal ? Math.max(...vs, goal) : Math.max(...vs);
+  const pad = Math.max(1, (hi0 - lo0) * 0.22);
   const lo = lo0 - pad, hi = hi0 + pad;
   const X = d => pl + (dnum(d) - t0) / (t1 - t0) * (W - pl - pr);
   const Y = v => pt + (hi - v) / (hi - lo) * (H - pt - pb);
@@ -1480,6 +1705,17 @@ function vPeso() {
     return `<line x1="${pl}" x2="${W - pr}" y1="${y}" y2="${y}" stroke="rgba(255,255,255,.08)"/><text x="${W - pr + 4}" y="${+y + 3}" font-size="9" fill="#8aa396">${v.toFixed(1).replace('.', ',')}</text>`;
   }).join('');
   const l = Pt[n - 1], acc = P.accentHex;
+  const curKg = +h[n - 1].kg;
+  let goalBanner = '', goalSvg = '';
+  if (goal) {
+    const diff = Math.round((curKg - goal) * 10) / 10;
+    const gy = Y(goal).toFixed(1);
+    goalSvg = `<line x1="${pl}" x2="${W - pr}" y1="${gy}" y2="${gy}" stroke="#ffd166" stroke-width="1.5" stroke-dasharray="5 3" opacity="0.88"/>
+      <text x="${pl + 2}" y="${Math.max(11, +gy - 4)}" font-size="9" font-weight="700" fill="#ffd166">🎯 ${fm(goal)} kg</text>`;
+    goalBanner = Math.abs(diff) < 0.05
+      ? `<div class="tc t-xs t-acc fw-b mb2">🎉 Objetivo de ${fm(goal)} kg atingido!</div>`
+      : `<div class="tc t-xs t-gold mb2 num">🎯 Objetivo: <b>${fm(goal)} kg</b> · ${diff > 0 ? `faltam −${fm(diff)} kg` : `faltam +${fm(Math.abs(diff))} kg`}</div>`;
+  }
   const rows = h.slice().reverse().map((x, i, a) => {
     const q = a[i + 1], df = q ? Math.round((+x.kg - +q.kg) * 10) / 10 : 0;
     return `<div class="hist-row"><span>${fd(x.d)}</span><span class="num"><b>${fm(+x.kg)} kg</b> <span class="t-xxs ${df > 0 ? 't-red' : df < 0 ? 't-soft' : 't-mut'}">${q ? (df > 0 ? '+' : df < 0 ? '−' : '') + fm(Math.abs(df)) + ' kg' : 'início'}</span> <button class="g btn-xs btn-sq" style="padding:2px 6px" onclick="wDel('${x.d}')">✕</button></span></div>`;
@@ -1487,11 +1723,13 @@ function vPeso() {
 
   return `<div class="c">
     <div class="t-xs t-dim">⚖️ Peso corporal</div>
-    <div class="tc mt1"><span id="wv" class="t-xl fw-b num">${f2(h[n - 1].kg)}</span> <span class="t-xs t-dim">kg</span></div>
-    <div id="wd" class="tc t-xxs t-mut mb2">${fd(h[n - 1].d)}</div>
+    <div class="tc mt1"><span id="wv" class="t-xl fw-b num">${f2(curKg)}</span> <span class="t-xs t-dim">kg</span></div>
+    <div id="wd" class="tc t-xxs t-mut ${goal ? 'mt1' : 'mb2'}">${fd(h[n - 1].d)}</div>
+    ${goalBanner}
     <svg id="wsvg" viewBox="0 0 ${W} ${H}" style="width:100%;touch-action:pan-y" onpointerdown="wpick(event)" onpointermove="if(event.buttons||event.pointerType=='touch')wpick(event)">
       <defs><linearGradient id="wg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${acc}" stop-opacity=".35"/><stop offset="1" stop-color="${acc}" stop-opacity="0"/></linearGradient></defs>
       ${tk}<path d="${ar}" fill="url(#wg)"/><path d="${ln}" fill="none" stroke="${acc}" stroke-width="2" stroke-linejoin="round"/>
+      ${goalSvg}
       ${Pt.map(p => `<circle cx="${p[0]}" cy="${p[1]}" r="2.5" fill="${acc}"/>`).join('')}
       <line id="wl" x1="${l[0]}" x2="${l[0]}" y1="${pt}" y2="${H - pb}" stroke="#e2e8f0" stroke-dasharray="3 3"/>
       <circle id="wc" cx="${l[0]}" cy="${l[1]}" r="5" fill="#061224" stroke="${acc}" stroke-width="2"/>
@@ -1499,6 +1737,7 @@ function vPeso() {
       <text x="${W - pr}" y="${H - 4}" text-anchor="end" font-size="9" fill="#8aa396">${fd(h[n - 1].d)}</text>
     </svg>
     <div class="row mt2"><input id="wk" class="i i-sm" inputmode="decimal" placeholder="Peso (kg)"><input id="wdt" class="i i-sm" type="date" value="${td()}"><button class="b btn-sm shrink0" onclick="wAdd()">Registar</button></div>
+    <div class="row mt2"><input id="wgoal" class="i i-sm" inputmode="decimal" placeholder="🎯 Objetivo (kg) — opcional" value="${goal ? fm(goal) : ''}"><button class="g btn-sm shrink0" onclick="wGoalSave()">🎯 Objetivo</button></div>
     <div class="mt2">${rows}</div>
   </div>`;
 }
@@ -1811,8 +2050,51 @@ const BOSSES = [
   ['🔥 Fenrir das Cinzas', 10800],
   ['⚔️ Colosso da Preguiça', 10500]
 ];
-let DUO = { url: '', room: 'joao-midina', me: P.defaultName, lastTs: 0, peer: null, feed: [], stake: '', claims: {}, hist: {}, bossTier: 1, trophies: [] };
+const CUP_START_WK = 2971; // Taça Anual a zeros agora — começa a contar na semana de 07/12/2026
+let DUO = { url: '', room: 'joao-midina', me: P.defaultName, lastTs: 0, seenTs: 0, peer: null, feed: [], stake: '', claims: {}, hist: {}, bossTier: 1, trophies: [] };
 try { DUO = Object.assign(DUO, JSON.parse(localStorage.getItem(DUO_KEY) || '{}')); } catch (e) {}
+if (!DUO.seenTs) DUO.seenTs = DUO.lastTs || Date.now();
+
+function getCupWins(my, p, weekEnded) {
+  let myWins = 0, peerWins = 0;
+  if (!p) return { myWins, peerWins };
+  Object.entries(DUO.hist || {}).forEach(([wkKey, obj]) => {
+    const w = +wkKey;
+    if (!obj || w < CUP_START_WK) return;
+    if (w > my.wk || (w === my.wk && !weekEnded)) return;
+    const rm = obj[DUO.me] ? (+obj[DUO.me].rel || 0) : 0;
+    const rp = obj[p.name] ? (+obj[p.name].rel || 0) : 0;
+    if (rm > rp) myWins++;
+    else if (rp > rm) peerWins++;
+  });
+  return { myWins, peerWins };
+}
+
+function hasArenaAlert() {
+  if (!DUO.url) return false;
+  try {
+    const s = S(), my = getMyWeekStats(s), p = DUO.peer;
+    const peerActive = p && p.wk === my.wk;
+    const pRel = peerActive ? (+p.rel || 0) : 0, pXP = peerActive ? (+p.wkXP || 0) : 0;
+    const [, baseHP] = BOSSES[Math.abs(my.wk) % BOSSES.length];
+    const tier = Math.max(1, +DUO.bossTier || 1);
+    const bossMaxHP = Math.round(baseHP * Math.pow(1.25, tier - 1));
+    const bossDead = (my.wkXP + pXP) >= bossMaxHP;
+    const claimed = !!(DUO.claims && DUO.claims[my.wk + '|' + DUO.me]);
+    if (bossDead && !claimed) return true;
+
+    const me = DUO.me || P.defaultName;
+    const dow = new Date().getDay(), weekEnded = (dow === 6 || dow === 0);
+    const leader = my.rel > pRel ? me : pRel > my.rel ? (p ? p.name : 'Parceiro') : 'Empate';
+    const b = getBetData();
+    if (b.status === 'negotiating' && b.proposedBy && b.proposedBy !== me) return true;
+    if (b.status === 'locked' && weekEnded && leader === me) return true;
+
+    const latestPartnerEv = (DUO.feed || []).find(e => e.who !== me);
+    if (latestPartnerEv && latestPartnerEv.ts > (DUO.seenTs || 0)) return true;
+  } catch (e) {}
+  return false;
+}
 
 function saveDuoCfg() {
   const u = ($('#duoUrl')?.value || '').trim().replace(/\/+$/, '');
@@ -2035,6 +2317,12 @@ function updateArenaDOM() {
   if (pctL) pctL.textContent = pct + '%';
   if (pctR) pctR.textContent = (100 - pct) + '%';
 
+  const annualEl = $('#tugAnnualCup');
+  if (annualEl) {
+    const wins = getCupWins(my, p, weekEnded);
+    annualEl.innerHTML = `<span>🏆 Taça Anual</span><b class="t-gold num">${esc(DUO.me)} ${wins.myWins} – ${wins.peerWins} ${esc(p ? p.name : 'Parceiro')}</b>${my.wk < CUP_START_WK ? '<span class="t-xxs t-mut">(começa próx. seg.)</span>' : ''}`;
+  }
+
   const [minP, maxP] = P.tugBounds;
   const visualPos = Math.max(minP, Math.min(maxP, pct));
   const barL = $('#tugLeftBar'), barR = $('#tugRightBar'), wrap = $('#tugClashWrap');
@@ -2109,10 +2397,15 @@ async function duoPoll(force) {
       }
     }
 
-    if (V === 'a' && !typingBet && (hasNewEv || (DUO.peer && DUO.peer.ts !== prevPeerTs) || DUO.stake !== prevStake)) {
-      if (DUO.bossTier !== prevTier) R();
-      else if (!updateArenaDOM()) R();
+    if (V === 'a') {
+      DUO.seenTs = Date.now();
+      localStorage.setItem(DUO_KEY, JSON.stringify(DUO));
+      if (!typingBet && (hasNewEv || (DUO.peer && DUO.peer.ts !== prevPeerTs) || DUO.stake !== prevStake)) {
+        if (DUO.bossTier !== prevTier) R();
+        else if (!updateArenaDOM()) R();
+      }
     }
+    renderBnav();
   } catch (e) {}
 }
 setInterval(() => duoPoll(false), 15000);
@@ -2411,6 +2704,7 @@ function vArena() {
   const myPct = totRel > 0 ? Math.min(92, Math.max(8, Math.round((my.rel / totRel) * 100))) : 50;
   const pct = weekEnded ? 50 : myPct;
   const leader = my.rel > pRel ? DUO.me : pRel > my.rel ? (p ? p.name : 'Parceiro') : 'Empate';
+  const wins = getCupWins(my, p, weekEnded);
 
   return `<div class="ar-wrap">
     <div id="arBossStage" class="ar-boss-stage">
@@ -2446,6 +2740,11 @@ function vArena() {
           <span id="tugCupBadge" class="tug-cup">🏆 ${pct}% – ${100 - pct}%</span>
           <button class="g btn-xs btn-sq" onclick="duoPushWorkout(null,null,S()).then(()=>duoPoll(true))">🔄</button>
         </div>
+      </div>
+      <div id="tugAnnualCup" class="tug-annual-row">
+        <span>🏆 Taça Anual</span>
+        <b class="t-gold num">${esc(DUO.me)} ${wins.myWins} – ${wins.peerWins} ${esc(p ? p.name : 'Parceiro')}</b>
+        ${my.wk < CUP_START_WK ? '<span class="t-xxs t-mut">(começa próx. seg.)</span>' : ''}
       </div>
       ${weekEnded ? `<div class="tug-winner-banner">
         ${leader === 'Empate' ? '🤝 A semana terminou empatada!' : `🏆 ${esc(leader)} venceu o Cabo de Guerra desta semana!`}
@@ -2497,6 +2796,9 @@ function vArena() {
 
 function mountArena() {
   if (!DUO.url) return;
+  DUO.seenTs = Date.now();
+  localStorage.setItem(DUO_KEY, JSON.stringify(DUO));
+  renderBnav();
   const s = S(), my = getMyWeekStats(s), p = DUO.peer;
   const peerActive = p && p.wk === my.wk;
   const pRel = peerActive ? (+p.rel || 0) : 0;
@@ -2873,6 +3175,7 @@ function renderTopbar() {
       <span class="brand-sub">${esc(P.subtitle)}</span>
     </div>
     <div class="top-actions">
+      <button id="topRestChip" class="chip chip-rest ${restSec > 0 ? '' : 'hidden'}" onclick="V='t';subT='log';R()" title="Temporizador de descanso ativo">⏱️ <span id="topRestVal" class="num">${fmtRest(restSec)}</span></button>
       <button class="chip ${s.mult ? 'chip-ok' : ''}" onclick="V='h';R()" title="Streak">${s.mult ? '🔥 ' + s.stk + 'd' : 'Nv ' + s.lv}</button>
       <button class="chip ${CL.st === 'ok' ? '' : 'chip-warn'}" onclick="${CL.st === 'local' || CL.st === 'expired' ? 'gLogin()' : "V='d';R()"}">${T[CL.st] || '☁️'}</button>
     </div>
@@ -2883,10 +3186,11 @@ function renderBnav() {
   const nav = $('#bnav');
   if (!nav) return;
   const al = hasNotifAlert();
+  const arAl = hasArenaAlert();
   const items = [
     ['h', '⚔️', 'Herói', al],
     ['t', '🏋️', 'Treino', false],
-    ['a', '🔥', 'Arena', false],
+    ['a', '🔥', 'Arena', arAl],
     ['p', '📈', 'Progresso', false],
     ['d', '⚙️', 'Dados', false]
   ];
@@ -2940,5 +3244,11 @@ function boot() {
     (ks || []).forEach(k => { const [a, b] = String(k).split('|'); if (b === 'video') { VX.add(+a); delete VU[+a]; n++; } });
     if (n && (V === 'h' || V === 'd')) R();
   }).catch(() => {});
-  document.addEventListener('visibilitychange', () => { if (!document.hidden) onOpen(); });
+  document.addEventListener('visibilitychange', () => {
+    if (!document.hidden) {
+      onOpen();
+      duoPoll(true);
+      if (restSec > 0) updateRestUI();
+    }
+  });
 }
