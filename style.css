@@ -1,5 +1,5 @@
 /* ==========================================================================
-   GYM RPG v4.1 — Unified Design System (João & Midina)
+   GYM RPG v4.2 — Unified Design System (João & Midina)
    Partilhado entre os dois repositórios · Tema controlado por [data-theme]
    ========================================================================== */
 
@@ -1028,8 +1028,12 @@ video.tug-fighter.mirror { transform: scaleX(-1) scale(var(--tug-vid-mirror-scal
 
 .ar-trophy-grid {
   display: grid;
-  grid-template-columns: repeat(2, 1fr);
+  grid-template-columns: 1fr;
   gap: 8px;
+}
+
+@media (min-width: 560px) {
+  .ar-trophy-grid { grid-template-columns: repeat(2, 1fr); }
 }
 
 .ar-trophy-item {
@@ -1307,6 +1311,68 @@ details.c summary::-webkit-details-marker { display: none; }
   background: var(--bg-surface-2);
   border: 1px solid rgba(250, 204, 21, 0.24);
   color: var(--text-dim);
+}
+
+/* ===== SISTEMA DE RECOMPENSAS DOS BOSSES (LOOT & VALES) ===== */
+.ar-mystery-pill {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  font-family: 'Chakra Petch', sans-serif;
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--gold);
+  background: rgba(250, 204, 21, 0.12);
+  border: 1px dashed rgba(250, 204, 21, 0.42);
+  border-radius: 10px;
+  padding: 5px 10px;
+}
+
+.loot-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 11px;
+  font-weight: 700;
+  padding: 3px 8px;
+  border-radius: 999px;
+  border: 1px solid transparent;
+  margin-top: 4px;
+}
+
+.loot-comum { color: #4ade80; background: rgba(74, 222, 128, 0.13); border-color: rgba(74, 222, 128, 0.38); }
+.loot-raro  { color: #38bdf8; background: rgba(56, 189, 248, 0.15); border-color: rgba(56, 189, 248, 0.45); }
+.loot-epico { color: #d8b4fe; background: rgba(192, 132, 252, 0.18); border-color: rgba(192, 132, 252, 0.55); box-shadow: 0 0 10px rgba(192, 132, 252, 0.25); }
+
+.loot-used {
+  opacity: 0.58;
+  text-decoration: line-through;
+}
+
+.loot-reveal-box {
+  position: relative;
+  overflow: hidden;
+  border-width: 2px;
+  animation: lootPop 0.38s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.loot-reveal-ico {
+  font-size: 52px;
+  line-height: 1.1;
+  animation: arPulse 1.5s infinite ease-in-out;
+}
+
+.loot-reveal-name {
+  font-family: 'Chakra Petch', sans-serif;
+  font-size: 22px;
+  font-weight: 700;
+  margin-top: 6px;
+}
+
+@keyframes lootPop {
+  from { opacity: 0; transform: scale(0.86) translateY(14px); }
+  to   { opacity: 1; transform: scale(1) translateY(0); }
 }
 
 /* Responsivo (Telemóvel) */

@@ -1,5 +1,5 @@
 /* ==========================================================================
-   GYM RPG v4.1 — Motor Partilhado (João & Midina)
+   GYM RPG v4.2 — Motor Partilhado (João & Midina)
    Lê toda a configuração específica a partir de window.PROFILE (config.js)
    ========================================================================== */
 'use strict';
@@ -2051,9 +2051,254 @@ const BOSSES = [
   ['⚔️ Colosso da Preguiça', 10500]
 ];
 const CUP_START_WK = 2971; // Taça Anual a zeros agora — começa a contar na semana de 07/12/2026
-let DUO = { url: '', room: 'joao-midina', me: P.defaultName, lastTs: 0, seenTs: 0, peer: null, feed: [], stake: '', claims: {}, hist: {}, bossTier: 1, trophies: [] };
+const LOOT_RARITY = {
+  comum: { label: 'Comum', col: '#4ade80', cls: 'loot-comum', ico: '🎁' },
+  raro:  { label: 'Raro',  col: '#38bdf8', cls: 'loot-raro',  ico: '💎' },
+  epico: { label: 'Épico', col: '#c084fc', cls: 'loot-epico', ico: '👑' }
+};
+const DEFAULT_LOOT_POOL = [
+  { id: 'def_1', name: 'Sobremesa fim de semana', rarity: 'comum', by: 'Casal' },
+  { id: 'def_2', name: 'Garrafa de vinho', rarity: 'raro', by: 'Casal' },
+  { id: 'def_3', name: 'Açaí', rarity: 'epico', by: 'Casal' },
+  { id: 'def_4', name: 'Jantar fora', rarity: 'epico', by: 'Casal' }
+];
+
+let DUO = { url: '', room: 'joao-midina', me: P.defaultName, lastTs: 0, seenTs: 0, peer: null, feed: [], stake: '', claims: {}, hist: {}, bossTier: 1, trophies: [], lootPool: null };
 try { DUO = Object.assign(DUO, JSON.parse(localStorage.getItem(DUO_KEY) || '{}')); } catch (e) {}
 if (!DUO.seenTs) DUO.seenTs = DUO.lastTs || Date.now();
+
+function normalizeLootPool(raw) {
+  if (!raw) return [];
+  const arr = Array.isArray(raw) ? raw : Object.values(raw);
+  return arr
+    .filter(x => x && typeof x === 'object' && x.name)
+    .map((x, idx) => ({
+      id: String(x.id || ('item_' + idx)),
+      name: String(x.name).trim(),
+      rarity: LOOT_RARITY[x.rarity] ? x.rarity : 'comum',
+      by: String(x.by || 'Casal')
+    }))
+    .filter(x => x.name);
+}
+
+function getLootPool() {
+  const arr = normalizeLootPool(DUO.lootPool);
+  return arr.length ? arr : DEFAULT_LOOT_POOL.slice();
+}
+
+function lootPoolToMap(list) {
+  const m = {};
+  (list || []).forEach(x => { if (x && x.id && x.name) m[x.id] = x; });
+  return m;
+}
+
+function rollBossLoot(poolList, tier) {
+  const items = normalizeLootPool(poolList);
+  const full = items.length ? items : DEFAULT_LOOT_POOL.slice();
+
+  // Anti-repetição: evita os últimos prémios que saíram se houver alternativas
+  const avoidCount = Math.min(3, Math.max(0, full.length - 2));
+  const recentNames = new Set(
+    (DUO.trophies || [])
+      .filter(t => t && t.loot && t.loot.name)
+      .slice(0, avoidCount)
+      .map(t => nz(t.loot.name))
+  );
+  let candidates = full.filter(x => !recentNames.has(nz(x.name)));
+  if (!candidates.length) candidates = full;
+
+  // Probabilidades por raridade ajustadas ao Tier do Boss
+  const tIdx = Math.max(1, Math.min(5, +tier || 1));
+  const weightsByTier = {
+    1: { comum: 55, raro: 30, epico: 15 },
+    2: { comum: 45, raro: 35, epico: 20 },
+    3: { comum: 35, raro: 38, epico: 27 },
+    4: { comum: 25, raro: 40, epico: 35 },
+    5: { comum: 18, raro: 40, epico: 42 }
+  };
+  const wMap = weightsByTier[tIdx] || weightsByTier[1];
+
+  const buckets = { comum: [], raro: [], epico: [] };
+  candidates.forEach(x => { (buckets[x.rarity] || buckets.comum).push(x); });
+
+  const availRarities = Object.keys(buckets).filter(r => buckets[r].length > 0);
+  const totalW = availRarities.reduce((acc, r) => acc + (wMap[r] || 10), 0);
+  let roll = Math.random() * totalW;
+  let chosenRarity = availRarities[0] || 'comum';
+  for (const r of availRarities) {
+    roll -= (wMap[r] || 10);
+    if (roll <= 0) { chosenRarity = r; break; }
+  }
+  const bucket = buckets[chosenRarity] && buckets[chosenRarity].length ? buckets[chosenRarity] : candidates;
+  const chosen = bucket[Math.floor(Math.random() * bucket.length)];
+  return { name: chosen.name, rarity: chosen.rarity, used: false, by: chosen.by || 'Casal' };
+}
+
+function playLootFanfare() {
+  try {
+    unlockAudio();
+    if (!_audioCtx) return;
+    const now = _audioCtx.currentTime;
+    [[0, 523.25, 0.14], [0.14, 659.25, 0.14], [0.28, 783.99, 0.16], [0.45, 1046.5, 0.36]].forEach(([off, freq, dur]) => {
+      const osc = _audioCtx.createOscillator();
+      const gain = _audioCtx.createGain();
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(freq, now + off);
+      gain.gain.setValueAtTime(0.001, now + off);
+      gain.gain.exponentialRampToValueAtTime(0.24, now + off + 0.02);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + off + dur);
+      osc.connect(gain);
+      gain.connect(_audioCtx.destination);
+      osc.start(now + off);
+      osc.stop(now + off + dur + 0.02);
+    });
+  } catch (e) {}
+}
+
+function showLootModal(loot, bossName, tier) {
+  const rar = LOOT_RARITY[loot && loot.rarity] || LOOT_RARITY.comum;
+  const o = document.createElement('div');
+  o.id = 'lootModal';
+  o.className = 'modal-bg';
+  o.setAttribute('role', 'dialog');
+  o.innerHTML = `<div class="c modal-box loot-reveal-box" style="border-color:${rar.col};box-shadow:0 0 36px ${rar.col}55">
+    <div class="loot-reveal-ico">${rar.ico}</div>
+    <div class="t-xxs upper fw-b mt1" style="color:${rar.col}">Baú Desbloqueado · ${esc(rar.label)}</div>
+    <div class="loot-reveal-name" style="color:${rar.col}">${esc(loot ? loot.name : 'Recompensa Especial')}</div>
+    <div class="t-xs t-dim mt2">${esc(bossName)} · Tier ${tier} derrotado em equipa!</div>
+    <div class="subbox mt2 t-xs t-soft">🎟️ Vale guardado no <b>Mural de Troféus</b> (+200 XP)</div>
+    <button class="b btn-full mt3" onclick="document.getElementById('lootModal').remove()">🎉 Incrível!</button>
+  </div>`;
+  const old = $('#lootModal'); if (old) old.remove();
+  document.body.append(o);
+}
+
+async function duoAddLoot() {
+  if (!DUO.url) return toast('Liga primeiro a Arena de Casal acima!');
+  const inp = $('#lootNameInp'), sel = $('#lootRaritySel');
+  const name = (inp?.value || '').trim();
+  const rarity = LOOT_RARITY[sel?.value] ? sel.value : 'comum';
+  if (!name) return toast('Escreve o nome da recompensa!');
+
+  const cur = getLootPool();
+  if (cur.some(x => nz(x.name) === nz(name))) return toast('Essa recompensa já está no Baú!');
+
+  const item = { id: 'l_' + Date.now(), name, rarity, by: DUO.me || P.defaultName };
+  const nextPool = cur.concat([item]);
+  DUO.lootPool = nextPool;
+  localStorage.setItem(DUO_KEY, JSON.stringify(DUO));
+  if (inp) inp.value = '';
+
+  try {
+    const base = `${DUO.url}/rooms/${DUO.room}`;
+    await fetch(`${base}/meta/lootPool.json`, {
+      method: 'PUT', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(lootPoolToMap(nextPool))
+    });
+    const rar = LOOT_RARITY[rarity];
+    sendPartnerPush('🤫 Baú de Recompensas', `🎁 ${DUO.me} escondeu uma nova recompensa (${rar.label}) no Baú dos Bosses!`);
+  } catch (e) {}
+
+  toast(`🤫 Recompensa secreta (${LOOT_RARITY[rarity].label}) escondida no Baú!`);
+  R();
+}
+
+async function duoDelLoot(id) {
+  if (!DUO.url) return;
+  const cur = getLootPool();
+  if (cur.length <= 1) return toast('Tem de ficar pelo menos 1 recompensa no Baú.');
+  const nextPool = cur.filter(x => x.id !== id);
+  DUO.lootPool = nextPool;
+  localStorage.setItem(DUO_KEY, JSON.stringify(DUO));
+  try {
+    await fetch(`${DUO.url}/rooms/${DUO.room}/meta/lootPool.json`, {
+      method: 'PUT', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(lootPoolToMap(nextPool))
+    });
+  } catch (e) {}
+  toast('Recompensa removida do Baú');
+  R();
+}
+
+async function duoResetLootDefaults() {
+  if (!DUO.url) return toast('Liga primeiro a Arena de Casal!');
+  const cur = getLootPool();
+  const existingNames = new Set(cur.map(x => nz(x.name)));
+  const merged = cur.concat(DEFAULT_LOOT_POOL.filter(x => !existingNames.has(nz(x.name))));
+  DUO.lootPool = merged;
+  localStorage.setItem(DUO_KEY, JSON.stringify(DUO));
+  try {
+    await fetch(`${DUO.url}/rooms/${DUO.room}/meta/lootPool.json`, {
+      method: 'PUT', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(lootPoolToMap(merged))
+    });
+  } catch (e) {}
+  toast('🎁 Prémios base garantidos no Baú!');
+  R();
+}
+
+async function duoToggleLootUsed(wk) {
+  const t = (DUO.trophies || []).find(x => +x.wk === +wk);
+  if (!t || !t.loot) return;
+  const nextUsed = !t.loot.used;
+  t.loot.used = nextUsed;
+  localStorage.setItem(DUO_KEY, JSON.stringify(DUO));
+  if (!updateArenaDOM()) R();
+  if (DUO.url) {
+    try {
+      await fetch(`${DUO.url}/rooms/${DUO.room}/trophies/${wk}/loot/used.json`, {
+        method: 'PUT', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(nextUsed)
+      });
+    } catch (e) {}
+  }
+  toast(nextUsed ? `✅ "${t.loot.name}" marcado como usufruído!` : `🎟️ "${t.loot.name}" reposto como por usufruir`);
+}
+
+function vLootCfg() {
+  const pool = getLootPool();
+  const cCom = pool.filter(x => x.rarity === 'comum').length;
+  const cRar = pool.filter(x => x.rarity === 'raro').length;
+  const cEpi = pool.filter(x => x.rarity === 'epico').length;
+
+  return `<div class="c col">
+    <div class="row-between">
+      <b class="t-gold">🎁 Baú dos Bosses (Modo Surpresa)</b>
+      <span class="chip">${pool.length} no baú</span>
+    </div>
+    <p class="t-xs t-dim">Adiciona prémios secretos para os dois. Só descobrem o que saiu quando derrotarem o Boss da semana! Bosses de Tier mais alto aumentam a sorte para Raro e Épico.</p>
+    <div class="row row-wrap" style="gap:6px">
+      <span class="loot-pill loot-comum" style="margin-top:0">🎁 ${cCom} Comum</span>
+      <span class="loot-pill loot-raro" style="margin-top:0">💎 ${cRar} Raro</span>
+      <span class="loot-pill loot-epico" style="margin-top:0">👑 ${cEpi} Épico</span>
+    </div>
+    <div class="row mt1">
+      <input id="lootNameInp" class="i i-sm f1" placeholder="Novo prémio secreto (ex: Sushi, Gelado...)" onkeydown="if(event.key==='Enter')duoAddLoot()">
+      <select id="lootRaritySel" class="i i-sm" style="max-width:110px">
+        <option value="comum">Comum</option>
+        <option value="raro">Raro</option>
+        <option value="epico">Épico</option>
+      </select>
+    </div>
+    <button class="b btn-sm btn-full" onclick="duoAddLoot()">🤫 Esconder no Baú</button>
+    <details class="pt2">
+      <summary class="t-xs t-dim fw-b">👁️ Espreitar / gerir lista (estraga a surpresa)</summary>
+      <div class="col-sm mt2">
+        ${pool.map(x => {
+          const rar = LOOT_RARITY[x.rarity] || LOOT_RARITY.comum;
+          return `<div class="hist-row">
+            <span class="row" style="gap:6px;min-width:0">
+              <span class="loot-pill ${rar.cls}" style="margin-top:0;font-size:10px;padding:2px 6px">${rar.ico} ${rar.label}</span>
+              <b class="trunc">${esc(x.name)}</b>
+            </span>
+            <button class="g btn-xs btn-sq btn-danger" style="padding:2px 7px" onclick="duoDelLoot('${esc(x.id)}')" title="Remover">✕</button>
+          </div>`;
+        }).join('')}
+        <button class="g btn-xs mt2" onclick="duoResetLootDefaults()">↩ Garantir prémios base</button>
+      </div>
+    </details>
+  </div>`;
+}
 
 function getCupWins(my, p, weekEnded) {
   let myWins = 0, peerWins = 0;
@@ -2260,31 +2505,130 @@ async function duoClaimBoss(wk) {
   save();
 
   const bIdx = Math.abs(wk) % BOSSES.length;
+  const [rawName] = BOSSES[bIdx];
+  let revealedLoot = null;
+  let defeatedTier = Math.max(1, +DUO.bossTier || 1);
+  let isFirstOpener = false;
+
   try {
     const base = `${DUO.url}/rooms/${DUO.room}`;
-    await fetch(`${base}/claims/${wk}_${encodeURIComponent(DUO.me)}.json`, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(true) });
-    const upRes = await fetch(`${base}/meta/lastBossUpWk.json`);
-    const lastUpWk = await upRes.json();
-    if (lastUpWk !== wk) {
-      const [rawName] = BOSSES[bIdx];
+    await fetch(`${base}/claims/${wk}_${encodeURIComponent(DUO.me)}.json`, {
+      method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(true)
+    });
+
+    // Verifica se o parceiro já abriu o baú e sorteou o prémio desta semana
+    let existingTrophy = null;
+    try {
+      const trRes = await fetch(`${base}/trophies/${wk}.json`);
+      if (trRes.ok) existingTrophy = await trRes.json();
+    } catch (e) {}
+
+    if (existingTrophy && existingTrophy.loot) {
+      revealedLoot = existingTrophy.loot;
+      defeatedTier = existingTrophy.tier || defeatedTier;
+    } else {
+      isFirstOpener = true;
+      let poolForRoll = getLootPool();
+      try {
+        const lpRes = await fetch(`${base}/meta/lootPool.json`);
+        if (lpRes.ok) {
+          const remotePool = normalizeLootPool(await lpRes.json());
+          if (remotePool.length) {
+            poolForRoll = remotePool;
+            DUO.lootPool = remotePool;
+          }
+        }
+      } catch (e) {}
+
+      revealedLoot = rollBossLoot(poolForRoll, defeatedTier);
+      const trophyObj = {
+        wk, bossIdx: bIdx, boss: rawName, tier: defeatedTier,
+        finisher: existingTrophy ? existingTrophy.finisher : DUO.me,
+        d: existingTrophy ? existingTrophy.d : td(),
+        loot: revealedLoot
+      };
       await fetch(`${base}/trophies/${wk}.json`, {
-        method: 'PUT', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ wk, bossIdx: bIdx, boss: rawName, tier: DUO.bossTier || 1, finisher: DUO.me, d: td() })
+        method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(trophyObj)
       });
-      const nextTier = (DUO.bossTier || 1) + 1;
-      await fetch(`${base}/meta/bossTier.json`, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(nextTier) });
-      await fetch(`${base}/meta/lastBossUpWk.json`, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(wk) });
-      DUO.bossTier = nextTier;
+
+      const upRes = await fetch(`${base}/meta/lastBossUpWk.json`);
+      const lastUpWk = await upRes.json();
+      if (lastUpWk !== wk) {
+        const nextTier = defeatedTier + 1;
+        await fetch(`${base}/meta/bossTier.json`, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(nextTier) });
+        await fetch(`${base}/meta/lastBossUpWk.json`, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(wk) });
+        DUO.bossTier = nextTier;
+      }
+      DUO.trophies = [trophyObj].concat((DUO.trophies || []).filter(t => +t.wk !== +wk));
+      localStorage.setItem(DUO_KEY, JSON.stringify(DUO));
     }
   } catch (e) {}
 
+  if (!revealedLoot) revealedLoot = rollBossLoot(getLootPool(), defeatedTier);
+
   if (typeof bgPulse === 'function') bgPulse();
   if (typeof heroPulse === 'function') heroPulse();
-  await duoPushWorkout(null, null, S(), {
-    type: 'boss', who: DUO.me, text: `🎁 ${DUO.me} abriu o Baú do Boss (+200 XP)! O próximo Boss subiu para Tier ${DUO.bossTier}!`, d: td(), ts: Date.now()
-  });
-  toast(`🎁 Baú aberto (+200 XP)! Próximo Boss: Tier ${DUO.bossTier}!`);
+  playLootFanfare();
+
+  const rar = LOOT_RARITY[revealedLoot.rarity] || LOOT_RARITY.comum;
+  const evText = isFirstOpener
+    ? `🎁 ${DUO.me} abriu o Baú de ${rawName} e desbloqueou uma recompensa ${rar.label.toUpperCase()}! Abre o teu baú na Arena para revelar (+200 XP)!`
+    : `🎁 ${DUO.me} também abriu o Baú de ${rawName} (+200 XP) · Vale: ${revealedLoot.name}!`;
+
+  await duoPushWorkout(null, null, S(), { type: 'boss', who: DUO.me, text: evText, d: td(), ts: Date.now() });
   R();
+  showLootModal(revealedLoot, rawName, defeatedTier);
+}
+
+function renderBossLootSlotHTML(myWk, bossDead, claimed) {
+  if (bossDead) {
+    if (claimed) {
+      const curT = (DUO.trophies || []).find(t => +t.wk === +myWk);
+      if (curT && curT.loot) {
+        const rar = LOOT_RARITY[curT.loot.rarity] || LOOT_RARITY.comum;
+        return `<div class="tc t-xs fw-b" style="color:${rar.col}">${rar.ico} Recompensa da semana: <b>${esc(curT.loot.name)}</b> (${rar.label}) · +200 XP ✅</div>`;
+      }
+      return `<div class="tc t-xs fw-b t-acc">✅ Baú desta semana já recolhido (+200 XP)</div>`;
+    }
+    return `<button id="arChestBtn" class="ar-chest-btn" onclick="duoClaimBoss(${myWk})">🎁 ABRIR BAÚ MISTÉRIO (+200 XP)</button>`;
+  }
+  const poolLen = getLootPool().length;
+  return `<div class="ar-mystery-pill">🎁 Recompensa Mistério ao derrotar · ${poolLen} prémios secretos no baú</div>`;
+}
+
+function renderTrophyPanelHTML(myWk, claimed) {
+  const list = (DUO.trophies || []).slice(0, 10);
+  if (!list.length) {
+    return `<div class="c t-xs t-mut tc" style="grid-column:1/-1">Ainda sem bosses derrotados. Derrotem o Boss da semana para abrir o primeiro Baú Mistério!</div>`;
+  }
+  return list.map(t => {
+    const bN = ((t.bossIdx != null ? t.bossIdx : Math.abs(+t.wk || 0) % BOSSES.length) + 1);
+    let lootHtml = '';
+    if (t.loot && t.loot.name) {
+      const hideSpoiler = (+t.wk === +myWk && !claimed);
+      if (hideSpoiler) {
+        lootHtml = `<div class="loot-pill loot-epico">🎁 Abre o Baú acima para revelar!</div>`;
+      } else {
+        const rar = LOOT_RARITY[t.loot.rarity] || LOOT_RARITY.comum;
+        const used = !!t.loot.used;
+        lootHtml = `<div class="row-between mt1 row-wrap" style="gap:4px">
+          <span class="loot-pill ${rar.cls} ${used ? 'loot-used' : ''}" style="margin-top:0">${rar.ico} ${esc(t.loot.name)}</span>
+          <button class="g btn-xs btn-sq" style="padding:3px 7px;font-size:10px" onclick="duoToggleLootUsed(${+t.wk})">${used ? '✅ Usado · ↩' : '🎟️ Marcar usado'}</button>
+        </div>`;
+      }
+    }
+    return `<div class="ar-trophy-item">
+      <img class="ar-trophy-thumb shrink0" src="media/boss_${bN}_t1.webp" onerror="this.onerror=null;this.src='media/boss_${bN}_t1.jpg'" alt="">
+      <div class="f1 t-xs" style="min-width:0">
+        <div class="row-between">
+          <b class="trunc">${esc(t.boss)}</b>
+          <span class="t-xxs t-mut shrink0">${fd(t.d)}</span>
+        </div>
+        <div class="t-xxs t-gold">Tier ${t.tier} · ${esc(t.finisher)}</div>
+        ${lootHtml}
+      </div>
+    </div>`;
+  }).join('');
 }
 
 /* Atualização cirúrgica da Arena (sem reiniciar vídeos) */
@@ -2341,6 +2685,25 @@ function updateArenaDOM() {
       <div class="tug-stat-box tr"><strong style="color:${rvCol}">${esc(p ? p.name : 'Parceiro')}</strong><br>Nv ${p ? p.lv : '—'} · 🔥 ${p ? p.stk : 0}d · ${showPTr} treinos<div class="t-xxs t-gold fw-b mt1 num">⚖️ Esforço: ${fm(showPRel)}× (${100 - pct}%)</div></div>`;
   }
 
+  const bossDead = bossHP === 0;
+  const claimed = !!(DUO.claims && DUO.claims[my.wk + '|' + DUO.me]);
+  const lootSlot = $('#arBossLootSlot');
+  if (lootSlot) lootSlot.innerHTML = renderBossLootSlotHTML(my.wk, bossDead, claimed);
+
+  const trophyPanel = $('#arTrophyPanel');
+  if (trophyPanel) trophyPanel.innerHTML = renderTrophyPanelHTML(my.wk, claimed);
+
+  const unusedCnt = (DUO.trophies || []).filter(t => t.loot && !t.loot.used && !(+t.wk === my.wk && !claimed)).length;
+  const subTrBtn = $('#arSubTrophy');
+  if (subTrBtn) subTrBtn.textContent = `🏆 Troféus & Vales${unusedCnt ? ` (${unusedCnt})` : ''}`;
+
+  const feedPanel = $('#arFeedPanel');
+  if (feedPanel) {
+    feedPanel.innerHTML = (DUO.feed && DUO.feed.length)
+      ? DUO.feed.slice(0, 8).map(e => `<div class="hist-row"><span class="trunc">${e.type === 'taunt' || e.type === 'boss' ? esc(e.text) : `<b>${esc(e.who)}</b> · ${esc(e.day)} (${e.km > 0 ? fm(e.km) + ' km' : fx(e.vol) + ' kg'})`}</span><span class="t-xxs t-mut shrink0">${fd(e.d || td())}</span></div>`).join('')
+      : `<div class="t-xs t-mut">Sem atividade recente.</div>`;
+  }
+
   const betBox = $('#betContainer');
   if (betBox) betBox.innerHTML = renderWeeklyBetCard(weekEnded, leader, p ? p.name : '');
   return true;
@@ -2358,12 +2721,29 @@ async function duoPoll(force) {
     const prevPeerTs = DUO.peer ? DUO.peer.ts : 0;
     const prevStake = DUO.stake;
     const prevTier = DUO.bossTier;
+    const prevTrophySig = JSON.stringify(DUO.trophies || []);
     if (peerKey) DUO.peer = players[peerKey];
 
     DUO.stake = (data.meta && data.meta.stake) || '';
     DUO.hist = data.history || {};
     DUO.bossTier = Math.max(1, +(data.meta && data.meta.bossTier) || 1);
     DUO.trophies = Object.values(data.trophies || {}).sort((a, b) => b.wk - a.wk);
+
+    // Sincroniza o Saco de Recompensas (se ainda não existir na sala, grava os 4 base)
+    if (data.meta && data.meta.lootPool) {
+      const remotePool = normalizeLootPool(data.meta.lootPool);
+      if (remotePool.length) {
+        DUO.lootPool = remotePool;
+        localStorage.setItem(DUO_KEY, JSON.stringify(DUO));
+      }
+    } else if (!DUO.lootPool || !DUO.lootPool.length) {
+      DUO.lootPool = DEFAULT_LOOT_POOL.slice();
+      localStorage.setItem(DUO_KEY, JSON.stringify(DUO));
+      fetch(`${DUO.url}/rooms/${DUO.room}/meta/lootPool.json`, {
+        method: 'PUT', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(lootPoolToMap(DUO.lootPool))
+      }).catch(() => {});
+    }
     const remoteClaims = data.claims || {};
     Object.keys(remoteClaims).forEach(k => { DUO.claims[k.replace('_', '|')] = true; });
 
@@ -2400,7 +2780,8 @@ async function duoPoll(force) {
     if (V === 'a') {
       DUO.seenTs = Date.now();
       localStorage.setItem(DUO_KEY, JSON.stringify(DUO));
-      if (!typingBet && (hasNewEv || (DUO.peer && DUO.peer.ts !== prevPeerTs) || DUO.stake !== prevStake)) {
+      const trophyChanged = JSON.stringify(DUO.trophies || []) !== prevTrophySig;
+      if (!typingBet && (hasNewEv || trophyChanged || (DUO.peer && DUO.peer.ts !== prevPeerTs) || DUO.stake !== prevStake)) {
         if (DUO.bossTier !== prevTier) R();
         else if (!updateArenaDOM()) R();
       }
@@ -2727,9 +3108,7 @@ function vArena() {
           <span>⚔️ ${esc(DUO.me)}: ${fx(my.wkXP)} dano</span>
           <span>⚔️ ${esc(p ? p.name : 'Parceiro')}: ${fx(pXP)} dano</span>
         </div>
-        ${bossDead ? (claimed
-          ? `<div class="tc t-xs fw-b t-acc">✅ Baú desta semana já recolhido (+200 XP)</div>`
-          : `<button id="arChestBtn" class="ar-chest-btn" onclick="duoClaimBoss(${my.wk})">🎁 ABRIR BAÚ DO BOSS (+200 XP)</button>`) : ''}
+        <div id="arBossLootSlot">${renderBossLootSlotHTML(my.wk, bossDead, claimed)}</div>
       </div>
     </div>
 
@@ -2775,17 +3154,13 @@ function vArena() {
     <div id="betContainer">${renderWeeklyBetCard(weekEnded, leader, p ? p.name : '')}</div>
 
     <div class="subtabs">
-      <button id="arSubTrophy" class="subtab ${subA === 'trophy' ? 'on' : ''}" onclick="setArenaSub('trophy')">🏆 Mural de Troféus</button>
+      <button id="arSubTrophy" class="subtab ${subA === 'trophy' ? 'on' : ''}" onclick="setArenaSub('trophy')">🏆 Troféus &amp; Vales${(() => { const u = (DUO.trophies || []).filter(t => t.loot && !t.loot.used && !(+t.wk === my.wk && !claimed)).length; return u ? ` (${u})` : ''; })()}</button>
       <button id="arSubFeed" class="subtab ${subA === 'feed' ? 'on' : ''}" onclick="setArenaSub('feed')">🔔 Atividade</button>
     </div>
     <div id="arTrophyPanel" class="ar-trophy-grid" style="display:${subA === 'trophy' ? 'grid' : 'none'}">
-      ${(DUO.trophies && DUO.trophies.length)
-        ? DUO.trophies.slice(0, 6).map(t => {
-          const bN = ((t.bossIdx != null ? t.bossIdx : Math.abs(+t.wk || 0) % BOSSES.length) + 1);
-          return `<div class="ar-trophy-item"><img class="ar-trophy-thumb" src="media/boss_${bN}_t1.webp" onerror="this.onerror=null;this.src='media/boss_${bN}_t1.jpg'" alt=""><div class="t-xs"><b>${esc(t.boss)}</b><div class="t-xxs t-gold">Tier ${t.tier} · ${esc(t.finisher)}</div><div class="t-xxs t-mut">${fd(t.d)}</div></div></div>`;
-        }).join('')
-        : `<div class="t-xs t-mut">Ainda sem bosses derrotados.</div>`}
+      ${renderTrophyPanelHTML(my.wk, claimed)}
     </div>
+    <button class="g btn-sm btn-full" onclick="V='d';R();scrollTo(0,0)">🤫 Esconder nova recompensa no Baú dos Bosses</button>
     <div id="arFeedPanel" class="c col-sm" style="display:${subA === 'feed' ? 'block' : 'none'}">
       ${(DUO.feed && DUO.feed.length)
         ? DUO.feed.slice(0, 8).map(e => `<div class="hist-row"><span class="trunc">${e.type === 'taunt' || e.type === 'boss' ? esc(e.text) : `<b>${esc(e.who)}</b> · ${esc(e.day)} (${e.km > 0 ? fm(e.km) + ' km' : fx(e.vol) + ' kg'})`}</span><span class="t-xxs t-mut shrink0">${fd(e.d || td())}</span></div>`).join('')
@@ -3088,6 +3463,8 @@ function vDados() {
       <button class="g btn-sm" onclick="enablePush()">🔔 Ativar Notificações Push</button>
     </div>
   </div>
+
+  ${vLootCfg()}
 
   <div class="c col">
     <b class="t-acc">☁️ Conta Google</b>
