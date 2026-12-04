@@ -1,46 +1,125 @@
-const CACHE = 'gymrpg-midina-v6';
-const ASSETS = ['./', './index.html', './manifest.json', './icon-192.png', './icon-512.png'];
+/* ==========================================================================
+   GYM RPG v4.0 — Service Worker Partilhado (João & Midina)
+   Exatamente igual nos dois repositórios (GYM-RPG e GYM-RPG-Lov).
+   Isola a cache automaticamente por repositório para nunca haver conflitos.
+   ========================================================================== */
 
-self.addEventListener('install', e => {
-  e.waitUntil(caches.open(CACHE).then(c => c.addAll(ASSETS)).then(() => self.skipWaiting()));
+const VERSION = 'v4.0';
+
+function getCachePrefix() {
+  try {
+    const path = new URL(self.registration.scope).pathname.replace(/[^a-z0-9]/gi, '_') || 'root';
+    return `gymrpg_${path}_`;
+  } catch (e) {
+    return 'gymrpg_app_';
+  }
+}
+
+const CORE_ASSETS = [
+  './',
+  './index.html',
+  './style.css',
+  './config.js',
+  './app.js',
+  './manifest.json',
+  './icon-192.png'
+];
+
+// 1. Instalação: guarda logo os ficheiros essenciais para funcionar offline
+self.addEventListener('install', event => {
+  const cacheName = getCachePrefix() + VERSION;
+  event.waitUntil(
+    caches.open(cacheName)
+      .then(cache => cache.addAll(CORE_ASSETS))
+      .then(() => self.skipWaiting())
+      .catch(() => self.skipWaiting())
+  );
 });
 
-self.addEventListener('activate', e => {
-  e.waitUntil(
-    caches.keys().then(ks => Promise.all(ks.filter(k => k !== CACHE).map(k => caches.delete(k))))
+// 2. Ativação: apaga apenas caches antigas DESTE repositório (não mexe no outro jogo)
+self.addEventListener('activate', event => {
+  const prefix = getCachePrefix();
+  const current = prefix + VERSION;
+  event.waitUntil(
+    caches.keys()
+      .then(keys => Promise.all(
+        keys
+          .filter(k => (k.startsWith(prefix) && k !== current) || k.startsWith('gymrpg-'))
+          .map(k => caches.delete(k))
+      ))
       .then(() => self.clients.claim())
   );
 });
 
-self.addEventListener('fetch', e => {
-  if (e.request.method !== 'GET') return;
-  const url = new URL(e.request.url);
+// 3. Interceção de pedidos
+self.addEventListener('fetch', event => {
+  const req = event.request;
 
-  // Nunca fazer cache de chamadas ao Firebase ou Google Drive API
-  if (/firebaseio\.com|firebasedatabase\.app|googleapis\.com|accounts\.google\.com/.test(url.hostname)) return;
+  // Ignora pedidos que não sejam GET ou pedidos de vídeo com Range (evita bugs em MP4/iOS)
+  if (req.method !== 'GET' || req.headers.has('range')) return;
 
-  // Estratégia Cache-First para fotos e vídeos da pasta media/ (poupa dados e abre instantaneamente)
-  if (url.pathname.includes('/media/')) {
-    e.respondWith(
-      caches.open(CACHE).then(c => c.match(e.request).then(cached => {
-        if (cached) return cached;
-        return fetch(e.request).then(res => {
-          if (res.status === 200) c.put(e.request, res.clone());
+  const url = new URL(req.url);
+  if (url.protocol !== 'http:' && url.protocol !== 'https:') return;
+
+  // Nunca intercetar APIs dinâmicas, Push, Firebase, Google ou vídeos MP4
+  const host = url.hostname;
+  if (
+    host.includes('firebaseio.com') ||
+    host.includes('firebasedatabase.app') ||
+    host.includes('googleapis.com') && !host.includes('fonts.googleapis.com') ||
+    host.includes('accounts.google.com') ||
+    host.includes('onesignal.com') ||
+    host.includes('workers.dev') ||
+    url.pathname.includes('/push/onesignal/') ||
+    /\.mp4(\?|$)/i.test(url.pathname)
+  ) {
+    return;
+  }
+
+  const cacheName = getCachePrefix() + VERSION;
+  const isSameOrigin = url.origin === self.location.origin;
+  const isCoreFile = isSameOrigin && (
+    req.mode === 'navigate' ||
+    /\.(html|css|js|json)(\?|$)/i.test(url.pathname) ||
+    url.pathname.endsWith('/')
+  );
+
+  // Ficheiros de código (HTML/CSS/JS/JSON): Rede primeiro → fallback para Cache se offline
+  // Garante que vês logo as atualizações do GitHub sem ficares preso em versões antigas
+  if (isCoreFile) {
+    event.respondWith(
+      fetch(req)
+        .then(res => {
+          if (res && res.ok && res.status === 200) {
+            const copy = res.clone();
+            caches.open(cacheName).then(c => c.put(req, copy)).catch(() => {});
+          }
           return res;
-        });
-      }))
+        })
+        .catch(() => caches.match(req).then(cached => cached || (req.mode === 'navigate' ? caches.match('./index.html') : undefined)))
     );
     return;
   }
 
-  // Estratégia Network-First com fallback Offline para o código principal
-  e.respondWith(
-    fetch(e.request).then(res => {
-      if (res && res.status === 200 && url.origin === location.origin) {
-        const copy = res.clone();
-        caches.open(CACHE).then(c => c.put(e.request, copy));
-      }
-      return res;
-    }).catch(() => caches.match(e.request))
-  );
+  // Imagens (avatares, bosses, ícones), fontes e Chart.js: Cache primeiro → Rede em segundo plano
+  const isStaticAsset =
+    (isSameOrigin && /\.(png|jpg|jpeg|webp|svg|ico)(\?|$)/i.test(url.pathname)) ||
+    host === 'fonts.googleapis.com' ||
+    host === 'fonts.gstatic.com' ||
+    host === 'cdn.jsdelivr.net';
+
+  if (isStaticAsset) {
+    event.respondWith(
+      caches.match(req).then(cached => {
+        if (cached) return cached;
+        return fetch(req).then(res => {
+          if (res && res.status === 200) {
+            const copy = res.clone();
+            caches.open(cacheName).then(c => c.put(req, copy)).catch(() => {});
+          }
+          return res;
+        });
+      })
+    );
+  }
 });
