@@ -1,5 +1,5 @@
 /* ==========================================================================
-   GYM RPG v4.2 — Unified Design System (João & Midina)
+   GYM RPG v4.3 — Unified Design System (João & Midina)
    Partilhado entre os dois repositórios · Tema controlado por [data-theme]
    ========================================================================== */
 
@@ -1373,6 +1373,39 @@ details.c summary::-webkit-details-marker { display: none; }
 @keyframes lootPop {
   from { opacity: 0; transform: scale(0.86) translateY(14px); }
   to   { opacity: 1; transform: scale(1) translateY(0); }
+}
+
+/* ===== ANULAÇÃO MÚTUA DO CABO DE GUERRA (DOENÇA / IMPREVISTO) ===== */
+.tug-arena.tug-voided {
+  opacity: 0.45;
+  filter: saturate(0.25);
+}
+
+.tug-void-box {
+  margin-top: 10px;
+  padding-top: 8px;
+  border-top: 1px solid var(--border);
+}
+
+.tug-void-card {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 9px 10px;
+  border-radius: 12px;
+  background: var(--bg-surface-2);
+  border: 1px solid var(--border);
+  font-size: 11px;
+}
+
+.tug-void-pending {
+  border-color: rgba(255, 209, 102, 0.55);
+  background: rgba(45, 28, 6, 0.55);
+}
+
+.tug-void-active {
+  border-color: rgba(148, 163, 184, 0.38);
+  background: rgba(15, 23, 42, 0.65);
 }
 
 /* Responsivo (Telemóvel) */
