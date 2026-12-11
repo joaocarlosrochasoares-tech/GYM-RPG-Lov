@@ -1,5 +1,5 @@
 /* ==========================================================================
-   GYM RPG v4.3 — Unified Design System (João & Midina)
+   GYM RPG v4.5 — Unified Design System (João & Midina)
    Partilhado entre os dois repositórios · Tema controlado por [data-theme]
    ========================================================================== */
 
@@ -653,10 +653,36 @@ h1, h2, h3, .hud-font, .ar-boss-name, .hero-lv {
 .set-row {
   display: grid;
   grid-template-columns: 22px 1fr 1fr auto;
-  gap: 8px;
+  gap: 6px;
   align-items: center;
   margin-top: 6px;
   transition: background 0.2s, border-color 0.2s;
+}
+
+.set-act {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.set-del {
+  background: transparent;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  color: var(--text-muted);
+  border-radius: 8px;
+  width: 24px;
+  height: 28px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 11px;
+  cursor: pointer;
+  padding: 0;
+}
+
+.set-del:hover {
+  color: #fda4af;
+  border-color: rgba(255, 77, 109, 0.4);
 }
 
 .pr-live {
@@ -1083,13 +1109,6 @@ video.tug-fighter.mirror { transform: scaleX(-1) scale(var(--tug-vid-mirror-scal
   width: 100%;
 }
 
-.radar-box {
-  position: relative;
-  height: 230px;
-  max-width: 320px;
-  margin: 0 auto;
-}
-
 .cal-wrap { overflow-x: auto; }
 .cal-grid { display: flex; gap: 4px; }
 .cal-col { display: flex; flex-direction: column; gap: 4px; }
@@ -1406,6 +1425,273 @@ details.c summary::-webkit-details-marker { display: none; }
 .tug-void-active {
   border-color: rgba(148, 163, 184, 0.38);
   background: rgba(15, 23, 42, 0.65);
+}
+
+/* ===== v4.4: PROVAS OFICIAIS, CONQUISTAS RARAS, VITÓRIA & COMBO ===== */
+.hero-title-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-family: 'Chakra Petch', sans-serif;
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--gold);
+  background: rgba(255, 209, 102, 0.12);
+  border: 1px solid rgba(255, 209, 102, 0.4);
+  border-radius: 999px;
+  padding: 2px 9px;
+  margin-top: 3px;
+}
+
+.tug-title-tag {
+  font-size: 10px;
+  color: var(--gold);
+  font-weight: 700;
+  opacity: 0.92;
+}
+
+/* Raridades das Conquistas */
+.ach-bronze   { border-color: rgba(205, 127, 50, 0.45); }
+.ach-prata    { border-color: rgba(203, 213, 225, 0.48); }
+.ach-ouro     { border-color: rgba(255, 209, 102, 0.58); box-shadow: 0 0 14px rgba(255, 209, 102, 0.15); }
+.ach-lendaria { border-color: rgba(192, 132, 252, 0.65); box-shadow: 0 0 18px rgba(192, 132, 252, 0.22); }
+
+.ach-rar-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  font-family: 'Chakra Petch', sans-serif;
+  font-size: 9px;
+  font-weight: 700;
+  text-transform: uppercase;
+  padding: 2px 6px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid var(--border);
+}
+
+.ach-prog-track {
+  height: 5px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.09);
+  overflow: hidden;
+  margin-top: 6px;
+}
+
+.ach-prog-fill {
+  height: 100%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, var(--accent-2), var(--accent));
+  transition: width 0.4s ease;
+}
+
+.almost-item {
+  background: var(--bg-surface-2);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 9px 10px;
+}
+
+.mch-item {
+  background: var(--bg-surface-2);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 9px 10px;
+}
+
+.mch-item.done {
+  border-color: var(--border-hi);
+  background: rgba(var(--accent-rgb), 0.08);
+}
+
+/* Provas Oficiais (Medalhas) */
+.race-card {
+  background: var(--bg-surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 12px;
+  display: flex;
+  gap: 10px;
+  align-items: flex-start;
+}
+
+.race-card.race-pr {
+  border-color: rgba(255, 209, 102, 0.52);
+  box-shadow: 0 0 18px rgba(255, 209, 102, 0.12);
+}
+
+.race-medal {
+  width: 44px;
+  height: 44px;
+  border-radius: 12px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 22px;
+  background: var(--bg-surface-2);
+  border: 1px solid var(--border-hi);
+  flex-shrink: 0;
+}
+
+.race-pr .race-medal {
+  border-color: rgba(255, 209, 102, 0.65);
+  background: rgba(255, 209, 102, 0.12);
+}
+
+.race-tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  font-size: 10px;
+  font-weight: 700;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid var(--border);
+  color: var(--text-dim);
+}
+
+.race-tag-pr {
+  color: var(--gold);
+  border-color: rgba(255, 209, 102, 0.5);
+  background: rgba(255, 209, 102, 0.14);
+}
+
+.race-tag-duo {
+  color: #f9a8d4;
+  border-color: rgba(244, 114, 182, 0.45);
+  background: rgba(244, 114, 182, 0.12);
+}
+
+/* Estatísticas do Casal na Arena */
+.couple-stats-grid {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 8px;
+}
+
+.couple-stat-tile {
+  background: var(--bg-surface);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 9px 10px;
+  text-align: center;
+}
+
+.ar-duo-race-pill {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  font-family: 'Chakra Petch', sans-serif;
+  font-size: 11px;
+  font-weight: 700;
+  color: #f9a8d4;
+  background: rgba(244, 114, 182, 0.14);
+  border: 1px solid rgba(244, 114, 182, 0.42);
+  border-radius: 10px;
+  padding: 4px 10px;
+}
+
+/* Modal de Vitória Pós-Treino */
+.vic-box {
+  max-width: 400px;
+  width: 100%;
+  max-height: 88vh;
+  overflow-y: auto;
+  text-align: left;
+  border-width: 2px;
+  border-color: var(--border-hi);
+  animation: lootPop 0.34s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.vic-boss-box {
+  background: rgba(15, 8, 12, 0.85);
+  border: 1px solid rgba(239, 68, 68, 0.45);
+  border-radius: 14px;
+  padding: 10px;
+  margin-top: 10px;
+}
+
+.vic-boss-hit {
+  animation: bossShake 0.48s ease-in-out 0.18s;
+}
+
+.vic-boss-thumb {
+  width: 44px;
+  height: 54px;
+  border-radius: 8px;
+  object-fit: cover;
+  background: #000;
+  border: 1px solid rgba(239, 68, 68, 0.5);
+  flex-shrink: 0;
+}
+
+.vic-dmg-badge {
+  font-family: 'Chakra Petch', sans-serif;
+  font-size: 14px;
+  font-weight: 800;
+  color: #fca5a5;
+  text-shadow: 0 0 10px rgba(239, 68, 68, 0.6);
+}
+
+.vic-combo-banner {
+  background: rgba(250, 204, 21, 0.14);
+  border: 1px solid rgba(250, 204, 21, 0.5);
+  color: var(--gold);
+  border-radius: 10px;
+  padding: 6px 9px;
+  font-size: 11px;
+  font-weight: 700;
+  margin-top: 8px;
+  text-align: center;
+}
+
+@keyframes bossShake {
+  0%, 100% { transform: translateX(0); }
+  18% { transform: translateX(-6px) rotate(-1deg); }
+  36% { transform: translateX(6px) rotate(1deg); }
+  54% { transform: translateX(-4px); }
+  72% { transform: translateX(4px); }
+}
+
+/* ===== v4.5: PRÓXIMAS PROVAS (AGENDAMENTO & CONTAGEM DECRESCENTE) ===== */
+.race-up-card {
+  background: var(--bg-surface);
+  border: 1px dashed var(--border-hi);
+  border-radius: var(--radius);
+  padding: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.race-up-due {
+  border-style: solid;
+  border-color: rgba(255, 209, 102, 0.65);
+  background: rgba(34, 26, 8, 0.72);
+  box-shadow: 0 0 20px rgba(255, 209, 102, 0.16);
+}
+
+.race-countdown {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-family: 'Chakra Petch', sans-serif;
+  font-size: 11px;
+  font-weight: 800;
+  padding: 3px 9px;
+  border-radius: 999px;
+  background: rgba(var(--accent-rgb), 0.14);
+  border: 1px solid var(--border-hi);
+  color: var(--accent-soft);
+  white-space: nowrap;
+}
+
+.race-up-due .race-countdown {
+  background: rgba(255, 209, 102, 0.18);
+  border-color: rgba(255, 209, 102, 0.55);
+  color: var(--gold);
 }
 
 /* Responsivo (Telemóvel) */

@@ -1,5 +1,5 @@
 /* ==========================================================================
-   GYM RPG v4.3 — Motor Partilhado (João & Midina)
+   GYM RPG v4.5 — Motor Partilhado (João & Midina)
    Lê toda a configuração específica a partir de window.PROFILE (config.js)
    ========================================================================== */
 'use strict';
@@ -30,8 +30,11 @@ const fase = lv => RK2.indexOf(stg(lv)) + 1;
 let IM = {};
 try { IM = JSON.parse(localStorage.getItem(P.imgKey) || '{}'); } catch (e) {}
 
-let D = { p: {}, ss: [], cx: {}, u: {} };
+let D = { p: {}, ss: [], cx: {}, u: {}, races: [], racesDel: [], mch: {} };
 try { D = Object.assign(D, JSON.parse(localStorage.getItem(KEY) || '{}')); } catch (e) {}
+if (!Array.isArray(D.races)) D.races = [];
+if (!Array.isArray(D.racesDel)) D.racesDel = [];
+if (!D.mch || typeof D.mch !== 'object') D.mch = {};
 D.ss.forEach(s => { if (LG[s.day]) s.day = LG[s.day]; });
 if (!D.p || !D.p.kg) D.p = Object.assign({}, P.defaultProfile);
 
@@ -57,10 +60,11 @@ let V = 'h';          // 'h' Herói | 't' Treino | 'a' Arena | 'p' Progresso | '
 let subT = 'log';     // 'log' Registar | 'hist' Histórico
 let subP = 'ev';      // 'ev' Evolução | 'res' Resumo | 'pv' Provas | 'ach' Conquistas
 let subA = 'trophy';  // 'trophy' Troféus | 'feed' Atividade
-let day = DN[0], face = 'video', pe = 0, rng = 0, draft = {}, dv = '', rs = 0;
-let ch = null, rch = null, pm0 = 1, CK = 1, tmpEx = {}, cPick = 0;
+let day = DN[0], face = 'video', pe = 0, rng = 0, draft = {}, dvByDay = {}, rs = 0;
+let ch = null, pm0 = 1, CK = 1, tmpEx = {}, cPick = 0;
 let runOff = 0, runMode = 'm';
-let hf = '', hdi = -1, editIdx = -1, exChart = '__MAIN__';
+let hf = '', hdi = -1, editIdx = -1, exChart = '__MAIN__', raceEditId = '';
+const getDayDate = d => (dvByDay && dvByDay[d]) || td();
 
 const CARDIO_OPTS = ['ESTEIRA', 'BICICLETA', 'ELÍPTICA', 'ESCADAS', 'CORRIDA'];
 const isCardioExtra = n => ['esteira', 'passadeira', 'bicicleta', 'eliptica', 'escadas', 'corrida', 'corrida continua'].includes(nz(n));
@@ -229,7 +233,7 @@ function xpE(e, kg) {
   return 0;
 }
 
-const sd = () => { try { localStorage.setItem(P.draftKey, JSON.stringify({ draft, dv, tmpEx })); } catch (e) {} };
+const sd = () => { try { localStorage.setItem(P.draftKey, JSON.stringify({ draft, dvByDay, tmpEx })); } catch (e) {} };
 
 /* Provas Militares (João) */
 const TIERS = [100, 150, 200, 250, 300], MARKS = [50, 100, 150, 200, 250, 300];
@@ -264,6 +268,114 @@ const nf = (x, v) => x.id === 'salto comprimento' ? v.toFixed(2).replace('.', ',
 const fv = (x, v) => x.t ? ft(v, hu(x)) : nf(x, v) + ' ' + x.u;
 const tg = (x, p) => x.t ? x.m * 100 / p : x.m * p / 100;
 const pf = (x, v) => !v ? 0 : x.t ? x.m / v * 100 : v / x.m * 100;
+
+/* ===== RARIDADES DE CONQUISTAS & PROVAS OFICIAIS (CÁLCULO) ===== */
+const ACH_RARITY = {
+  bronze:   { label: 'Bronze',   xp: 50,  ico: '🥉', cls: 'ach-bronze',   col: '#cd7f32' },
+  prata:    { label: 'Prata',    xp: 150, ico: '🥈', cls: 'ach-prata',    col: '#cbd5e1' },
+  ouro:     { label: 'Ouro',     xp: 350, ico: '🥇', cls: 'ach-ouro',     col: '#ffd166' },
+  lendaria: { label: 'Lendária', xp: 800, ico: '👑', cls: 'ach-lendaria', col: '#c084fc' }
+};
+const MCH_XP = { tr: 150, km: 150, pr: 200 };
+
+function parseRaceTime(str) {
+  const s = String(str || '').trim().replace(',', '.');
+  if (!s) return 0;
+  if (s.includes(':')) {
+    const parts = s.split(':').map(x => parseFloat(x) || 0);
+    if (parts.length === 3) return Math.round(parts[0] * 3600 + parts[1] * 60 + parts[2]);
+    if (parts.length === 2) return Math.round(parts[0] * 60 + parts[1]);
+  }
+  const mins = parseFloat(s);
+  return isFinite(mins) && mins > 0 ? Math.round(mins * 60) : 0;
+}
+
+function fmtRaceTime(sec) {
+  const r = Math.max(0, Math.round(+sec || 0));
+  const z = n => String(n).padStart(2, '0');
+  if (r >= 3600) return `${Math.floor(r / 3600)}:${z(Math.floor((r % 3600) / 60))}:${z(r % 60)}`;
+  return `${Math.floor(r / 60)}:${z(r % 60)}`;
+}
+
+function fmtPace(km, sec) {
+  if (!(km > 0 && sec > 0)) return '—';
+  const spk = Math.round(sec / km);
+  return `${Math.floor(spk / 60)}'${String(spk % 60).padStart(2, '0')}"/km`;
+}
+
+function raceCat(km) {
+  const k = +km || 0;
+  if (k >= 4.8 && k <= 5.3) return '5k';
+  if (k >= 9.6 && k <= 10.5) return '10k';
+  if (k >= 14.5 && k <= 15.5) return '15k';
+  if (k >= 20.8 && k <= 21.5) return '21k';
+  return '';
+}
+
+function computeRacesMeta() {
+  const all = Array.isArray(D.races) ? D.races.slice().sort((a, b) => (a.d || '') < (b.d || '') ? -1 : (a.d || '') > (b.d || '') ? 1 : 0) : [];
+  const todayStr = td();
+  const upcoming = all.filter(r => r && !(+r.sec > 0));
+  const due = upcoming.filter(r => r.d && r.d <= todayStr);
+  const list = all.filter(r => r && (+r.sec > 0));
+  const map = new Map();
+  const prs = {};
+  const bestIdByCat = {};
+  let totalXP = 0, togetherCount = 0, hasHalf = false, maxRaceBossDmg = 0;
+
+  list.forEach(r => {
+    const km = +r.km || 0, sec = +r.sec || 0;
+    const cat = raceCat(km);
+    let isNewPR = false;
+    if (cat && sec > 0) {
+      if (prs[cat] && sec < prs[cat].sec) isNewPR = true;
+      if (!prs[cat] || sec < prs[cat].sec) {
+        prs[cat] = { sec, km, d: r.d, name: r.name, id: r.id };
+        bestIdByCat[cat] = r.id;
+      }
+    }
+    const kg = wAt(r.d) || getLatestWeight() || +D.p.kg || 70;
+    const mins = sec / 60;
+    const baseCardio = 11 * kg * mins / 60 / 2;
+    const distBonus = km >= 20.8 ? 1000 : km >= 14.5 ? 550 : km >= 9.6 ? 350 : km >= 4.8 ? 150 : Math.round(km * 25);
+    let mult = 1.4;
+    if (r.type === 'Trail' || r.type === 'Obstáculos') mult *= 1.15;
+    if (isNewPR) mult *= 1.15;
+    const xp = Math.round((baseCardio + distBonus) * mult);
+    const baseBossDmg = Math.round(xp * 1.5);
+    const bossDmg = baseBossDmg + (+r.comboDmg || 0);
+    totalXP += xp;
+    if (r.together) togetherCount++;
+    if (km >= 20.8) hasHalf = true;
+    maxRaceBossDmg = Math.max(maxRaceBossDmg, bossDmg);
+    map.set(r, { cat, isNewPR, isBest: false, pace: fmtPace(km, sec), xp, baseBossDmg, bossDmg });
+  });
+
+  list.forEach(r => {
+    const info = map.get(r);
+    if (info && info.cat && bestIdByCat[info.cat] === r.id) info.isBest = true;
+  });
+
+  return {
+    list, upcoming, due, map, prs, totalXP, count: list.length, togetherCount, hasHalf,
+    best10kSec: prs['10k'] ? prs['10k'].sec : 0,
+    maxRaceBossDmg
+  };
+}
+
+function getSessionRunKm(s) {
+  let sk = 0;
+  (s.ex || []).forEach(e => {
+    const n = nz(e.n);
+    if (n === 'corrida' || n === 'corrida continua' || n === 'cooper' || n === 'marcha' || n === 'esteira' || n === 'passadeira') {
+      (e.s || []).forEach(([w]) => {
+        const k = n === 'cooper' ? ((+w || 0) / 1000) : (+w || 0);
+        if (k > 0) sk += k;
+      });
+    }
+  });
+  return sk;
+}
 
 function S() {
   if (!_sDirty && _sCache) return _sCache;
@@ -305,6 +417,11 @@ function S() {
   D.ss.forEach(s => (byD[s.d] = byD[s.d] || []).push(s));
   const sx = new Map(), LOG = [];
   let xp = +D.px || 0, prov = 0, rec = 0, last = null, cn = 0;
+  let maxSingleDmg = 0, doublePR = false, phoenix = false, comebackStart = null;
+  const dlEnds = dlWin().map(([, e]) => e);
+  const curYM = td().slice(0, 7);
+  let moTr = 0, moPR = 0;
+  const kmByMonth = {};
   const atrof = g => {
     if (!(g > ATR_DIAS)) return null;
     const p = xp * Math.min(0.25, (g - ATR_DIAS) * 0.005);
@@ -319,6 +436,7 @@ function S() {
       if (last != null) {
         const g0 = eg(last, n), a = atrof(g0);
         if (a) LOG.push({ ...a, d });
+        if (n - last >= 7 || dlEnds.some(e => e >= last && e < n)) comebackStart = n;
         cn = g0 > STK_GAP ? 1 : cn + 1;
       } else cn = 1;
       st = cn >= STK_META ? cn : 0;
@@ -326,23 +444,35 @@ function S() {
     const m = st >= 1 ? STK_MULT : 1;
     byD[d].forEach(s => {
       const v = s.ex.reduce((a, e) => a + volE(e, swt(s)), 0);
-      let pr = 0;
+      let pr = 0, prCount = 0;
+      const prLifts = [];
       s.ex.forEach(e => {
         const k = mk(e.n);
         if (!k) return;
         const o = Math.max(...e.s.map(([w, r]) => r <= maxReps ? rm(w, r) : 0));
-        if (rc[k] && o > rc[k] * 1.0001) pr = 1;
+        if (rc[k] && o > rc[k] * 1.0001) { pr = 1; prCount++; prLifts.push(L[k]); }
         rc[k] = Math.max(rc[k] || 0, o);
       });
+      if (prCount >= 2) doublePR = true;
+      if (pr && comebackStart != null && ok && (n - comebackStart) <= 14) phoenix = true;
       const g = Math.round(s.ex.reduce((a, e) => a + xpE(e, swt(s)), 0) * (pr ? 1.05 : 1) * m);
       xp += g;
+      const sessionDmg = g + (+s.comboDmg || 0);
+      if (sessionDmg > maxSingleDmg) maxSingleDmg = sessionDmg;
       if (rec > 0) { const q = Math.min(rec, g * 0.5); xp += q; rec -= q; }
       const qk = wkn(n), Q = QW[qk] = QW[qk] || { f: new Set(), p: 0, d: 0 };
       if ((P.missionForceDays || []).includes(s.day)) Q.f.add(s.day);
       if (pr) Q.p = 1;
       if ((P.missionBonusDays || []).includes(s.day)) Q.d = 1;
-      sx.set(s, { v, b: v / XP_DIV, m, x: g, st, pr });
+      sx.set(s, { v, b: v / XP_DIV, m, x: g, st, pr, prCount, prLifts });
       if (P.hasProvas) s.ex.forEach(e => e.s.forEach(([w2, r]) => PBU(pb, e.n, w2, r, s.day)));
+
+      const ym = (s.d || '').slice(0, 7);
+      if (ym) {
+        const rkm = getSessionRunKm(s);
+        if (rkm > 0) kmByMonth[ym] = (kmByMonth[ym] || 0) + rkm;
+        if (ym === curYM) { moTr++; if (pr) moPR += prCount; }
+      }
     });
     if (P.hasProvas) {
       const pv = PV.reduce((a, x) => a + (pb[x.id] ? TIERS.filter(q => pf(x, pb[x.id]) >= q).reduce((z, q) => z + TXP[q], 0) : 0), 0);
@@ -352,9 +482,42 @@ function S() {
     if (ok) last = n;
   });
 
-  let qx = 0;
-  Object.values(QW).forEach(q => { qx += (q.f.size >= 3 ? 150 : 0) + (q.p ? 150 : 0) + (q.d ? 100 : 0); });
+  // Provas Oficiais de Corrida
+  const racesMeta = computeRacesMeta();
+  xp += racesMeta.totalXP;
+  if (racesMeta.maxRaceBossDmg > maxSingleDmg) maxSingleDmg = racesMeta.maxRaceBossDmg;
+  racesMeta.list.forEach(r => {
+    const ym = (r.d || '').slice(0, 7);
+    if (ym && +r.km > 0) kmByMonth[ym] = (kmByMonth[ym] || 0) + (+r.km);
+    if (ym === curYM) {
+      moTr++;
+      const info = racesMeta.map.get(r);
+      if (info && info.isNewPR) moPR++;
+    }
+  });
+  const maxMonthKm = Object.values(kmByMonth).length ? Math.max(...Object.values(kmByMonth)) : 0;
+  const curMoKm = Math.round((kmByMonth[curYM] || 0) * 10) / 10;
+
+  // Missões Semanais
+  let qx = 0, perfectWk = false;
+  Object.values(QW).forEach(q => {
+    const doneAll = (q.f.size >= 3 && q.p && q.d);
+    if (doneAll) perfectWk = true;
+    qx += (q.f.size >= 3 ? 150 : 0) + (q.p ? 150 : 0) + (q.d ? 100 : 0);
+  });
   xp += qx;
+
+  // XP de Conquistas desbloqueadas + Desafios do Mês concluídos
+  let achXP = 0;
+  if (typeof B !== 'undefined' && Array.isArray(B)) {
+    B.forEach(item => { if (D.u && D.u[item.id]) achXP += (item.xp || 0); });
+  }
+  let mchXP = 0;
+  Object.values(D.mch || {}).forEach(moObj => {
+    if (!moObj || typeof moObj !== 'object') return;
+    Object.entries(moObj).forEach(([k, done]) => { if (done && MCH_XP[k]) mchXP += MCH_XP[k]; });
+  });
+  xp += achXP + mchXP;
 
   const T = dnum(td()), gl = last == null ? null : eg(last, T), atr = last == null ? null : atrof(gl);
   const alive = last != null && gl <= STK_GAP, stk = alive && cn >= STK_META ? cn : 0, wkc = alive ? cn : 0;
@@ -385,41 +548,236 @@ function S() {
     lastD: last == null ? null : dstr(last), stk, wkc, mult: stk >= 1, n: D.ss.length,
     wk: run(f(W, 3)), mo: run(f(M, 4)),
     yr: ds.length ? Math.floor((Math.max(...ds) - Math.min(...ds)) / 315576e5) : 0,
-    full: Object.values(Y).some(x => x.size >= 5), t: rank(lv)
+    full: Object.values(Y).some(x => x.size >= 5), t: rank(lv),
+    racesMeta, maxMonthKm, maxSingleDmg, doublePR, phoenix, perfectWk,
+    achXP, mchXP, monthStats: { ym: curYM, tr: moTr, km: curMoKm, pr: moPR }
   };
   _sDirty = false;
   return _sCache;
 }
 
-/* ===== CONQUISTAS (Parametrizadas por Perfil) ===== */
+/* ===== CONQUISTAS v4.4 (Raridades, XP, Progresso, Títulos & Desafios do Mês) ===== */
 const B = [];
 const AC = P.achievements;
-Object.keys(L).forEach((k, ki) => AC.liftThresholds.forEach((t, i) => B.push({
-  id: k + t, c: 'Força Bruta', i: IC[ki], n: AC.liftRanks[i] + ' · ' + L[k], d: `1RM de ${t} kg em ${L[k]}`, f: s => s.b[k] >= t
-})));
-AC.volTiers.forEach(([t, n]) => B.push({
-  id: 'v' + t, c: 'Volume e Dedicação', i: '🏋️', n, d: `${t.toLocaleString('pt-PT')} t levantadas no total`, f: s => s.vol / 1e3 >= t
+const mkB = (obj) => {
+  const rar = ACH_RARITY[obj.rarity] || ACH_RARITY.bronze;
+  B.push(Object.assign({ xp: rar.xp }, obj));
+};
+
+// 1. Força Bruta
+Object.keys(L).forEach((k, ki) => AC.liftThresholds.forEach((t, i) => {
+  const rarity = i <= 1 ? 'bronze' : i <= 3 ? 'prata' : i <= 5 ? 'ouro' : 'lendaria';
+  const title = i === 4 ? `${AC.liftRanks[i]} do ${L[k]}` : i === 6 ? `Deus do ${L[k]}` : '';
+  mkB({
+    id: k + t, c: 'Força Bruta', i: IC[ki], n: AC.liftRanks[i] + ' · ' + L[k],
+    d: `1RM de ${t} kg em ${L[k]}`, rarity, title,
+    f: s => s.b[k] >= t,
+    prog: s => ({ cur: Math.round((s.b[k] || 0) * 10) / 10, max: t, unit: 'kg' })
+  });
 }));
-[1, 10, 50, 100, 250, 500, 1000].forEach(t => B.push({
-  id: 's' + t, c: 'Volume e Dedicação', i: '🎖️', n: t + (t > 1 ? ' Treinos' : ' Treino'), d: t + ' treinos registados', f: s => s.n >= t
+
+// 2. Volume e Dedicação
+AC.volTiers.forEach(([t, n], i) => mkB({
+  id: 'v' + t, c: 'Volume e Dedicação', i: '🏋️', n,
+  d: `${t.toLocaleString('pt-PT')} t levantadas no total`,
+  rarity: i <= 1 ? 'bronze' : i <= 3 ? 'prata' : i <= 5 ? 'ouro' : 'lendaria',
+  title: i === 4 ? 'Liga de Ferro' : i === 6 ? 'Aço Infinito' : '',
+  f: s => s.vol / 1e3 >= t,
+  prog: s => ({ cur: Math.round((s.vol / 1e3) * 10) / 10, max: t, unit: 't' })
 }));
-[2, 4, 8, 12, 26, 52].forEach(t => B.push({
-  id: 'w' + t, c: 'Consistência Temporal', i: '🔥', n: t + ' Semanas de Fogo', d: t + ' semanas seguidas com 3+ treinos', f: s => s.wk >= t
+[1, 10, 50, 100, 250, 500, 1000].forEach((t, i) => mkB({
+  id: 's' + t, c: 'Volume e Dedicação', i: '🎖️', n: t + (t > 1 ? ' Treinos' : ' Treino'),
+  d: t + ' treinos registados',
+  rarity: i <= 1 ? 'bronze' : i <= 3 ? 'prata' : i <= 5 ? 'ouro' : 'lendaria',
+  title: t === 100 ? 'Centurião do Ginásio' : t === 500 ? 'Veterano do Ferro' : '',
+  f: s => s.n >= t,
+  prog: s => ({ cur: s.n, max: t, unit: 'treinos' })
 }));
-[1, 3, 6, 12, 24].forEach(t => B.push({
-  id: 'm' + t, c: 'Consistência Temporal', i: '📅', n: t + (t > 1 ? ' Meses' : ' Mês') + ' Imparável', d: t + ' meses seguidos com 4+ treinos', f: s => s.mo >= t
+
+// 3. Consistência Temporal
+[2, 4, 8, 12, 26, 52].forEach((t, i) => mkB({
+  id: 'w' + t, c: 'Consistência Temporal', i: '🔥', n: t + ' Semanas de Fogo',
+  d: t + ' semanas seguidas com 3+ treinos',
+  rarity: i <= 1 ? 'bronze' : i <= 3 ? 'prata' : i === 4 ? 'ouro' : 'lendaria',
+  title: t === 26 ? 'Inquebrável' : t === 52 ? 'Chama Eterna' : '',
+  f: s => s.wk >= t,
+  prog: s => ({ cur: s.wk, max: t, unit: 'sem.' })
 }));
-[1, 2, 3, 5].forEach(t => B.push({
-  id: 'y' + t, c: 'Consistência Temporal', i: '⏳', n: t + (t > 1 ? ' Anos' : ' Ano') + ' de Lenda', d: t + (t > 1 ? ' anos' : ' ano') + ' de treino ativo', f: s => s.yr >= t
+[1, 3, 6, 12, 24].forEach((t, i) => mkB({
+  id: 'm' + t, c: 'Consistência Temporal', i: '📅', n: t + (t > 1 ? ' Meses' : ' Mês') + ' Imparável',
+  d: t + ' meses seguidos com 4+ treinos',
+  rarity: i === 0 ? 'bronze' : i <= 2 ? 'prata' : i === 3 ? 'ouro' : 'lendaria',
+  title: t === 12 ? 'Imparável' : '',
+  f: s => s.mo >= t,
+  prog: s => ({ cur: s.mo, max: t, unit: 'meses' })
 }));
-AC.secrets.forEach(([n, d, f], i) => B.push({ id: 'x' + i, c: 'Segredos', i: '🗝️', n, d, f, x: 1 }));
+[1, 2, 3, 5].forEach((t, i) => mkB({
+  id: 'y' + t, c: 'Consistência Temporal', i: '⏳', n: t + (t > 1 ? ' Anos' : ' Ano') + ' de Lenda',
+  d: t + (t > 1 ? ' anos' : ' ano') + ' de treino ativo',
+  rarity: i === 0 ? 'prata' : i <= 2 ? 'ouro' : 'lendaria',
+  title: t === 3 ? 'Lenda Viva' : '',
+  f: s => s.yr >= t,
+  prog: s => ({ cur: s.yr, max: t, unit: 'anos' })
+}));
+
+// 4. Provas Oficiais & Corrida
+const _10kGoalMin = P.isMidina ? 60 : 50;
+const _moKmGoal = P.isMidina ? 60 : 100;
+mkB({ id: 'rc1', c: 'Provas & Corrida', i: '🏅', n: 'Primeiro Dorsal', d: 'Completar a 1.ª prova oficial', rarity: 'bronze', f: s => s.racesMeta.count >= 1, prog: s => ({ cur: s.racesMeta.count, max: 1, unit: 'provas' }) });
+mkB({ id: 'rc3', c: 'Provas & Corrida', i: '🏅', n: 'Colecionador de Medalhas', d: 'Completar 3 provas oficiais', rarity: 'prata', f: s => s.racesMeta.count >= 3, prog: s => ({ cur: s.racesMeta.count, max: 3, unit: 'provas' }) });
+mkB({ id: 'rc5', c: 'Provas & Corrida', i: '🏅', n: 'Veterano do Asfalto', d: 'Completar 5 provas oficiais', rarity: 'ouro', title: P.isMidina ? 'Rainha do Dorsal' : 'Senhor do Dorsal', f: s => s.racesMeta.count >= 5, prog: s => ({ cur: s.racesMeta.count, max: 5, unit: 'provas' }) });
+mkB({ id: 'rc10', c: 'Provas & Corrida', i: '🏆', n: 'Lenda das Provas', d: 'Completar 10 provas oficiais', rarity: 'lendaria', title: 'Papa-Quilómetros', f: s => s.racesMeta.count >= 10, prog: s => ({ cur: s.racesMeta.count, max: 10, unit: 'provas' }) });
+mkB({ id: 'rc10k_fast', c: 'Provas & Corrida', i: '⚡', n: `Sub-${_10kGoalMin} nos 10K`, d: `Correr uma prova oficial de 10 km abaixo de ${_10kGoalMin} min`, rarity: 'ouro', title: 'Relâmpago 10K', f: s => s.racesMeta.best10kSec > 0 && s.racesMeta.best10kSec < _10kGoalMin * 60 });
+mkB({ id: 'rc21k', c: 'Provas & Corrida', i: '🏃', n: 'Finisher Meia-Maratona', d: 'Completar uma prova oficial de 21,1 km', rarity: 'lendaria', title: 'Meia-Maratonista', f: s => !!s.racesMeta.hasHalf });
+mkB({ id: 'run_mo', c: 'Provas & Corrida', i: '🛣️', n: `Corredor de ${_moKmGoal} km`, d: `Acumular ${_moKmGoal} km de corrida num único mês`, rarity: 'ouro', title: 'Maratonista do Mês', f: s => s.maxMonthKm >= _moKmGoal, prog: s => ({ cur: Math.round(s.maxMonthKm * 10) / 10, max: _moKmGoal, unit: 'km' }) });
+
+// 5. Casal & Arena (Co-Op)
+const duoBossCount = () => (typeof DUO !== 'undefined' && Array.isArray(DUO.trophies)) ? DUO.trophies.length : 0;
+const duoMaxTier = () => {
+  if (typeof DUO === 'undefined') return 1;
+  const fromTr = (DUO.trophies || []).reduce((m, t) => Math.max(m, +t.tier || 1), 0);
+  return Math.max(fromTr, +DUO.bossTier || 1);
+};
+const duoMyCupWins = () => {
+  try {
+    if (typeof DUO === 'undefined' || !DUO.peer) return 0;
+    const wk = wkn(dnum(td()));
+    const dow = new Date().getDay();
+    return getCupWins({ wk }, DUO.peer, dow === 6 || dow === 0).myWins;
+  } catch (e) { return 0; }
+};
+mkB({ id: 'duo_b1', c: 'Casal & Arena', i: '🐉', n: 'Primeiro Boss Abatido', d: 'Derrotar o 1.º Boss em equipa na Arena', rarity: 'bronze', f: () => duoBossCount() >= 1, prog: () => ({ cur: duoBossCount(), max: 1, unit: 'boss' }) });
+mkB({ id: 'duo_b5', c: 'Casal & Arena', i: '⚔️', n: 'Caçadores de Bosses', d: 'Derrotar 5 Bosses em equipa', rarity: 'prata', f: () => duoBossCount() >= 5, prog: () => ({ cur: duoBossCount(), max: 5, unit: 'bosses' }) });
+mkB({ id: 'duo_b15', c: 'Casal & Arena', i: '🔥', n: 'Exterminadores de Titãs', d: 'Derrotar 15 Bosses em equipa', rarity: 'ouro', title: 'Caçador de Bosses', f: () => duoBossCount() >= 15, prog: () => ({ cur: duoBossCount(), max: 15, unit: 'bosses' }) });
+mkB({ id: 'duo_t3', c: 'Casal & Arena', i: '💜', n: 'Sobreviventes Tier 3', d: 'Alcançar Bosses de Tier 3 na Arena', rarity: 'prata', f: () => duoMaxTier() >= 3, prog: () => ({ cur: duoMaxTier(), max: 3, unit: 'tier' }) });
+mkB({ id: 'duo_t5', c: 'Casal & Arena', i: '👑', n: 'Elite do Tier 5', d: 'Alcançar Bosses de Tier 5 (Apex) na Arena', rarity: 'lendaria', title: 'Destruidor Apex', f: () => duoMaxTier() >= 5, prog: () => ({ cur: duoMaxTier(), max: 5, unit: 'tier' }) });
+mkB({ id: 'duo_rc1', c: 'Casal & Arena', i: '💞', n: 'Dupla no Asfalto', d: 'Completar uma prova oficial juntos', rarity: 'prata', f: s => s.racesMeta.togetherCount >= 1, prog: s => ({ cur: s.racesMeta.togetherCount, max: 1, unit: 'prova' }) });
+mkB({ id: 'duo_cup3', c: 'Casal & Arena', i: '🏆', n: 'Tricampeão da Taça', d: 'Vencer 3 semanas no Cabo de Guerra', rarity: 'ouro', title: P.isMidina ? 'Campeã da Taça' : 'Campeão da Taça', f: () => duoMyCupWins() >= 3, prog: () => ({ cur: duoMyCupWins(), max: 3, unit: 'vitórias' }) });
+
+// 6. Feitos Épicos
+mkB({ id: 'ep_wk', c: 'Feitos Épicos', i: '🌟', n: 'Semana Perfeita', d: 'Completar as 3 missões semanais na mesma semana', rarity: 'prata', f: s => !!s.perfectWk, prog: s => { const q = s.qw || { f: new Set(), p: 0, d: 0 }; const cur = (q.f.size >= 3 ? 1 : 0) + (q.p ? 1 : 0) + (q.d ? 1 : 0); return { cur: s.perfectWk ? 3 : cur, max: 3, unit: 'missões' }; } });
+mkB({ id: 'ep_hit', c: 'Feitos Épicos', i: '💥', n: 'Golpe Devastador', d: 'Causar 1.500+ de dano ao Boss num único treino ou prova', rarity: 'ouro', title: 'Golpe Devastador', f: s => s.maxSingleDmg >= 1500, prog: s => ({ cur: Math.round(s.maxSingleDmg), max: 1500, unit: 'dano' }) });
+mkB({ id: 'ep_phx', c: 'Feitos Épicos', i: '🦅', n: 'Fénix', d: 'Regressar após pausa (7+ dias) ou descarga e bater PR em 14 dias', rarity: 'ouro', title: 'Fénix', f: s => !!s.phoenix });
+mkB({ id: 'ep_2pr', c: 'Feitos Épicos', i: '🎯', n: 'Precisão Cirúrgica', d: 'Bater 2 recordes principais no mesmo treino', rarity: 'ouro', title: 'Precisão Cirúrgica', f: s => !!s.doublePR });
+
+// 7. Segredos
+AC.secrets.forEach(([n, d, f], i) => mkB({
+  id: 'x' + i, c: 'Segredos', i: '🗝️', n, d, f, x: 1,
+  rarity: i === 1 ? 'lendaria' : 'ouro',
+  title: i === 0 ? 'Trio de Aço' : i === 1 ? 'Totalista de Elite' : i === 5 ? 'Titã do Ferro' : ''
+}));
+
+function getMonthlyDefs() {
+  const kmGoal = P.isMidina ? 20 : 30;
+  return [
+    { id: 'tr', n: '12 Treinos no Mês', ico: '🏋️', max: 12, unit: 'treinos', xp: MCH_XP.tr, cur: s => s.monthStats.tr },
+    { id: 'km', n: `${kmGoal} km Corridos no Mês`, ico: '🏃', max: kmGoal, unit: 'km', xp: MCH_XP.km, cur: s => s.monthStats.km },
+    { id: 'pr', n: '2 Recordes Pessoais no Mês', ico: '🏅', max: 2, unit: 'PRs', xp: MCH_XP.pr, cur: s => s.monthStats.pr }
+  ];
+}
 
 function chk() {
-  const s = S(), nw = [];
+  const s = S(), nw = [], nwMch = [];
   B.forEach(b => { if (!D.u[b.id] && b.f(s)) { D.u[b.id] = td(); nw.push(b); } });
+  const ym = s.monthStats.ym;
+  D.mch = D.mch || {};
+  const moRec = D.mch[ym] = D.mch[ym] || {};
+  getMonthlyDefs().forEach(m => {
+    if (!moRec[m.id] && m.cur(s) >= m.max) {
+      moRec[m.id] = true;
+      nwMch.push(m);
+    }
+  });
+  if (nw.length || nwMch.length) invS();
+  nw.mch = nwMch;
   return nw;
 }
-const nb = nw => nw.length > 3 ? toast('🏆 ' + nw.length + ' novas conquistas!') : nw.forEach(b => toast('🏆 ' + b.n));
+
+const nb = nw => {
+  if (nw.length > 3) toast('🏆 ' + nw.length + ' novas conquistas!');
+  else nw.forEach(b => toast(`🏆 ${b.n} (+${b.xp} XP)`));
+  (nw.mch || []).forEach(m => toast(`📆 Desafio do Mês concluído: ${m.n} (+${m.xp} XP)!`));
+};
+
+function equipTitle(title) {
+  if (!title) { delete D.p.title; }
+  else if (D.p.title === title) { delete D.p.title; toast('Título removido'); }
+  else { D.p.title = title; toast(`👑 Título equipado: « ${title} »`); }
+  save();
+  duoPushWorkout(null, null, S());
+  R();
+}
+
+function getAlmostThere(s, limit) {
+  const items = [];
+  B.forEach(b => {
+    if (D.u[b.id] || b.x || !b.prog) return;
+    const p = b.prog(s);
+    if (!p || !(p.max > 0)) return;
+    const pct = Math.min(0.999, Math.max(0, p.cur / p.max));
+    if (pct > 0) items.push({ b, cur: p.cur, max: p.max, unit: p.unit, pct });
+  });
+  items.sort((a, b) => b.pct - a.pct);
+  return items.slice(0, limit || 2);
+}
+
+function vAlmostThere(s, limit) {
+  const list = getAlmostThere(s, limit || 2);
+  if (!list.length) return '';
+  return `<div class="c col">
+    <div class="row-between">
+      <b class="t-acc">🎯 Quase lá!</b>
+      <button class="g btn-xs" onclick="V='p';subP='ach';R();scrollTo(0,0)">Ver todas</button>
+    </div>
+    <div class="col">
+      ${list.map(({ b, cur, max, unit, pct }) => {
+        const rar = ACH_RARITY[b.rarity] || ACH_RARITY.bronze;
+        const rem = Math.max(0, Math.round((max - cur) * 10) / 10);
+        return `<div class="almost-item">
+          <div class="row-between t-xs">
+            <span class="trunc"><b>${b.i} ${esc(b.n)}</b></span>
+            <span class="t-xxs fw-b shrink0" style="color:${rar.col}">${rar.ico} +${b.xp} XP</span>
+          </div>
+          <div class="row-between t-xxs t-dim mt1 num">
+            <span>Faltam <b class="t-soft">${fm(rem)} ${esc(unit)}</b> (${fm(cur)} / ${fm(max)})</span>
+            <b class="t-acc">${Math.round(pct * 100)}%</b>
+          </div>
+          <div class="ach-prog-track"><div class="ach-prog-fill" style="width:${Math.round(pct * 100)}%"></div></div>
+        </div>`;
+      }).join('')}
+    </div>
+  </div>`;
+}
+
+function vMonthlyChallenges(s) {
+  const defs = getMonthlyDefs();
+  const ym = s.monthStats.ym;
+  const moRec = (D.mch && D.mch[ym]) || {};
+  const mIdx = Math.max(0, (+ym.slice(5, 7) || 1) - 1);
+  const totalSeals = Object.values(D.mch || {}).reduce((acc, obj) => acc + Object.values(obj || {}).filter(Boolean).length, 0);
+
+  return `<div class="c col">
+    <div class="row-between">
+      <b class="t-gold">📆 Desafios de ${MES[mIdx] || 'Mês'}</b>
+      <span class="chip chip-warn">🏅 ${totalSeals} selos ganhos</span>
+    </div>
+    ${defs.map(m => {
+      const cur = m.cur(s), done = !!moRec[m.id] || cur >= m.max;
+      const pct = Math.min(100, Math.round((cur / m.max) * 100));
+      return `<div class="mch-item ${done ? 'done' : ''}">
+        <div class="row-between t-xs">
+          <span>${done ? '✅' : m.ico} <b>${esc(m.n)}</b></span>
+          <span class="t-xxs fw-b ${done ? 't-acc' : 't-gold'}">+${m.xp} XP</span>
+        </div>
+        <div class="row-between t-xxs t-dim mt1 num">
+          <span>${fm(Math.min(cur, m.max))} / ${fm(m.max)} ${esc(m.unit)}</span>
+          <span>${pct}%</span>
+        </div>
+        <div class="ach-prog-track"><div class="ach-prog-fill" style="width:${pct}%"></div></div>
+      </div>`;
+    }).join('')}
+  </div>`;
+}
 
 /* ===== AVATAR, VÍDEO E SCANNER MUSCULAR ===== */
 const bf = () => { const { kg, cm } = D.p; if (!kg || !cm) return 0.4; return Math.min(1, Math.max(0, (kg / ((cm / 100) ** 2) - 19) / 16)); };
@@ -699,58 +1057,6 @@ const vAI = () => `<div class="c col">
   <div class="row"><button class="b btn-sm" onclick="ai()">Guardar</button><button class="g btn-sm" onclick="ar()">Repor fase</button></div>
 </div>`;
 
-/* ===== RADAR DE ATRIBUTOS (João) ===== */
-function getHeroStats(s) {
-  const pScore = id => { const x = PV.find(q => q.id === id); return x && s.pb[id] ? Math.min(100, pf(x, s.pb[id]) / 1.5) : 0; };
-  const avg = arr => { const v = arr.filter(x => x > 0); return v.length ? Math.round(v.reduce((a, b) => a + b, 0) / v.length) : Math.round(Math.min(40, s.lv * 0.8)); };
-  const str = Math.round(Math.min(100, s.fs * 100));
-  const end = avg([pScore('cooper'), pScore('marcha')]);
-  const agi = avg([pScore('c80'), pScore('salto comprimento'), pScore('box jump')]);
-  const dex = avg([pScore('barras'), pScore('flexoes 2min/1min'), pScore('abdominais 1min/1min')]);
-  const wil = Math.round(Math.min(100, Math.max(s.stk * 8, s.wk * 6, s.n > 0 ? 20 : 0)));
-  return { str, end, agi, dex, wil };
-}
-
-function vRadar(s) {
-  if (!P.hasProvas) return '';
-  const st = getHeroStats(s);
-  const items = [['⚔️ STR', 'Força', st.str], ['🫀 END', 'Resistência', st.end], ['⚡ AGI', 'Explosão', st.agi], ['🤸 DEX', 'Calistenia', st.dex], ['🔥 WIL', 'Disciplina', st.wil]];
-  return `<div class="c">
-    <div class="row-between mb2"><b class="t-acc">📊 Radar de Atributos</b><span class="t-xs t-mut">Escala 0–100</span></div>
-    <div class="radar-box"><canvas id="radCv"></canvas></div>
-    <div class="g5 mt2 tc">${items.map(([k, n, v]) => `<div class="subbox" style="padding:6px 4px"><div class="t-xxs t-dim">${k}</div><div class="t-sm fw-b t-acc num">${v}</div><div class="t-xxs t-mut trunc">${n}</div></div>`).join('')}</div>
-  </div>`;
-}
-
-function drawRadar() {
-  const cv = $('#radCv');
-  if (!cv || !window.Chart) return;
-  if (rch) { rch.destroy(); rch = null; }
-  const st = getHeroStats(S()), rgb = P.accentRgb;
-  rch = new Chart(cv, {
-    type: 'radar',
-    data: {
-      labels: ['STR (Força)', 'END (Resistência)', 'AGI (Explosão)', 'DEX (Calistenia)', 'WIL (Disciplina)'],
-      datasets: [{
-        label: 'Atributos',
-        data: [st.str, st.end, st.agi, st.dex, st.wil],
-        backgroundColor: `rgba(${rgb}, 0.22)`,
-        borderColor: P.accentHex,
-        pointBackgroundColor: P.accentHex,
-        pointBorderColor: '#04120b',
-        pointHoverBackgroundColor: '#fff',
-        borderWidth: 2,
-        pointRadius: 3.5
-      }]
-    },
-    options: {
-      responsive: true, maintainAspectRatio: false,
-      scales: { r: { min: 0, max: 100, beginAtZero: true, angleLines: { color: `rgba(${rgb}, 0.18)` }, grid: { color: 'rgba(255,255,255,0.1)' }, pointLabels: { color: '#e8fff1', font: { family: 'Chakra Petch', size: 11, weight: '600' } }, ticks: { display: false, stepSize: 25 } } },
-      plugins: { legend: { display: false } }
-    }
-  });
-}
-
 /* ===== CORRIDA (MENSAL & ANUAL) ===== */
 const MES = ['Janeiro', 'Fevereiro', 'Março', 'Abril', 'Maio', 'Junho', 'Julho', 'Agosto', 'Setembro', 'Outubro', 'Novembro', 'Dezembro'];
 function vRunKm() {
@@ -774,6 +1080,13 @@ function vRunKm() {
       if (s.d.slice(0, 4) === yr) { yKm += sk; yMin += sm; yCnt++; }
       if (s.d.slice(0, 7) === ym) { mKm += sk; mMin += sm; mCnt++; }
     }
+  });
+  (D.races || []).forEach(r => {
+    if (!r || !r.d || !(+r.km > 0) || !(+r.sec > 0)) return;
+    const sk = +r.km, sm = (+r.sec || 0) / 60;
+    aKm += sk; aMin += sm; aCnt++;
+    if (r.d.slice(0, 4) === yr) { yKm += sk; yMin += sm; yCnt++; }
+    if (r.d.slice(0, 7) === ym) { mKm += sk; mMin += sm; mCnt++; }
   });
   const pace = (k, m) => k > 0 && m > 0 ? `${Math.floor(m / k)}'${String(Math.round(((m / k) % 1) * 60)).padStart(2, '0')}"/km` : '—';
   const mesNome = MES[mIdx] || 'Mês';
@@ -890,7 +1203,7 @@ function vHero() {
   const imgCls = `hero-layer av ${P.avatarCover ? 'av-cover' : ''} ${P.avatarFilterBlue ? 'av-blue' : ''}`;
   const vidCls = `hero-layer av ${P.avatarFilterBlue ? 'av-blue' : ''}`;
 
-  return `${dlBanner()}
+  return `${dlBanner()}${raceDayBanner(s)}
   <div class="c c-hi tc">
     <div class="row-between">
       <div class="tl">
@@ -900,7 +1213,8 @@ function vHero() {
       <div class="tr">
         <div class="t-xxs upper t-dim">Rank · Fase ${fase(s.lv)}/10</div>
         <div class="fw-b hud-font t-sm">${s.t}</div>
-        <button class="g btn-xs mt1" onclick="pe=!pe;R()">${inf}</button>
+        ${D.p.title ? `<div class="hero-title-badge">👑 ${esc(D.p.title)}</div>` : ''}
+        <div><button class="g btn-xs mt1" onclick="pe=!pe;R()">${inf}</button></div>
       </div>
     </div>
 
@@ -940,7 +1254,6 @@ function vHero() {
   </div>
 
   ${vStk(s)}
-  ${vMiss(s)}
 
   <div class="g2">
     ${Object.keys(L).map((k, i) => `<div class="c">
@@ -950,8 +1263,7 @@ function vHero() {
     </div>`).join('')}
   </div>
 
-  ${vRunKm()}
-  ${vRadar(s)}`;
+  ${vRunKm()}`;
 }
 
 function sp() {
@@ -960,7 +1272,7 @@ function sp() {
   if (kg < 30 || kg > 300 || cm < 100 || cm > 250) return toast('Verifica o peso (kg) e a altura (cm).');
   wInit();
   const k0 = getLatestWeight();
-  D.p = { kg, cm, dob, age: D.p.age };
+  D.p = Object.assign({}, D.p, { kg, cm, dob });
   if (kg !== k0) wSet(td(), kg);
   save(); pe = 0; R(); toast('Perfil guardado');
 }
@@ -999,8 +1311,22 @@ function playRestBeep() {
   } catch (e) {}
 }
 
+let _wakeLock = null;
+async function reqWakeLock() {
+  try {
+    if ('wakeLock' in navigator && !_wakeLock) {
+      _wakeLock = await navigator.wakeLock.request('screen');
+      _wakeLock.addEventListener('release', () => { _wakeLock = null; });
+    }
+  } catch (e) {}
+}
+function relWakeLock() {
+  try { if (_wakeLock) { _wakeLock.release().catch(() => {}); _wakeLock = null; } } catch (e) {}
+}
+
 function startRest(sec) {
   unlockAudio();
+  reqWakeLock();
   clearInterval(restTimer);
   restSec = sec;
   restEnd = Date.now() + sec * 1000;
@@ -1011,6 +1337,7 @@ function startRest(sec) {
       clearInterval(restTimer);
       restTimer = null;
       restEnd = 0;
+      relWakeLock();
       playRestBeep();
       toast('⏱️ Descanso terminado! Próxima série.');
       try { if (navigator.vibrate) navigator.vibrate([180, 90, 180]); } catch (e) {}
@@ -1024,6 +1351,7 @@ function stopRest() {
   restTimer = null;
   restSec = 0;
   restEnd = 0;
+  relWakeLock();
   updateRestUI();
 }
 
@@ -1099,7 +1427,7 @@ function vLog() {
   h += `${dlCard()}
   <label class="c row-between t-xs t-dim">
     <span class="shrink0">📅 Data do treino</span>
-    <input type="date" class="i i-sm" style="max-width:170px" id="dt" value="${dv || td()}" oninput="dv=this.value;pm0=pmul();upd()">
+    <input type="date" class="i i-sm" style="max-width:170px" id="dt" value="${getDayDate(day)}" oninput="dvByDay[day]=this.value;sd();pm0=pmul();upd()">
   </label>`;
 
   EX(day).forEach((n, i) => {
@@ -1123,7 +1451,10 @@ function vLog() {
         <span class="t-xs t-mut num">${j + 1}</span>
         <input class="i i-sm" inputmode="decimal" aria-label="${esc(h1)}, série ${j + 1}" placeholder="${cx ? esc(c[0]) : bw ? '0' : 'kg'}" value="${esc(w)}" oninput="sv(${i},${j},0,this.value)">
         <input class="i i-sm" inputmode="numeric" aria-label="${esc(h2)}, série ${j + 1}" placeholder="${cx ? esc(c[1]) : 'reps'}" value="${esc(r)}" oninput="sv(${i},${j},1,this.value)">
-        <span id="pr_${i}_${j}" class="pr-tag hidden">🏅 PR</span>
+        <div class="set-act">
+          <span id="pr_${i}_${j}" class="pr-tag hidden">🏅 PR</span>
+          ${st.length > 1 ? `<button class="set-del" onclick="delSet(${i},${j})" title="Apagar série" aria-label="Apagar série ${j + 1}">✕</button>` : ''}
+        </div>
       </div>`).join('')}
       <div class="row-between mt2">
         <button class="g btn-xs" onclick="as(${i})">+ Série</button>
@@ -1161,10 +1492,12 @@ function vLog() {
 }
 
 function pmul() {
-  const t = { d: ($('#dt') && $('#dt').value) || dv || td(), day, ex: [] };
+  const t = { d: ($('#dt') && $('#dt').value) || getDayDate(day), day, ex: [] };
   D.ss.push(t);
+  invS();
   let m = 1;
-  try { const r = S().sx.get(t); m = r ? r.m : 1; } finally { D.ss.pop(); }
+  try { const r = S().sx.get(t); m = r ? r.m : 1; }
+  finally { D.ss.pop(); invS(); }
   return m;
 }
 
@@ -1172,7 +1505,7 @@ function upd() {
   const el = $('#sumv');
   if (!el) return;
   let T = 0, X = 0;
-  const kg = wAt(($('#dt') && $('#dt').value) || dv || td()) || getLatestWeight() || +D.p.kg || 0;
+  const kg = wAt(($('#dt') && $('#dt').value) || getDayDate(day)) || getLatestWeight() || +D.p.kg || 0;
   const dr = draft[day] || {};
 
   EX(day).forEach((n, i) => {
@@ -1218,6 +1551,12 @@ function upd() {
 
 const sv = (i, j, c, v) => { draft[day][EX(day)[i]][j][c] = v; upd(); sd(); };
 const as = i => { draft[day][EX(day)[i]].push(['', '']); sd(); R(); };
+function delSet(i, j) {
+  const name = EX(day)[i], arr = draft[day] && draft[day][name];
+  if (!arr || arr.length <= 1) return;
+  arr.splice(j, 1);
+  sd(); R();
+}
 
 function addCardio(name) {
   const n = name.trim().toUpperCase();
@@ -1253,6 +1592,162 @@ function delx(idx) {
   }
 }
 
+function checkCoupleCombo(dateStr) {
+  if (!DUO || !DUO.url) return false;
+  const now = Date.now(), me = DUO.me || P.defaultName;
+  const recentPartner = (DUO.feed || []).find(e =>
+    e && e.who !== me && (e.type === 'workout' || e.type === 'race') &&
+    (e.d === dateStr || (e.ts && (now - e.ts) >= 0 && (now - e.ts) <= 86400000))
+  );
+  if (recentPartner) return true;
+  if (DUO.peer && DUO.peer.lastWorkoutTs && (now - DUO.peer.lastWorkoutTs) >= 0 && (now - DUO.peer.lastWorkoutTs) <= 86400000) return true;
+  return false;
+}
+
+function getBossSnapshot(s) {
+  if (!DUO || !DUO.url) return null;
+  const my = getMyWeekStats(s), p = DUO.peer;
+  const peerActive = p && p.wk === my.wk;
+  const pXP = peerActive ? (+p.wkXP || 0) : 0;
+  const bothRaced = my.wkHasRace && peerActive && !!p.wkHasRace;
+  const duoRaceBonus = bothRaced ? 500 : 0;
+  const bossIdx = Math.abs(my.wk) % BOSSES.length;
+  const [name, baseHP] = BOSSES[bossIdx];
+  const tier = Math.max(1, +DUO.bossTier || 1);
+  const maxHP = Math.round(baseHP * Math.pow(1.25, tier - 1));
+  const dmgTotal = my.wkXP + pXP + duoRaceBonus;
+  const hp = Math.max(0, maxHP - dmgTotal);
+  return { name, bossNum: bossIdx + 1, tier, maxHP, hp, bothRaced, duoRaceBonus, myWk: my.wk };
+}
+
+function playVictoryFanfare(big) {
+  try {
+    unlockAudio();
+    if (!_audioCtx) return;
+    const now = _audioCtx.currentTime;
+    const notes = big
+      ? [[0, 523.25, 0.12], [0.11, 659.25, 0.12], [0.22, 783.99, 0.14], [0.36, 1046.5, 0.34]]
+      : [[0, 523.25, 0.11], [0.11, 659.25, 0.12], [0.23, 783.99, 0.24]];
+    notes.forEach(([off, freq, dur]) => {
+      const osc = _audioCtx.createOscillator();
+      const gain = _audioCtx.createGain();
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(freq, now + off);
+      gain.gain.setValueAtTime(0.001, now + off);
+      gain.gain.exponentialRampToValueAtTime(0.22, now + off + 0.02);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + off + dur);
+      osc.connect(gain);
+      gain.connect(_audioCtx.destination);
+      osc.start(now + off);
+      osc.stop(now + off + dur + 0.02);
+    });
+  } catch (e) {}
+}
+
+function showVictoryModal(info) {
+  const {
+    kind, title, sub, stat1Lbl, stat1Val, xpGain, xpNote,
+    s0, s1, bossBefore, bossAfter, bossDmg, comboDmg, duoRaceTriggered,
+    prs, nwAch, nwMch
+  } = info;
+  const oldCur = CXP(s0.lv), oldNx = s0.lv >= XM ? oldCur : CXP(s0.lv + 1);
+  const oldPc = s0.lv >= XM ? 100 : Math.max(0, Math.min(100, ((s0.xp - oldCur) / Math.max(1, oldNx - oldCur)) * 100));
+  const newCur = CXP(s1.lv), newNx = s1.lv >= XM ? newCur : CXP(s1.lv + 1);
+  const newPc = s1.lv >= XM ? 100 : Math.max(0, Math.min(100, ((s1.xp - newCur) / Math.max(1, newNx - newCur)) * 100));
+  const lvUp = s1.lv > s0.lv;
+  const rankUp = stg(s1.lv)[0] > stg(s0.lv)[0];
+  const startPc = lvUp ? 0 : oldPc;
+
+  let bossHtml = '';
+  if (bossBefore && bossAfter && bossDmg > 0) {
+    const pctBefore = Math.min(100, Math.max(0, (bossBefore.hp / bossBefore.maxHP) * 100));
+    const killedNow = bossBefore.hp > 0 && bossAfter.hp === 0;
+    bossHtml = `<div class="vic-boss-box vic-boss-hit">
+      <div class="row">
+        <img class="vic-boss-thumb" src="media/boss_${bossAfter.bossNum}_t1.webp" onerror="this.onerror=null;this.src='media/boss_${bossAfter.bossNum}_t1.jpg'" alt="">
+        <div class="f1" style="min-width:0">
+          <div class="row-between">
+            <b class="t-xs trunc">${esc(bossAfter.name)}</b>
+            <span class="vic-dmg-badge num">−${fx(bossDmg)} HP</span>
+          </div>
+          <div class="t-xxs t-dim">Tier ${bossAfter.tier} · Ataque direto ao Boss</div>
+          <div class="ar-hp-track mt1" style="height:14px">
+            <div id="vicBossFill" class="ar-hp-fill" style="width:${pctBefore.toFixed(1)}%"></div>
+            <div class="ar-hp-txt" style="font-size:10px">${fx(bossAfter.hp)} / ${fx(bossAfter.maxHP)} HP</div>
+          </div>
+        </div>
+      </div>
+      ${comboDmg > 0 ? `<div class="vic-combo-banner">⚡ COMBO DE CASAL! +${fx(comboDmg)} dano crítico (+10%) por treinarem juntos!</div>` : ''}
+      ${duoRaceTriggered ? `<div class="vic-combo-banner" style="border-color:rgba(244,114,182,0.55);color:#f9a8d4;background:rgba(244,114,182,0.14)">🔥 BÓNUS DUPLA EM PROVA! +500 dano extra no Boss!</div>` : ''}
+      ${killedNow ? `<div class="vic-combo-banner" style="border-color:var(--accent);color:var(--accent);background:rgba(var(--accent-rgb),0.14)">💀 BOSS DERROTADO! Vai à Arena abrir o Baú Mistério!</div>` : ''}
+    </div>`;
+  }
+
+  const extrasHtml = [
+    lvUp ? `<div class="subbox mt2 t-xs fw-b t-acc tc">⬆️ SUBISTE PARA O NÍVEL ${s1.lv}!${rankUp ? ` · 🎉 Novo Rank: ${esc(s1.t)}!` : ''}</div>` : '',
+    (prs && prs.length) ? `<div class="subbox mt2 t-xs t-gold">🏅 <b>Recorde Pessoal!</b> ${prs.map(esc).join(' · ')}</div>` : '',
+    (nwAch && nwAch.length) ? `<div class="subbox mt2 col-sm"><b class="t-xs t-acc">🏆 Conquistas Desbloqueadas</b>${nwAch.map(b => {
+      const rar = ACH_RARITY[b.rarity] || ACH_RARITY.bronze;
+      return `<div class="row-between t-xs"><span>${b.i} <b>${esc(b.n)}</b></span><span style="color:${rar.col}" class="fw-b">${rar.ico} +${b.xp} XP</span></div>`;
+    }).join('')}</div>` : '',
+    (nwMch && nwMch.length) ? `<div class="subbox mt2 col-sm"><b class="t-xs t-gold">📆 Desafios do Mês Concluídos</b>${nwMch.map(m => `<div class="row-between t-xs"><span>${m.ico} <b>${esc(m.n)}</b></span><span class="t-gold fw-b">+${m.xp} XP</span></div>`).join('')}</div>` : ''
+  ].filter(Boolean).join('');
+
+  const o = document.createElement('div');
+  o.id = 'vicModal';
+  o.className = 'modal-bg';
+  o.setAttribute('role', 'dialog');
+  o.innerHTML = `<div class="c vic-box">
+    <div class="row-between">
+      <div>
+        <div class="t-xxs upper t-acc fw-b">${kind === 'race' ? '🏅 Prova Oficial Concluída' : '⚔️ Treino Concluído'}</div>
+        <div class="t-lg fw-b hud-font">${esc(title)}</div>
+        ${sub ? `<div class="t-xxs t-dim">${esc(sub)}</div>` : ''}
+      </div>
+      <div style="font-size:32px">${kind === 'race' ? '🏅' : lvUp ? '🔥' : '⚔️'}</div>
+    </div>
+
+    <div class="g2 mt2 tc">
+      <div class="subbox">
+        <div class="t-xxs upper t-dim">${esc(stat1Lbl)}</div>
+        <div class="t-lg fw-b hud-font num mt1">${esc(stat1Val)}</div>
+      </div>
+      <div class="subbox">
+        <div class="t-xxs upper t-dim">XP Ganho</div>
+        <div class="t-lg fw-b t-acc hud-font num mt1">+${fx(xpGain)} XP</div>
+        ${xpNote ? `<div class="t-xxs t-gold">${esc(xpNote)}</div>` : ''}
+      </div>
+    </div>
+
+    <div class="mt2">
+      <div class="row-between t-xxs t-dim">
+        <span>Nível <b class="t-acc">${s1.lv}</b> · ${esc(s1.t)}</span>
+        <span class="num">${s1.lv >= XM ? 'MAX' : `${Math.round(newPc)}%`}</span>
+      </div>
+      <div class="bar-track bar-track-lg"><div id="vicXpFill" class="bar-fill" style="width:${startPc.toFixed(1)}%"></div></div>
+    </div>
+
+    ${bossHtml}
+    ${extrasHtml}
+
+    <div class="row mt3">
+      ${bossAfter && bossAfter.hp === 0 ? `<button class="b btn-sm f1" onclick="document.getElementById('vicModal').remove();V='a';R();scrollTo(0,0)">🎁 Ir para a Arena</button>` : ''}
+      <button class="${bossAfter && bossAfter.hp === 0 ? 'g' : 'b'} btn-sm f1" onclick="document.getElementById('vicModal').remove()">Continuar</button>
+    </div>
+  </div>`;
+
+  const old = $('#vicModal'); if (old) old.remove();
+  document.body.append(o);
+  playVictoryFanfare(lvUp || (prs && prs.length) || (nwAch && nwAch.length) || comboDmg > 0);
+
+  requestAnimationFrame(() => setTimeout(() => {
+    const xf = $('#vicXpFill');
+    if (xf) xf.style.width = newPc.toFixed(1) + '%';
+    const bfEl = $('#vicBossFill');
+    if (bfEl && bossAfter) bfEl.style.width = Math.min(100, Math.max(0, (bossAfter.hp / bossAfter.maxHP) * 100)).toFixed(1) + '%';
+  }, 120));
+}
+
 function fin() {
   const dr = draft[day] || {}, ex = [];
   EX(day).forEach(n => {
@@ -1263,42 +1758,80 @@ function fin() {
   const isEdit = editIdx >= 0 && D.ss[editIdx];
   const oldS = isEdit ? D.ss[editIdx] : null;
   const s0 = S();
-  const dVal = ($('#dt') && $('#dt').value) || dv || td();
+  const bossBefore = !isEdit ? getBossSnapshot(s0) : null;
+  const dVal = ($('#dt') && $('#dt').value) || getDayDate(day);
   const ns = {
     d: dVal,
     day,
     ex,
     kg: (oldS && oldS.d === dVal && +oldS.kg > 0) ? +oldS.kg : (wAt(dVal) || getLatestWeight() || +D.p.kg || 0)
   };
+  if (isEdit && oldS && oldS.comboDmg) ns.comboDmg = oldS.comboDmg;
   if (isEdit) {
     D.ss.splice(editIdx, 1);
     editIdx = -1;
   }
   D.ss.push(ns); srt();
-  const nw = chk(), s1 = S(), g = s1.sx.get(ns);
-  delete draft[day]; delete tmpEx[day]; cPick = 0; dv = ''; sd();
+  let s1 = S(), g = s1.sx.get(ns);
+  delete draft[day]; delete tmpEx[day]; delete dvByDay[day]; cPick = 0; sd();
   if (!g) { save(); R(); return toast('Esse treino já estava registado.'); }
+
+  // Combo de Casal (+10% de dano extra no Boss se o parceiro treinou nas últimas 24h / hoje)
+  let comboDmg = 0;
+  if (!isEdit && checkCoupleCombo(dVal)) {
+    comboDmg = Math.max(1, Math.round(g.x * 0.10));
+    ns.comboDmg = comboDmg;
+    invS();
+    s1 = S();
+    g = s1.sx.get(ns);
+  }
+
+  const nw = chk();
+  s1 = S();
+  g = s1.sx.get(ns);
+  const bossAfter = !isEdit ? getBossSnapshot(s1) : null;
+
   if (typeof bgPulse === 'function') bgPulse();
   if (typeof heroPulse === 'function') heroPulse();
+  if (stg(s1.lv)[0] > stg(s0.lv)[0]) face = 'video';
+  D.lv = s1.lv; save();
+
   if (isEdit) {
     duoPushWorkout(null, null, s1).then(() => duoPoll(true));
     toast(`✏️ Treino atualizado! Vol. ${fx(g.v)} kg → +${fx(g.x)} XP`);
+    nb(nw);
+    R();
   } else {
     duoPushWorkout(ns, g, s1);
-    toast(`Treino guardado! Vol. ${fx(g.v)} kg → +${fx(g.x)} XP${g.m > 1 ? ' (🔥 +5%)' : ''}`);
-    if (g.pr) toast('🏅 Novo recorde! +5% de XP neste treino');
-    if (s1.lv > s0.lv) toast('⬆️ Nível ' + s1.lv + '!');
-    if (stg(s1.lv)[0] > stg(s0.lv)[0]) { toast('🎉 Novo rank: ' + s1.t + ' — fase ' + fase(s1.lv) + '!'); face = 'video'; }
-    if (s1.stk > s0.stk) toast(`🔥 Streak: ${s1.stk} ${s1.stk === 1 ? 'dia' : 'dias'} — bónus +5% ativo`);
+    R();
+    const notes = [];
+    if (g.m > 1) notes.push('🔥 Streak +5%');
+    if (g.pr) notes.push('🏅 PR +5%');
+    showVictoryModal({
+      kind: 'workout',
+      title: day,
+      sub: fd(dVal),
+      stat1Lbl: 'Volume Total',
+      stat1Val: `${fx(g.v)} kg`,
+      xpGain: g.x,
+      xpNote: notes.join(' · '),
+      s0, s1,
+      bossBefore, bossAfter,
+      bossDmg: g.x + comboDmg,
+      comboDmg,
+      duoRaceTriggered: false,
+      prs: g.prLifts || [],
+      nwAch: nw,
+      nwMch: nw.mch || []
+    });
   }
-  D.lv = s1.lv; save(); nb(nw); R();
 }
 
 /* Histórico */
 const WD = ['Dom', 'Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb'];
 const fmt = (e, z) => { const c = cd(e.n); return c ? c[2](z[0], z[1]) : `${fm(z[0])} kg × ${z[1]}`; };
 const csvT = () => 'data;dia;exercicio;peso;reps\n' + D.ss.flatMap(s => s.ex.flatMap(e => e.s.map(([w, r]) => [s.d, s.day, e.n, fm(w), r].join(';')))).join('\n');
-const jsonT = () => JSON.stringify({ v: 6, p: D.p, ss: D.ss, cx: D.cx, pm: D.pm, px: D.px, wh: D.wh, duo: D.duo }, null, 1);
+const jsonT = () => JSON.stringify({ v: 8, p: D.p, ss: D.ss, races: D.races || [], racesDel: D.racesDel || [], mch: D.mch || {}, cx: D.cx, pm: D.pm, px: D.px, wh: D.wh, duo: D.duo }, null, 1);
 
 function dlf(n, t, m) {
   try {
@@ -1314,7 +1847,7 @@ function hEdit(i) {
   if (!s) return;
   editIdx = i;
   day = dn(s.day);
-  dv = s.d;
+  dvByDay[day] = s.d;
   tmpEx[day] = [];
   const baseAndCustom = (PL[day] || []).concat((D.cx && D.cx[day]) || []);
   const dr = {};
@@ -1338,7 +1871,7 @@ function cancelEdit() {
   if (editIdx >= 0) {
     delete draft[day];
     delete tmpEx[day];
-    dv = '';
+    delete dvByDay[day];
     editIdx = -1;
     sd();
     toast('Edição cancelada');
@@ -1391,15 +1924,426 @@ function vHist() {
 function vProgresso() {
   const tabs = [
     ['ev', '📈 Evolução'],
+    ['rc', '🏅 Provas'],
     ['res', '📅 Resumo']
   ];
-  if (P.hasProvas) tabs.push(['pv', '🎯 Provas 300%']);
+  if (P.hasProvas) tabs.push(['pv', '🎯 300%']);
   tabs.push(['ach', '🏆 Conquistas']);
 
   const bar = `<div class="subtabs">${tabs.map(([k, lbl]) => `<button class="subtab ${subP === k ? 'on' : ''}" onclick="subP='${k}';R()">${lbl}</button>`).join('')}</div>`;
   if (subP === 'pv' && !P.hasProvas) subP = 'ev';
-  const body = subP === 'res' ? vR() : subP === 'pv' ? vP() : subP === 'ach' ? vC() : (vG0() + vEv());
+  const body = subP === 'rc' ? vRaces() : subP === 'res' ? vR() : subP === 'pv' ? vP() : subP === 'ach' ? vC() : (vG0() + vEv());
   return bar + body;
+}
+
+/* ===== PROVAS OFICIAIS DE CORRIDA (PRÓXIMAS PROVAS + MURAL DE MEDALHAS) ===== */
+const myAppUrl = () => location.href.split('#')[0].split('?')[0];
+
+function sendScheduledPush(toId, title, body, sendAfterISO, targetUrl) {
+  if (!PUSH_WORKER_URL || !body || !toId || !sendAfterISO) return Promise.resolve(false);
+  return fetch(PUSH_WORKER_URL, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      to: toId,
+      title: title || '🏁 GYM RPG · Dia de Prova!',
+      body,
+      url: targetUrl || myAppUrl(),
+      send_after: sendAfterISO
+    })
+  }).then(r => r.ok).catch(() => false);
+}
+
+// Agenda notificação OneSignal para as 08:30 da manhã do dia da prova (janela máx. 29 dias do OneSignal)
+async function scheduleRacePush(r, alsoForPartner) {
+  if (!r || !r.d || +r.sec > 0) return false;
+  const target = new Date(r.d + 'T08:30:00');
+  const diffMs = target.getTime() - Date.now();
+  // OneSignal aceita send_after até 30 dias no futuro; se for hoje depois das 08:30, não agenda passado
+  if (!(diffMs > 60000 && diffMs <= 29 * 86400000)) return false;
+
+  const iso = target.toISOString();
+  const title = `🏁 Dia de Prova: ${r.name}!`;
+  const body = `Boa sorte nos ${fm(r.km)} km! Quando cruzares a meta, abre a app para registar o tempo oficial e atacar o Boss! 🏅`;
+
+  let changed = false;
+  if (!r.pushScheduled) {
+    const ok = await sendScheduledPush(myPushId(), title, body, iso, myAppUrl());
+    if (ok) { r.pushScheduled = true; changed = true; }
+  }
+  if (alsoForPartner && r.together && !r.partnerPushScheduled) {
+    const okP = await sendScheduledPush(partnerPushId(), title, body, iso, PARTNER_URL || undefined);
+    if (okP) { r.partnerPushScheduled = true; changed = true; }
+  }
+  return changed;
+}
+
+async function checkPendingRacePushes() {
+  if (!Array.isArray(D.races) || !D.races.length) return;
+  let anyChanged = false;
+  for (const r of D.races) {
+    if (!r || +r.sec > 0 || r.pushScheduled) continue;
+    const ok = await scheduleRacePush(r, false);
+    if (ok) anyChanged = true;
+  }
+  if (anyChanged) save();
+}
+
+function raceCountdownTxt(dStr) {
+  const diff = dnum(dStr) - dnum(td());
+  if (diff > 1) return `⏳ Faltam ${diff} dias`;
+  if (diff === 1) return '🔥 É AMANHÃ!';
+  if (diff === 0) return '🏁 É HOJE!';
+  return '⏱️ Regista o tempo!';
+}
+
+function raceDayBanner(s) {
+  const due = (s && s.racesMeta && s.racesMeta.due) || [];
+  if (!due.length) return '';
+  const todayStr = td();
+  return due.map(r => {
+    const isToday = r.d === todayStr;
+    return `<div class="c c-warn col">
+      <div class="row-between">
+        <b class="t-gold">${isToday ? '🏁 Hoje é Dia de Prova!' : '🏅 Prova Oficial por Concluir'}</b>
+        <span class="chip chip-warn">${fd(r.d)}</span>
+      </div>
+      <div class="t-xs"><b>${esc(r.name)}</b> · ${fm(r.km)} km (${esc(r.type)})${r.together ? ' · 💞 Juntos' : ''}</div>
+      <div class="t-xxs t-dim">${isToday ? 'Boa corrida! Quando acabares, coloca aqui o teu tempo oficial para ganhar a medalha, XP e atacar o Boss.' : 'Já passaste a meta? Regista o teu tempo oficial para transformar esta inscrição em medalha.'}</div>
+      <button class="b btn-sm btn-full" onclick="openRaceFinishModal('${esc(r.id)}')">⏱️ Registar Tempo Oficial</button>
+    </div>`;
+  }).join('');
+}
+
+function openRaceFinishModal(id) {
+  const r = (D.races || []).find(x => x.id === id);
+  if (!r) return;
+  const o = document.createElement('div');
+  o.id = 'raceFinModal';
+  o.className = 'modal-bg';
+  o.setAttribute('role', 'dialog');
+  o.innerHTML = `<div class="c c-hi modal-box tl col">
+    <div class="row-between">
+      <div>
+        <div class="t-xxs upper t-gold fw-b">🏅 Concluir Prova Oficial</div>
+        <div class="t-lg fw-b hud-font">${esc(r.name)}</div>
+        <div class="t-xxs t-dim">${fd(r.d)} · ${fm(r.km)} km · ${esc(r.type)}</div>
+      </div>
+      <div style="font-size:30px">🏁</div>
+    </div>
+    <label class="t-xs t-dim mt1">Tempo oficial (mm:ss ou h:mm:ss)
+      <input id="rcFinTime" class="i mt1" placeholder="Ex: 48:30 ou 1:45:20" onkeydown="if(event.key==='Enter')raceFinishSubmit('${esc(r.id)}')">
+    </label>
+    <label class="row t-xs t-dim" style="cursor:pointer">
+      <input id="rcFinTog" type="checkbox" ${r.together ? 'checked' : ''} style="accent-color:var(--accent);width:16px;height:16px">
+      <span>💞 <b>Corremos juntos</b> nesta prova</span>
+    </label>
+    <div class="row mt2">
+      <button class="g btn-sm f1" onclick="document.getElementById('raceFinModal').remove()">Cancelar</button>
+      <button class="b btn-sm f1" onclick="raceFinishSubmit('${esc(r.id)}')">🏅 Guardar Medalha</button>
+    </div>
+  </div>`;
+  const old = $('#raceFinModal'); if (old) old.remove();
+  document.body.append(o);
+  setTimeout(() => { const inp = $('#rcFinTime'); if (inp) inp.focus(); }, 60);
+}
+
+function finalizeCompletedRace(rObj, s0, bossBefore, wasAlreadyCompleted) {
+  const isCurWeek = wkn(dnum(rObj.d)) === wkn(dnum(td()));
+  invS();
+  let s1 = S();
+  let rInfo = s1.racesMeta.map.get(rObj);
+  let comboDmg = 0;
+
+  if (!wasAlreadyCompleted && isCurWeek && rInfo && checkCoupleCombo(rObj.d)) {
+    comboDmg = Math.max(1, Math.round(rInfo.baseBossDmg * 0.10));
+    rObj.comboDmg = comboDmg;
+    invS();
+  }
+
+  const nw = chk();
+  s1 = S();
+  rInfo = s1.racesMeta.map.get(rObj);
+  const bossAfter = (!wasAlreadyCompleted && isCurWeek) ? getBossSnapshot(s1) : null;
+  const duoRaceTriggered = !!(isCurWeek && bossBefore && bossAfter && !bossBefore.bothRaced && bossAfter.bothRaced);
+
+  if (typeof bgPulse === 'function') bgPulse();
+  if (typeof heroPulse === 'function') heroPulse();
+  if (stg(s1.lv)[0] > stg(s0.lv)[0]) face = 'video';
+  D.lv = s1.lv;
+  save();
+
+  if (wasAlreadyCompleted) {
+    duoPushWorkout(null, null, s1).then(() => duoPoll(true));
+    toast(`🏅 Prova "${rObj.name}" atualizada!`);
+    nb(nw);
+    R();
+    return;
+  }
+
+  const totalBossHit = isCurWeek ? ((rInfo ? rInfo.bossDmg : 0) + (duoRaceTriggered ? 500 : 0)) : 0;
+  const evText = isCurWeek
+    ? `🏅 ${DUO.me} completou a prova oficial "${rObj.name}" (${fm(rObj.km)} km em ${fmtRaceTime(rObj.sec)} · ${fmtPace(rObj.km, rObj.sec)}) e desferiu −${fx(totalBossHit)} HP no Boss!${rInfo && rInfo.isNewPR ? ' 👑 PR OFICIAL!' : ''}${duoRaceTriggered ? ' 🔥 BÓNUS DUPLA (+500 HP)!' : ''}`
+    : `🏅 ${DUO.me} registou a prova oficial "${rObj.name}" (${fd(rObj.d)} · ${fm(rObj.km)} km em ${fmtRaceTime(rObj.sec)} · ${fmtPace(rObj.km, rObj.sec)})${rInfo && rInfo.isNewPR ? ' 👑 PR OFICIAL!' : ''}!`;
+
+  duoPushWorkout(null, null, s1, {
+    type: 'race', who: DUO.me, d: rObj.d, day: rObj.name, km: rObj.km, min: Math.round(rObj.sec / 60),
+    xp: rInfo ? rInfo.xp : 0, text: evText, ts: Date.now()
+  }, isCurWeek);
+
+  R();
+  const notes = ['×1,4 Competição'];
+  if (rObj.type !== 'Estrada') notes.push(`${rObj.type} +15%`);
+  if (rInfo && rInfo.isNewPR) notes.push('🏅 PR +15%');
+  showVictoryModal({
+    kind: 'race',
+    title: rObj.name,
+    sub: `${fd(rObj.d)} · ${rObj.type}${rObj.together ? ' · 💞 Corremos juntos' : ''}`,
+    stat1Lbl: 'Tempo · Ritmo',
+    stat1Val: `${fmtRaceTime(rObj.sec)} · ${fmtPace(rObj.km, rObj.sec)}`,
+    xpGain: rInfo ? rInfo.xp : 0,
+    xpNote: notes.join(' · '),
+    s0, s1,
+    bossBefore: isCurWeek ? bossBefore : null,
+    bossAfter: isCurWeek ? bossAfter : null,
+    bossDmg: totalBossHit,
+    comboDmg,
+    duoRaceTriggered,
+    prs: (rInfo && rInfo.isNewPR) ? [`Recorde Oficial ${rInfo.cat.toUpperCase()}: ${fmtRaceTime(rObj.sec)}`] : [],
+    nwAch: nw,
+    nwMch: nw.mch || []
+  });
+}
+
+function raceFinishSubmit(id) {
+  const r = (D.races || []).find(x => x.id === id);
+  if (!r) return;
+  const sec = parseRaceTime($('#rcFinTime')?.value || '');
+  if (!(sec >= 60)) return toast('Indica o tempo oficial (ex.: 48:30 ou 1:45:20).');
+  const together = !!($('#rcFinTog')?.checked);
+  const s0 = S();
+  const bossBefore = getBossSnapshot(s0);
+  r.sec = sec;
+  r.together = together;
+  const modal = $('#raceFinModal'); if (modal) modal.remove();
+  finalizeCompletedRace(r, s0, bossBefore, false);
+}
+
+function raceFillDist(km) {
+  const el = $('#rcKm');
+  if (el) el.value = fm(km);
+}
+
+function raceEdit(id) {
+  raceEditId = id;
+  R();
+  scrollTo(0, 0);
+}
+
+function raceCancelEdit() {
+  raceEditId = '';
+  R();
+}
+
+function raceDel(id) {
+  if (!confirm('Apagar esta prova oficial?')) return;
+  const target = (D.races || []).find(r => r.id === id);
+  D.races = (D.races || []).filter(r => r.id !== id);
+  D.racesDel = Array.isArray(D.racesDel) ? D.racesDel : [];
+  if (id && !D.racesDel.includes(id)) D.racesDel.push(id);
+  if (raceEditId === id) raceEditId = '';
+  if (target && !(+target.sec > 0) && target.together && DUO.url) {
+    fetch(`${DUO.url}/rooms/${DUO.room}/upcomingRaces/${encodeURIComponent(id)}.json`, { method: 'DELETE' }).catch(() => {});
+  }
+  invS();
+  D.lv = S().lv;
+  save();
+  duoPushWorkout(null, null, S()).then(() => duoPoll(true));
+  toast('Prova removida e Arena sincronizada');
+  R();
+}
+
+async function raceSave() {
+  const name = ($('#rcName')?.value || '').trim();
+  const d = ($('#rcDate')?.value || td()).trim();
+  const type = ($('#rcType')?.value || 'Estrada').trim();
+  const km = pn($('#rcKm')?.value || '');
+  const rawTime = ($('#rcTime')?.value || '').trim();
+  const sec = rawTime ? parseRaceTime(rawTime) : 0;
+  const together = !!($('#rcTog')?.checked);
+
+  if (!name) return toast('Indica o nome da prova oficial!');
+  if (!(km > 0 && km <= 250)) return toast('Verifica a distância em km.');
+  if (rawTime && !(sec >= 60)) return toast('Formato de tempo inválido (usa mm:ss ou h:mm:ss, ou deixa vazio para agendar).');
+  if (d > td() && sec > 0) return toast('Para provas futuras deixa o tempo vazio para agendar!');
+
+  D.races = Array.isArray(D.races) ? D.races : [];
+  const isEdit = !!raceEditId && D.races.some(r => r.id === raceEditId);
+  const oldR = isEdit ? D.races.find(r => r.id === raceEditId) : null;
+  const wasCompleted = !!(oldR && +oldR.sec > 0);
+  const s0 = S();
+  const bossBefore = !wasCompleted ? getBossSnapshot(s0) : null;
+
+  const dateChanged = !!(oldR && oldR.d !== d);
+  const rObj = {
+    id: isEdit ? raceEditId : ('r_' + Date.now()),
+    d, name, type,
+    km: Math.round(km * 100) / 100,
+    sec,
+    together,
+    comboDmg: isEdit && oldR ? (+oldR.comboDmg || 0) : 0,
+    pushScheduled: (isEdit && oldR && !dateChanged) ? !!oldR.pushScheduled : false,
+    partnerPushScheduled: (isEdit && oldR && !dateChanged) ? !!oldR.partnerPushScheduled : false
+  };
+
+  if (isEdit) {
+    D.races = D.races.map(x => x.id === raceEditId ? rObj : x);
+    raceEditId = '';
+  } else {
+    D.races.push(rObj);
+  }
+
+  // Modo Agendamento (sem tempo)
+  if (!sec) {
+    await scheduleRacePush(rObj, true);
+    if (together && DUO.url) {
+      try {
+        await fetch(`${DUO.url}/rooms/${DUO.room}/upcomingRaces/${encodeURIComponent(rObj.id)}.json`, {
+          method: 'PUT', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            id: rObj.id, name: rObj.name, d: rObj.d, km: rObj.km, type: rObj.type,
+            together: true, createdBy: DUO.me || P.defaultName,
+            partnerPushScheduled: !!rObj.partnerPushScheduled, ts: Date.now()
+          })
+        });
+        if (!isEdit) {
+          sendPartnerPush('📅 Nova Prova Agendada!', `🏅 ${DUO.me} agendou "${rObj.name}" (${fm(rObj.km)} km · ${fd(rObj.d)}) para os dois!`);
+        }
+      } catch (e) {}
+    }
+    invS(); save(); R();
+    const daysLeft = dnum(rObj.d) - dnum(td());
+    const pushMsg = rObj.pushScheduled ? ' 🔔 Notificação OneSignal agendada para o dia da prova!' : (daysLeft > 29 ? ' 🔔 Notificação será agendada automaticamente a 29 dias da prova.' : '');
+    toast(`📅 Prova "${rObj.name}" agendada!${pushMsg}`);
+    return;
+  }
+
+  // Modo Concluído (com tempo oficial)
+  finalizeCompletedRace(rObj, s0, bossBefore, wasCompleted);
+}
+
+function vRaces() {
+  const s = S(), rmMeta = s.racesMeta, prs = rmMeta.prs;
+  const editing = raceEditId ? (D.races || []).find(x => x.id === raceEditId) : null;
+  const catTiles = [['5k', '5 km'], ['10k', '10 km'], ['15k', '15 km'], ['21k', '21,1 km']];
+  const revList = rmMeta.list.slice().reverse();
+  const upList = rmMeta.upcoming || [];
+  const todayStr = td();
+
+  return `<div class="c c-hi">
+    <div class="row-between mb2">
+      <b class="t-gold">🏅 Quadro de Recordes Oficiais</b>
+      <span class="chip">${rmMeta.count} ${rmMeta.count === 1 ? 'medalha' : 'medalhas'}</span>
+    </div>
+    <div class="g4 tc">
+      ${catTiles.map(([k, lbl]) => {
+        const pr = prs[k];
+        return `<div class="subbox" style="padding:7px 4px">
+          <div class="t-xxs upper t-dim">${lbl}</div>
+          <div class="t-sm fw-b t-acc hud-font num mt1">${pr ? fmtRaceTime(pr.sec) : '—'}</div>
+          <div class="t-xxs t-mut">${pr ? fmtPace(pr.km, pr.sec) : 'Sem registo'}</div>
+        </div>`;
+      }).join('')}
+    </div>
+    <div class="t-xxs t-dim mt2">⚡ Provas oficiais dão <b>×1,4 XP + bónus de distância</b>, causam <b>1,5× de dano direto ao Boss</b> na semana da prova e <b>+500 HP extra</b> se ambos correrem na mesma semana.</div>
+  </div>
+
+  ${upList.length ? `<div class="col">
+    <div class="row-between"><b class="t-acc">📅 Próximas Provas (${upList.length})</b><span class="t-xxs t-mut">Contagem decrescente</span></div>
+    ${upList.map(r => {
+      const isDue = r.d <= todayStr;
+      const typeIco = r.type === 'Trail' ? '⛰️' : r.type === 'Obstáculos' ? '🧱' : '🏃';
+      const daysLeft = dnum(r.d) - dnum(todayStr);
+      const pushBadge = r.pushScheduled
+        ? '<span class="race-tag" style="color:var(--accent-soft)">🔔 Push agendado</span>'
+        : (daysLeft > 29 ? '<span class="race-tag">⏳ Push ativa a 29d</span>' : '');
+      return `<div class="race-up-card ${isDue ? 'race-up-due' : ''}">
+        <div class="row-between">
+          <b class="hud-font trunc">${esc(r.name)}</b>
+          <span class="race-countdown">${raceCountdownTxt(r.d)}</span>
+        </div>
+        <div class="row row-wrap" style="gap:5px">
+          <span class="race-tag">📅 ${fd(r.d)}</span>
+          <span class="race-tag">${typeIco} ${esc(r.type)}</span>
+          <span class="race-tag num"><b>${fm(r.km)} km</b></span>
+          ${r.together ? '<span class="race-tag race-tag-duo">💞 Juntos</span>' : ''}
+          ${pushBadge}
+        </div>
+        <div class="row mt1">
+          <button class="${isDue ? 'b' : 'g'} btn-xs f1" onclick="openRaceFinishModal('${esc(r.id)}')">⏱️ Concluir &amp; Registar Tempo</button>
+          <button class="g btn-xs btn-sq" onclick="raceEdit('${esc(r.id)}')" title="Editar">✏️</button>
+          <button class="g btn-xs btn-sq btn-danger" onclick="raceDel('${esc(r.id)}')" title="Apagar">✕</button>
+        </div>
+      </div>`;
+    }).join('')}
+  </div>` : ''}
+
+  <div class="c col">
+    <div class="row-between">
+      <b class="t-acc">${editing ? '✏️ Editar Prova Oficial' : '➕ Agendar ou Registar Prova Oficial'}</b>
+      ${editing ? `<button class="g btn-xs" onclick="raceCancelEdit()">Cancelar</button>` : ''}
+    </div>
+    <input id="rcName" class="i i-sm" placeholder="Nome da prova (ex: São Silvestre, Meia de Lisboa)" value="${editing ? esc(editing.name) : ''}">
+    <div class="g2">
+      <label class="t-xxs t-dim">Data da prova<input id="rcDate" type="date" class="i i-sm mt1" value="${editing ? editing.d : td()}"></label>
+      <label class="t-xxs t-dim">Tipo
+        <select id="rcType" class="i i-sm mt1">
+          ${['Estrada', 'Trail', 'Obstáculos'].map(t => `<option value="${t}" ${editing && editing.type === t ? 'selected' : ''}>${t}</option>`).join('')}
+        </select>
+      </label>
+    </div>
+    <div class="g2">
+      <label class="t-xxs t-dim">Distância (km)<input id="rcKm" class="i i-sm mt1" inputmode="decimal" placeholder="10" value="${editing ? fm(editing.km) : ''}"></label>
+      <label class="t-xxs t-dim">Tempo oficial (vazio = agendar)<input id="rcTime" class="i i-sm mt1" placeholder="48:30 (opcional)" value="${editing && +editing.sec > 0 ? fmtRaceTime(editing.sec) : ''}"></label>
+    </div>
+    <div class="row row-wrap" style="gap:5px">
+      ${[5, 10, 15, 21.1].map(k => `<button class="g btn-xs" onclick="raceFillDist(${k})">${fm(k)} km</button>`).join('')}
+    </div>
+    <label class="row t-xs t-dim" style="cursor:pointer">
+      <input id="rcTog" type="checkbox" ${editing && editing.together ? 'checked' : ''} style="accent-color:var(--accent);width:16px;height:16px">
+      <span>💞 <b>Vamos / Corremos juntos</b> (partilha automaticamente com o parceiro)</span>
+    </label>
+    <button class="b btn-sm btn-full" onclick="raceSave()">${editing ? '💾 Atualizar Prova' : '📅 Agendar / 🏅 Guardar Prova'}</button>
+  </div>
+
+  <div class="col">
+    ${revList.length ? `<div class="row-between"><b class="t-gold">🏆 Mural de Medalhas (${revList.length})</b></div>` + revList.map(r => {
+      const info = rmMeta.map.get(r) || {};
+      const typeIco = r.type === 'Trail' ? '⛰️' : r.type === 'Obstáculos' ? '🧱' : '🏃';
+      return `<div class="race-card ${info.isBest ? 'race-pr' : ''}">
+        <div class="race-medal">${info.isBest ? '🏆' : '🏅'}</div>
+        <div class="f1" style="min-width:0">
+          <div class="row-between">
+            <b class="hud-font trunc">${esc(r.name)}</b>
+            <span class="t-xxs t-mut shrink0">${fd(r.d)}</span>
+          </div>
+          <div class="row row-wrap mt1" style="gap:5px">
+            <span class="race-tag">${typeIco} ${esc(r.type)}</span>
+            <span class="race-tag num"><b>${fm(r.km)} km</b> · ${fmtRaceTime(r.sec)} · ${info.pace || '—'}</span>
+            ${info.isBest ? `<span class="race-tag race-tag-pr">🏅 PR OFICIAL</span>` : ''}
+            ${r.together ? `<span class="race-tag race-tag-duo">💞 Juntos</span>` : ''}
+          </div>
+          <div class="row-between mt2">
+            <span class="t-xxs t-soft num">+${fx(info.xp || 0)} XP · ⚔️ −${fx(info.bossDmg || 0)} HP no Boss</span>
+            <div class="row" style="gap:4px">
+              <button class="g btn-xs btn-sq" style="padding:3px 7px" onclick="raceEdit('${esc(r.id)}')">✏️</button>
+              <button class="g btn-xs btn-sq btn-danger" style="padding:3px 7px" onclick="raceDel('${esc(r.id)}')">✕</button>
+            </div>
+          </div>
+        </div>
+      </div>`;
+    }).join('') : `<div class="c t-xs t-mut tc">Ainda sem medalhas concluídas. Agenda a próxima prova acima ou regista uma prova já feita com o tempo oficial!</div>`}
+  </div>`;
 }
 
 function getAllExercises() {
@@ -1579,19 +2523,41 @@ function vEv() {
 }
 
 function vC() {
+  const s = S();
   const cs = [...new Set(B.map(b => b.c))];
-  return `<div class="c t-acc fw-b">🏆 ${B.filter(b => D.u[b.id]).length} / ${B.length} conquistas</div>` +
+  const unlockedCount = B.filter(b => D.u[b.id]).length;
+  return `<div class="c c-hi">
+    <div class="row-between">
+      <div>
+        <div class="t-acc fw-b hud-font t-lg">🏆 ${unlockedCount} / ${B.length} Conquistas</div>
+        <div class="t-xs t-dim mt1">XP acumulado de conquistas &amp; desafios: <b class="t-gold num">+${fx(s.achXP + s.mchXP)} XP</b></div>
+      </div>
+      ${D.p.title ? `<div class="tr"><div class="t-xxs t-dim">Título equipado</div><div class="hero-title-badge">👑 ${esc(D.p.title)}</div></div>` : ''}
+    </div>
+  </div>
+  ${vMiss(s)}
+  ${vMonthlyChallenges(s)}
+  ${vAlmostThere(s, 3)}` +
     cs.map(c => {
       const l = B.filter(b => b.c === c);
       return `<div class="c">
-        <div class="mb2 t-acc fw-b">${c} <span class="t-mut t-xs">${l.filter(b => D.u[b.id]).length}/${l.length}</span></div>
+        <div class="row-between mb2"><b class="t-acc">${c}</b><span class="t-mut t-xs num">${l.filter(b => D.u[b.id]).length}/${l.length}</span></div>
         <div class="ach-grid">${l.map(b => {
           const u = D.u[b.id], hd = b.x && !u;
-          return `<div class="ach-card ${u ? 'unlocked' : 'locked'}">
-            <div class="t-lg">${hd ? '❓' : b.i}</div>
-            <b>${hd ? '???' : b.n}</b>
-            <div class="t-dim t-xxs mt1">${hd ? 'Conquista secreta' : b.d}</div>
+          const rar = ACH_RARITY[b.rarity] || ACH_RARITY.bronze;
+          const p = (!u && !hd && b.prog) ? b.prog(s) : null;
+          const pct = p && p.max > 0 ? Math.min(100, Math.round((p.cur / p.max) * 100)) : 0;
+          const isEq = u && b.title && D.p.title === b.title;
+          return `<div class="ach-card ${u ? 'unlocked ' + rar.cls : 'locked'}">
+            <div class="row-between">
+              <span class="t-lg">${hd ? '❓' : b.i}</span>
+              <span class="ach-rar-pill" style="color:${rar.col}">${rar.ico} +${b.xp}</span>
+            </div>
+            <div class="fw-b mt1">${hd ? '???' : esc(b.n)}</div>
+            <div class="t-dim t-xxs mt1">${hd ? 'Conquista secreta' : esc(b.d)}</div>
+            ${p ? `<div class="t-xxs t-mut mt1 num">${fm(p.cur)} / ${fm(p.max)} ${esc(p.unit)} (${pct}%)</div><div class="ach-prog-track"><div class="ach-prog-fill" style="width:${pct}%"></div></div>` : ''}
             ${u ? `<div class="t-acc t-xxs mt1">${fd(u)}</div>` : ''}
+            ${u && b.title ? `<button class="${isEq ? 'b' : 'g'} btn-xs btn-full mt2" style="padding:3px 6px;font-size:10px" onclick="equipTitle('${esc(b.title)}')">${isEq ? '👑 Equipado' : '🎖️ Equipar « ' + esc(b.title) + ' »'}</button>` : ''}
           </div>`;
         }).join('')}</div>
       </div>`;
@@ -2530,7 +3496,8 @@ function hasArenaAlert() {
     const [, baseHP] = BOSSES[Math.abs(my.wk) % BOSSES.length];
     const tier = Math.max(1, +DUO.bossTier || 1);
     const bossMaxHP = Math.round(baseHP * Math.pow(1.25, tier - 1));
-    const bossDead = (my.wkXP + pXP) >= bossMaxHP;
+    const bothRaced = my.wkHasRace && peerActive && !!p.wkHasRace;
+    const bossDead = (my.wkXP + pXP + (bothRaced ? 500 : 0)) >= bossMaxHP;
     const claimed = !!(DUO.claims && DUO.claims[my.wk + '|' + DUO.me]);
     if (bossDead && !claimed) return true;
 
@@ -2573,7 +3540,11 @@ function getMyWeekStats(s) {
   const wkSS = D.ss.filter(x => { const n = dnum(x.d); return n >= w0 && n <= w0 + 6; });
   const duelSS = wkSS.filter(x => dnum(x.d) <= w0 + 4);
   const wkVol = Math.round(duelSS.reduce((a, x) => a + x.ex.reduce((b, e) => b + volE(e, swt(x)), 0), 0));
-  const wkXP = Math.round(wkSS.reduce((a, x) => a + ((s.sx.get(x) || {}).x || 0), 0));
+  const wkWorkDmg = wkSS.reduce((a, x) => a + ((s.sx.get(x) || {}).x || 0) + (+x.comboDmg || 0), 0);
+  const wkRaces = (D.races || []).filter(r => { if (!(+r.sec > 0)) return false; const n = dnum(r.d); return n >= w0 && n <= w0 + 6; });
+  const wkRaceDmg = wkRaces.reduce((a, r) => a + (((s.racesMeta && s.racesMeta.map.get(r)) || {}).bossDmg || 0), 0);
+  const wkXP = Math.round(wkWorkDmg + wkRaceDmg);
+  const wkHasRace = wkRaces.length > 0;
   let wkKm = 0, wkCardioEq = 0;
 
   duelSS.forEach(x => (x.ex || []).forEach(e => {
@@ -2595,7 +3566,7 @@ function getMyWeekStats(s) {
   wkKm = Math.round(wkKm * 10) / 10;
   const kg = getLatestWeight() || +D.p.kg || 65;
   const rel = Math.round((((wkVol + wkKm * P.kmMult + wkCardioEq) / kg) * P.relBoost) * 10) / 10;
-  return { wk, wkTrades: duelSS.length, wkVol, wkXP, wkKm, kg, rel };
+  return { wk, wkTrades: duelSS.length, wkVol, wkXP, wkKm, kg, rel, wkHasRace };
 }
 
 /* Push OneSignal */
@@ -2648,12 +3619,15 @@ function sendPartnerPush(title, body) {
   }).catch(() => {});
 }
 
-async function duoPushWorkout(ns, g, s1, customEv) {
+async function duoPushWorkout(ns, g, s1, customEv, isRaceActivity) {
   if (!DUO.url) return;
   const st = getMyWeekStats(s1);
+  if (ns || isRaceActivity) { DUO.myLastWorkoutTs = Date.now(); localStorage.setItem(DUO_KEY, JSON.stringify(DUO)); }
   const payload = {
-    name: DUO.me, lv: s1.lv, rank: s1.t, xp: Math.round(s1.xp), stk: s1.stk,
+    name: DUO.me, lv: s1.lv, rank: s1.t, title: D.p.title || '', xp: Math.round(s1.xp), stk: s1.stk,
     kg: st.kg, wk: st.wk, wkTrades: st.wkTrades, wkVol: st.wkVol, wkXP: st.wkXP, wkKm: st.wkKm, rel: st.rel,
+    wkHasRace: !!st.wkHasRace,
+    lastWorkoutTs: DUO.myLastWorkoutTs || 0,
     ts: Date.now()
   };
 
@@ -2668,7 +3642,8 @@ async function duoPushWorkout(ns, g, s1, customEv) {
     });
     ev = {
       type: 'workout', who: DUO.me, day: ns.day, d: ns.d,
-      vol: Math.round(g.v), xp: Math.round(g.x), km: Math.round(rKm * 10) / 10, min: Math.round(rMin),
+      vol: Math.round(g.v), xp: Math.round(g.x), comboDmg: +ns.comboDmg || 0,
+      km: Math.round(rKm * 10) / 10, min: Math.round(rMin),
       pr: !!g.pr, lv: s1.lv, ts: Date.now()
     };
   }
@@ -2680,10 +3655,11 @@ async function duoPushWorkout(ns, g, s1, customEv) {
     if (ev) {
       await fetch(`${base}/events/${ev.ts}.json`, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(ev) });
       let pushTxt = '';
-      if (ev.type === 'taunt' || ev.type === 'boss' || ev.type === 'tugvoid') pushTxt = ev.text;
+      if (ev.type === 'taunt' || ev.type === 'boss' || ev.type === 'tugvoid' || ev.type === 'race') pushTxt = ev.text;
       else if (ev.type === 'workout') {
         const det = ev.km > 0 ? `🏃 ${fm(ev.km)} km` : `${fx(ev.vol)} kg`;
-        pushTxt = `⚔️ ${ev.who} concluiu ${ev.day} (${det} · +${fx(ev.xp)} XP)${ev.pr ? ' 🏅 RECORDE!' : ''}`;
+        const comboTxt = ev.comboDmg > 0 ? ` ⚡ COMBO DE CASAL (+${fx(ev.comboDmg)} HP crítico no Boss)!` : '';
+        pushTxt = `⚔️ ${ev.who} concluiu ${ev.day} (${det} · +${fx(ev.xp)} XP)${ev.pr ? ' 🏅 RECORDE!' : ''}${comboTxt}`;
       }
       sendPartnerPush('GYM RPG · Arena de Casal', pushTxt);
       if (DUO.feed && DUO.feed.length >= 20) {
@@ -2807,6 +3783,45 @@ function renderBossLootSlotHTML(myWk, bossDead, claimed) {
   return `<div class="ar-mystery-pill">🎁 Recompensa Mistério ao derrotar · ${poolLen} prémios secretos no baú</div>`;
 }
 
+function renderCoupleStatsHTML(myWk, claimed, curDmgTotal) {
+  const trophies = DUO.trophies || [];
+  const totalBosses = trophies.length;
+  const maxTier = Math.max(trophies.reduce((m, t) => Math.max(m, +t.tier || 1), 0), +DUO.bossTier || 1);
+  const unusedVouchers = trophies.filter(t => t.loot && !t.loot.used && !(+t.wk === myWk && !claimed)).length;
+
+  const curYM = td().slice(0, 7);
+  let monthDmg = 0;
+  Object.entries(DUO.hist || {}).forEach(([wkKey, obj]) => {
+    const w = +wkKey;
+    if (!obj || w === myWk) return;
+    const w0Str = dstr(w * 7 - 3);
+    const w6Str = dstr(w * 7 + 3);
+    if (w0Str.slice(0, 7) === curYM || w6Str.slice(0, 7) === curYM) {
+      Object.values(obj).forEach(pl => { monthDmg += (+pl.xp || 0); });
+    }
+  });
+  monthDmg += (+curDmgTotal || 0);
+
+  return `<div class="couple-stats-grid">
+    <div class="couple-stat-tile">
+      <div class="t-xxs upper t-dim">🏆 Bosses Abatidos</div>
+      <div class="t-lg fw-b t-gold hud-font num mt1">${totalBosses}</div>
+    </div>
+    <div class="couple-stat-tile">
+      <div class="t-xxs upper t-dim">🔥 Maior Tier</div>
+      <div class="t-lg fw-b t-acc hud-font num mt1">Tier ${maxTier}</div>
+    </div>
+    <div class="couple-stat-tile">
+      <div class="t-xxs upper t-dim">⚔️ Dano do Mês</div>
+      <div class="t-lg fw-b t-soft hud-font num mt1">${fx(monthDmg)}</div>
+    </div>
+    <div class="couple-stat-tile">
+      <div class="t-xxs upper t-dim">🎟️ Vales Ativos</div>
+      <div class="t-lg fw-b ${unusedVouchers ? 't-gold' : 't-dim'} hud-font num mt1">${unusedVouchers}</div>
+    </div>
+  </div>`;
+}
+
 function renderTrophyPanelHTML(myWk, claimed) {
   const list = (DUO.trophies || []).slice(0, 10);
   if (!list.length) {
@@ -2853,7 +3868,8 @@ function updateArenaDOM() {
   const [, baseHP] = BOSSES[bossIdx];
   const tier = Math.max(1, +DUO.bossTier || 1);
   const bossMaxHP = Math.round(baseHP * Math.pow(1.25, tier - 1));
-  const dmgTotal = my.wkXP + pXP;
+  const bothRaced = my.wkHasRace && peerActive && !!p.wkHasRace;
+  const dmgTotal = my.wkXP + pXP + (bothRaced ? 500 : 0);
   const bossHP = Math.max(0, bossMaxHP - dmgTotal);
   const dow = new Date().getDay(), weekEnded = (dow === 6 || dow === 0);
   const tugVoided = isWeekVoided(my.wk);
@@ -2866,6 +3882,8 @@ function updateArenaDOM() {
   if (hpFill) hpFill.style.width = Math.min(100, (bossHP / bossMaxHP) * 100) + '%';
   if (hpTxt) hpTxt.textContent = `${fx(bossHP)} / ${fx(bossMaxHP)} HP`;
   if (dmgSplit) dmgSplit.innerHTML = `<span>⚔️ ${esc(DUO.me)}: ${fx(my.wkXP)} dano</span><span>⚔️ ${esc(p ? p.name : 'Parceiro')}: ${fx(pXP)} dano</span>`;
+  const duoRaceEl = $('#arDuoRacePill');
+  if (duoRaceEl) duoRaceEl.classList.toggle('hidden', !bothRaced);
 
   const tugTitle = $('#tugTitle'), tugCup = $('#tugCupBadge'), pctL = $('#tugPctL'), pctR = $('#tugPctR');
   if (tugTitle) {
@@ -2908,8 +3926,8 @@ function updateArenaDOM() {
     const meCol = P.isMidina ? '#38bdf8' : '#39ff88';
     const rvCol = P.isMidina ? '#39ff88' : '#38bdf8';
     statsEl.innerHTML = `
-      <div class="tug-stat-box"><strong style="color:${meCol}">${esc(DUO.me)} (Tu)</strong><br>Nv ${s.lv} · 🔥 ${s.stk}d · ${showMyTr} treinos<div class="t-xxs ${tugVoided ? 't-mut' : 't-gold fw-b'} mt1 num">${tugVoided ? '⏸️ Não conta esta semana' : `⚖️ Esforço: ${fm(showMyRel)}× (${pct}%)`}</div></div>
-      <div class="tug-stat-box tr"><strong style="color:${rvCol}">${esc(p ? p.name : 'Parceiro')}</strong><br>Nv ${p ? p.lv : '—'} · 🔥 ${p ? p.stk : 0}d · ${showPTr} treinos<div class="t-xxs ${tugVoided ? 't-mut' : 't-gold fw-b'} mt1 num">${tugVoided ? '⏸️ Não conta esta semana' : `⚖️ Esforço: ${fm(showPRel)}× (${100 - pct}%)`}</div></div>`;
+      <div class="tug-stat-box"><strong style="color:${meCol}">${esc(DUO.me)} (Tu)</strong>${D.p.title ? `<div class="tug-title-tag">👑 ${esc(D.p.title)}</div>` : '<br>'}Nv ${s.lv} · 🔥 ${s.stk}d · ${showMyTr} treinos<div class="t-xxs ${tugVoided ? 't-mut' : 't-gold fw-b'} mt1 num">${tugVoided ? '⏸️ Não conta esta semana' : `⚖️ Esforço: ${fm(showMyRel)}× (${pct}%)`}</div></div>
+      <div class="tug-stat-box tr"><strong style="color:${rvCol}">${esc(p ? p.name : 'Parceiro')}</strong>${p && p.title ? `<div class="tug-title-tag">👑 ${esc(p.title)}</div>` : '<br>'}Nv ${p ? p.lv : '—'} · 🔥 ${p ? p.stk : 0}d · ${showPTr} treinos<div class="t-xxs ${tugVoided ? 't-mut' : 't-gold fw-b'} mt1 num">${tugVoided ? '⏸️ Não conta esta semana' : `⚖️ Esforço: ${fm(showPRel)}× (${100 - pct}%)`}</div></div>`;
   }
 
   const voidBox = $('#tugVoidBox');
@@ -2919,6 +3937,9 @@ function updateArenaDOM() {
   const claimed = !!(DUO.claims && DUO.claims[my.wk + '|' + DUO.me]);
   const lootSlot = $('#arBossLootSlot');
   if (lootSlot) lootSlot.innerHTML = renderBossLootSlotHTML(my.wk, bossDead, claimed);
+
+  const cStats = $('#arCoupleStats');
+  if (cStats) cStats.innerHTML = renderCoupleStatsHTML(my.wk, claimed, dmgTotal);
 
   const trophyPanel = $('#arTrophyPanel');
   if (trophyPanel) trophyPanel.innerHTML = renderTrophyPanelHTML(my.wk, claimed);
@@ -2930,7 +3951,7 @@ function updateArenaDOM() {
   const feedPanel = $('#arFeedPanel');
   if (feedPanel) {
     feedPanel.innerHTML = (DUO.feed && DUO.feed.length)
-      ? DUO.feed.slice(0, 8).map(e => `<div class="hist-row"><span class="trunc">${e.type === 'taunt' || e.type === 'boss' || e.type === 'tugvoid' ? esc(e.text) : `<b>${esc(e.who)}</b> · ${esc(e.day)} (${e.km > 0 ? fm(e.km) + ' km' : fx(e.vol) + ' kg'})`}</span><span class="t-xxs t-mut shrink0">${fd(e.d || td())}</span></div>`).join('')
+      ? DUO.feed.slice(0, 8).map(e => `<div class="hist-row"><span class="trunc">${e.type === 'taunt' || e.type === 'boss' || e.type === 'tugvoid' || e.type === 'race' ? esc(e.text) : `<b>${esc(e.who)}</b> · ${esc(e.day)} (${e.km > 0 ? fm(e.km) + ' km' : fx(e.vol) + ' kg'})`}</span><span class="t-xxs t-mut shrink0">${fd(e.d || td())}</span></div>`).join('')
       : `<div class="t-xs t-mut">Sem atividade recente.</div>`;
   }
 
@@ -2979,6 +4000,30 @@ async function duoPoll(force) {
     const remoteClaims = data.claims || {};
     Object.keys(remoteClaims).forEach(k => { DUO.claims[k.replace('_', '|')] = true; });
 
+    // Importa provas oficiais futuras partilhadas ("Vamos juntos") do Firebase
+    const remoteUp = data.upcomingRaces || {};
+    let importedRace = false;
+    D.races = Array.isArray(D.races) ? D.races : [];
+    D.racesDel = Array.isArray(D.racesDel) ? D.racesDel : [];
+    Object.values(remoteUp).forEach(ur => {
+      if (!ur || !ur.id || !ur.name || !ur.d) return;
+      if (D.racesDel.includes(ur.id)) return;
+      if (D.races.some(x => x.id === ur.id || (x.d === ur.d && nz(x.name) === nz(ur.name)))) return;
+      const added = {
+        id: ur.id, d: ur.d, name: ur.name, type: ur.type || 'Estrada',
+        km: +ur.km || 0, sec: 0, together: true, comboDmg: 0,
+        pushScheduled: !!ur.partnerPushScheduled, partnerPushScheduled: true
+      };
+      D.races.push(added);
+      importedRace = true;
+      if (!added.pushScheduled) scheduleRacePush(added, false).then(ok => { if (ok) save(); });
+    });
+    if (importedRace) {
+      invS(); save();
+      toast('📅 Nova prova oficial partilhada adicionada em Progresso → Provas!');
+      if (V === 'p' && subP === 'rc') R();
+    }
+
     const evObj = data.events || {};
     const evList = Object.values(evObj).sort((a, b) => b.ts - a.ts).slice(0, 15);
     DUO.feed = evList;
@@ -2995,7 +4040,7 @@ async function duoPoll(force) {
       hasNewEv = true;
       if (!isFirstLoad) {
         let msg = '';
-        if (latestPartnerEv.type === 'taunt' || latestPartnerEv.type === 'boss' || latestPartnerEv.type === 'tugvoid') {
+        if (latestPartnerEv.type === 'taunt' || latestPartnerEv.type === 'boss' || latestPartnerEv.type === 'tugvoid' || latestPartnerEv.type === 'race') {
           msg = latestPartnerEv.text;
           if (typeof bgPulse === 'function') bgPulse();
         } else {
@@ -3009,12 +4054,16 @@ async function duoPoll(force) {
       }
     }
 
+    const trophyChanged = JSON.stringify(DUO.trophies || []) !== prevTrophySig;
+    const voidChanged = JSON.stringify(DUO.tugVoid || {}) !== prevVoidSig;
+    if (trophyChanged || voidChanged || DUO.bossTier !== prevTier) {
+      localStorage.setItem(DUO_KEY, JSON.stringify(DUO));
+      const nwDuo = chk();
+      if (nwDuo.length) { save(); nb(nwDuo); }
+    }
     if (V === 'a') {
       DUO.seenTs = Date.now();
       localStorage.setItem(DUO_KEY, JSON.stringify(DUO));
-      const trophyChanged = JSON.stringify(DUO.trophies || []) !== prevTrophySig;
-      const voidChanged = JSON.stringify(DUO.tugVoid || {}) !== prevVoidSig;
-      if (voidChanged) localStorage.setItem(DUO_KEY, JSON.stringify(DUO));
       if (!typingBet && (hasNewEv || trophyChanged || voidChanged || (DUO.peer && DUO.peer.ts !== prevPeerTs) || DUO.stake !== prevStake)) {
         if (DUO.bossTier !== prevTier) R();
         else if (!updateArenaDOM()) R();
@@ -3325,7 +4374,8 @@ function vArena() {
   const [rawBossName, baseHP] = BOSSES[bossIdx];
   const tier = Math.max(1, +DUO.bossTier || 1);
   const bossMaxHP = Math.round(baseHP * Math.pow(1.25, tier - 1));
-  const dmgTotal = my.wkXP + pXP;
+  const bothRaced = my.wkHasRace && peerActive && !!p.wkHasRace;
+  const dmgTotal = my.wkXP + pXP + (bothRaced ? 500 : 0);
   const bossHP = Math.max(0, bossMaxHP - dmgTotal);
   const bossDead = bossHP === 0;
   const claimed = !!(DUO.claims && DUO.claims[my.wk + '|' + DUO.me]);
@@ -3358,6 +4408,7 @@ function vArena() {
           <span>⚔️ ${esc(DUO.me)}: ${fx(my.wkXP)} dano</span>
           <span>⚔️ ${esc(p ? p.name : 'Parceiro')}: ${fx(pXP)} dano</span>
         </div>
+        <div id="arDuoRacePill" class="ar-duo-race-pill ${bothRaced ? '' : 'hidden'}">🔥 Bónus Dupla em Prova Oficial: +500 dano extra!</div>
         <div id="arBossLootSlot">${renderBossLootSlotHTML(my.wk, bossDead, claimed)}</div>
       </div>
     </div>
@@ -3408,13 +4459,14 @@ function vArena() {
       <button id="arSubTrophy" class="subtab ${subA === 'trophy' ? 'on' : ''}" onclick="setArenaSub('trophy')">🏆 Troféus &amp; Vales${(() => { const u = (DUO.trophies || []).filter(t => t.loot && !t.loot.used && !(+t.wk === my.wk && !claimed)).length; return u ? ` (${u})` : ''; })()}</button>
       <button id="arSubFeed" class="subtab ${subA === 'feed' ? 'on' : ''}" onclick="setArenaSub('feed')">🔔 Atividade</button>
     </div>
-    <div id="arTrophyPanel" class="ar-trophy-grid" style="display:${subA === 'trophy' ? 'grid' : 'none'}">
-      ${renderTrophyPanelHTML(my.wk, claimed)}
+    <div id="arTrophyWrap" class="col" style="display:${subA === 'trophy' ? 'flex' : 'none'}">
+      <div id="arCoupleStats">${renderCoupleStatsHTML(my.wk, claimed, dmgTotal)}</div>
+      <div id="arTrophyPanel" class="ar-trophy-grid">${renderTrophyPanelHTML(my.wk, claimed)}</div>
+      <button class="g btn-sm btn-full" onclick="V='d';R();scrollTo(0,0)">🤫 Esconder nova recompensa no Baú dos Bosses</button>
     </div>
-    <button class="g btn-sm btn-full" onclick="V='d';R();scrollTo(0,0)">🤫 Esconder nova recompensa no Baú dos Bosses</button>
     <div id="arFeedPanel" class="c col-sm" style="display:${subA === 'feed' ? 'block' : 'none'}">
       ${(DUO.feed && DUO.feed.length)
-        ? DUO.feed.slice(0, 8).map(e => `<div class="hist-row"><span class="trunc">${e.type === 'taunt' || e.type === 'boss' || e.type === 'tugvoid' ? esc(e.text) : `<b>${esc(e.who)}</b> · ${esc(e.day)} (${e.km > 0 ? fm(e.km) + ' km' : fx(e.vol) + ' kg'})`}</span><span class="t-xxs t-mut shrink0">${fd(e.d || td())}</span></div>`).join('')
+        ? DUO.feed.slice(0, 8).map(e => `<div class="hist-row"><span class="trunc">${e.type === 'taunt' || e.type === 'boss' || e.type === 'tugvoid' || e.type === 'race' ? esc(e.text) : `<b>${esc(e.who)}</b> · ${esc(e.day)} (${e.km > 0 ? fm(e.km) + ' km' : fx(e.vol) + ' kg'})`}</span><span class="t-xxs t-mut shrink0">${fd(e.d || td())}</span></div>`).join('')
         : `<div class="t-xs t-mut">Sem atividade recente.</div>`}
     </div>
   </div>`;
@@ -3474,7 +4526,8 @@ function setArenaSub(mode) {
   subA = mode;
   $('#arSubTrophy').classList.toggle('on', mode === 'trophy');
   $('#arSubFeed').classList.toggle('on', mode === 'feed');
-  $('#arTrophyPanel').style.display = mode === 'trophy' ? 'grid' : 'none';
+  const tw = $('#arTrophyWrap');
+  if (tw) tw.style.display = mode === 'trophy' ? 'flex' : 'none';
   $('#arFeedPanel').style.display = mode === 'feed' ? 'block' : 'none';
 }
 
@@ -3491,9 +4544,27 @@ const GA = 'https://www.googleapis.com/';
 function dh() { return JSON.stringify(D, (k, v) => k === 'ts' || k === 'al' || k === 'lv' || k === 'bk' ? undefined : v); }
 function saveLocal() { lss(KEY, JSON.stringify(D)); }
 function setSt(st, msg) { CL.st = st; CL.msg = msg || ''; renderTopbar(); if (V === 'd') R(); }
+function mergeRaces(a, b) {
+  const m = new Map();
+  (a || []).concat(b || []).forEach(r => {
+    if (!r || !r.d || !r.name) return;
+    const k = r.id || (r.d + '|' + nz(r.name) + '|' + r.km);
+    m.set(k, r);
+  });
+  return [...m.values()].sort((p, q) => (p.d || '') < (q.d || '') ? -1 : 1);
+}
+function mergeMch(a, b) {
+  const out = Object.assign({}, a || {});
+  Object.entries(b || {}).forEach(([ym, obj]) => { out[ym] = Object.assign({}, out[ym] || {}, obj || {}); });
+  return out;
+}
 function replaceD(o) {
+  editIdx = -1; raceEditId = '';
   Object.keys(D).forEach(k => delete D[k]);
-  Object.assign(D, { p: {}, ss: [], cx: {}, u: {} }, o);
+  Object.assign(D, { p: {}, ss: [], cx: {}, u: {}, races: [], racesDel: [], mch: {} }, o);
+  if (!Array.isArray(D.races)) D.races = [];
+  if (!Array.isArray(D.racesDel)) D.racesDel = [];
+  if (!D.mch || typeof D.mch !== 'object') D.mch = {};
   if (D.duo && D.duo.url) { DUO = Object.assign(DUO, D.duo); localStorage.setItem(DUO_KEY, JSON.stringify(DUO)); }
   srt(); wInit(); CL.h = dh(); saveLocal();
 }
@@ -3528,7 +4599,7 @@ async function cloudPull() {
   const rt = rd.ts || 0, lt = D.ts || 0, first = !lsg(lk), b = +lsg(P.gBaseKey) || 0, rn = (rd.ss || []).length;
   const merge = () => {
     const L = JSON.parse(JSON.stringify(D));
-    replaceD({ ...rd, ...(lt > rt ? { p: L.p, px: L.px, pm: L.pm, cx: L.cx, u: L.u } : {}), ss: mergeSS(rd.ss || [], L.ss), wh: mergeWh(rd.wh, L.wh) });
+    replaceD({ ...rd, ...(lt > rt ? { p: L.p, px: L.px, pm: L.pm, cx: L.cx, u: L.u } : {}), ss: mergeSS(rd.ss || [], L.ss), races: mergeRaces(rd.races, L.races), mch: mergeMch(rd.mch, L.mch), wh: mergeWh(rd.wh, L.wh) });
     D.ts = Date.now(); saveLocal(); CL.dirty = true;
     toast('☁️ Treinos deste dispositivo e da conta Google juntos');
   };
@@ -3645,7 +4716,7 @@ function restoreBk() {
 }
 
 const out = t => { $('#io').value = t; $('#io').select(); };
-const xj = () => out(JSON.stringify({ v: 6, p: D.p, ss: D.ss, cx: D.cx, pm: D.pm, px: D.px, wh: D.wh, duo: D.duo }));
+const xj = () => out(JSON.stringify({ v: 8, p: D.p, ss: D.ss, races: D.races || [], racesDel: D.racesDel || [], mch: D.mch || {}, cx: D.cx, pm: D.pm, px: D.px, wh: D.wh, duo: D.duo }));
 const xc = () => out('data;dia;exercicio;peso;reps\n' + D.ss.flatMap(s => s.ex.flatMap(e => e.s.map(([w, r]) => [s.d, s.day, e.n, fm(w), r].join(';')))).join('\n'));
 const cp = () => { const t = $('#io'); t.select(); try { navigator.clipboard.writeText(t.value).catch(() => document.execCommand('copy')); } catch (e) { document.execCommand('copy'); } toast('Copiado'); };
 const fl = i => { const r = new FileReader(); r.onload = () => imp(r.result); r.readAsText(i.files[0]); };
@@ -3657,7 +4728,11 @@ function imp(t) {
     if (t[0] === '{') {
       const o = JSON.parse(t);
       if (!Array.isArray(o.ss)) throw 0;
+      editIdx = -1; raceEditId = '';
       D.ss = D.ss.concat(o.ss);
+      if (Array.isArray(o.races)) D.races = mergeRaces(D.races, o.races);
+      if (Array.isArray(o.racesDel)) D.racesDel = [...new Set([...(D.racesDel || []), ...o.racesDel])];
+      if (o.mch) D.mch = mergeMch(D.mch, o.mch);
       if (o.p && !D.p.kg) D.p = o.p;
       if (o.wh) D.wh = mergeWh(D.wh, o.wh);
       if (o.pm && !D.pm) D.pm = o.pm;
@@ -3686,7 +4761,8 @@ function imp(t) {
 
 function rz() {
   if (!rs) { rs = 1; return toast('Clica outra vez para apagar tudo.'); }
-  D = { p: {}, ss: [], cx: {}, u: {} };
+  editIdx = -1; raceEditId = '';
+  D = { p: {}, ss: [], cx: {}, u: {}, races: [], racesDel: [], mch: {} };
   save(); rs = 0; R();
 }
 
@@ -3811,16 +4887,21 @@ function renderTopbar() {
   </div>`;
 }
 
+function hasProgAlert() {
+  try { const s = S(); return !!(s && s.racesMeta && s.racesMeta.due && s.racesMeta.due.length > 0); } catch (e) { return false; }
+}
+
 function renderBnav() {
   const nav = $('#bnav');
   if (!nav) return;
-  const al = hasNotifAlert();
+  const al = hasNotifAlert() || hasProgAlert();
   const arAl = hasArenaAlert();
+  const prAl = hasProgAlert();
   const items = [
     ['h', '⚔️', 'Herói', al],
     ['t', '🏋️', 'Treino', false],
     ['a', '🔥', 'Arena', arAl],
-    ['p', '📈', 'Progresso', false],
+    ['p', '📈', 'Progresso', prAl],
     ['d', '⚙️', 'Dados', false]
   ];
   nav.innerHTML = `<div class="bnav-inner">${items.map(([k, ico, lbl, dot]) => `
@@ -3833,7 +4914,6 @@ function renderBnav() {
 
 function R() {
   if (ch) { ch.destroy(); ch = null; }
-  if (rch) { rch.destroy(); rch = null; }
   if (V !== 'h' && scanMode) { scanMode = false; scanSel = ''; face = 'video'; }
   if (V !== 'a') stopBossCanvas();
   syncBgMode();
@@ -3843,7 +4923,7 @@ function R() {
   const views = { h: vHero, t: vTreino, a: vArena, p: vProgresso, d: vDados };
   $('#m').innerHTML = (views[V] || vHero)();
 
-  if (V === 'h') { ap(); drawRadar(); }
+  if (V === 'h') ap();
   if (V === 'a') mountArena();
   if (V === 't' && subT === 'log') { pm0 = pmul(); upd(); }
   if (V === 'p' && subP === 'ev') dc();
@@ -3855,7 +4935,12 @@ function boot() {
   wInit();
   try {
     const z = JSON.parse(localStorage.getItem(P.draftKey) || 'null');
-    if (z) { draft = z.draft || {}; dv = z.dv || ''; tmpEx = z.tmpEx || {}; }
+    if (z) {
+      draft = z.draft || {};
+      dvByDay = z.dvByDay || {};
+      if (z.dv && typeof z.dv === 'string' && !Object.keys(dvByDay).length) dvByDay[day] = z.dv;
+      tmpEx = z.tmpEx || {};
+    }
   } catch (e) {}
   srt();
   chk();
@@ -3867,6 +4952,7 @@ function boot() {
   cloudInit();
   duoPoll(true);
   initPush();
+  setTimeout(checkPendingRacePushes, 2500);
   setTimeout(preloadArenaMedia, 1500);
   IDB.keys().then(ks => {
     let n = 0;
@@ -3877,7 +4963,8 @@ function boot() {
     if (!document.hidden) {
       onOpen();
       duoPoll(true);
-      if (restSec > 0) updateRestUI();
+      checkPendingRacePushes();
+      if (restSec > 0) { updateRestUI(); reqWakeLock(); }
     }
   });
 }
