@@ -1,5 +1,5 @@
 /* ==========================================================================
-   GYM RPG v4.7 — Motor Partilhado (João & Midina)
+   GYM RPG v4.8 — Motor Partilhado (João & Midina)
    Lê toda a configuração específica a partir de window.PROFILE (config.js)
    ========================================================================== */
 'use strict';
@@ -18,6 +18,7 @@ const LG = P.legacyDays || {};
 const PL = P.plans;
 const RK2 = P.ranks;
 const EMB = 'embutido';
+const APP_VER = 'v4.8';
 
 const dn = v => {
   const q = nz(String(v || '')).replace(/\s/g, '');
@@ -3856,6 +3857,14 @@ function sendPartnerPush(title, body) {
   }).catch(() => {});
 }
 
+function fmtEvDet(vol, km, min, withIcon) {
+  const v = +vol || 0, k = +km || 0, m = +min || 0;
+  const kmTxt = k > 0 ? `${withIcon ? '🏃 ' : ''}${fm(k)} km${m > 0 ? ` (${m} min)` : ''}` : '';
+  if (v > 0 && k > 0) return `${fx(v)} kg · ${kmTxt}`;
+  if (k > 0) return kmTxt;
+  return `${fx(v)} kg`;
+}
+
 async function duoPushWorkout(ns, g, s1, customEv, isRaceActivity) {
   if (!DUO.url) return;
   const st = getMyWeekStats(s1);
@@ -3895,7 +3904,7 @@ async function duoPushWorkout(ns, g, s1, customEv, isRaceActivity) {
       let pushTxt = '';
       if (ev.type === 'taunt' || ev.type === 'boss' || ev.type === 'tugvoid' || ev.type === 'race') pushTxt = ev.text;
       else if (ev.type === 'workout') {
-        const det = ev.km > 0 ? `🏃 ${fm(ev.km)} km` : `${fx(ev.vol)} kg`;
+        const det = fmtEvDet(ev.vol, ev.km, 0, true);
         const comboTxt = ev.comboDmg > 0 ? ` ⚡ COMBO DE CASAL (+${fx(ev.comboDmg)} HP crítico no Boss)!` : '';
         pushTxt = `⚔️ ${ev.who} concluiu ${ev.day} (${det} · +${fx(ev.xp)} XP)${ev.pr ? ' 🏅 RECORDE!' : ''}${comboTxt}`;
       }
@@ -4086,7 +4095,7 @@ function renderFeedPanelHTML() {
     const tsKey = String(e.ts || (e.d + '_' + e.who + '_' + e.day));
     const isOpen = _feedOpenTs.has(tsKey);
     const wdTxt = e.d ? (WD[new Date(e.d + 'T12:00').getDay()] || '') : '';
-    const sumDet = e.km > 0 ? `${fm(e.km)} km` : `${fx(e.vol || 0)} kg`;
+    const sumDet = fmtEvDet(e.vol, e.km, 0, false);
 
     return `<details class="feed-wk" ${isOpen ? 'open' : ''} ontoggle="toggleFeedOpen('${esc(tsKey)}', this.open)">
       <summary>
@@ -4330,7 +4339,7 @@ async function duoPoll(force) {
           msg = latestPartnerEv.text;
           if (typeof bgPulse === 'function') bgPulse();
         } else {
-          const det = latestPartnerEv.km > 0 ? `🏃 ${fm(latestPartnerEv.km)} km em ${latestPartnerEv.min} min` : `${fx(latestPartnerEv.vol)} kg`;
+          const det = fmtEvDet(latestPartnerEv.vol, latestPartnerEv.km, latestPartnerEv.min, true);
           msg = `⚔️ ${latestPartnerEv.who} acabou de registar ${latestPartnerEv.day} (${det} · +${fx(latestPartnerEv.xp)} XP)${latestPartnerEv.pr ? ' 🏅 RECORDE!' : ''}!`;
         }
         toast(msg);
@@ -5316,6 +5325,21 @@ function imp(t) {
   nb(nw); R(); onOpen();
 }
 
+async function forceRefreshApp() {
+  toast('🔄 A verificar atualização...');
+  try {
+    if ('caches' in window) {
+      const ks = await caches.keys();
+      await Promise.all(ks.map(k => caches.delete(k)));
+    }
+    if ('serviceWorker' in navigator) {
+      const regs = await navigator.serviceWorker.getRegistrations();
+      await Promise.all(regs.map(r => r.update().catch(() => {})));
+    }
+  } catch (e) {}
+  location.reload();
+}
+
 function rz() {
   if (!rs) { rs = 1; return toast('Clica outra vez para apagar tudo.'); }
   editIdx = -1; raceEditId = '';
@@ -5401,6 +5425,10 @@ function vDados() {
   </div>
 
   ${vAI()}
+  <div class="c row-between">
+    <div class="t-xs t-dim">Versão instalada: <b class="t-acc">${APP_VER}</b></div>
+    <button class="g btn-xs" onclick="forceRefreshApp()">🔄 Forçar atualização</button>
+  </div>
   <button class="g btn-full btn-danger" onclick="rz()">Apagar todos os dados</button>`;
 }
 
@@ -5447,10 +5475,10 @@ function renderTopbar() {
   const top = $('#topbar');
   if (!top) return;
   const s = S();
-  const T = { off: '☁️ Ligar', local: '☁️ Entrar', expired: '🔄 Reconectar', sync: '☁️ Sync…', ok: '☁️ Cloud', err: '⚠️ Erro' };
+  const T = { off: '☁️ Ligar', local: '☁️ Entrar', expired: '🔄 Reconectar', sync: '☁️ Sync…', ok: '☁️ Nuvem', err: '⚠️ Erro' };
   const fbActive = !!(DUO.url && fbSyncEnabled() && CL.fbOk);
   const cloudOk = CL.st === 'ok' || fbActive;
-  const cloudLbl = CL.st === 'ok' ? '☁️ Cloud' : fbActive ? '☁️ Auto' : (T[CL.st] || '☁️');
+  const cloudLbl = CL.st === 'ok' ? '☁️ Nuvem' : fbActive ? '☁️ Auto' : (T[CL.st] || '☁️');
   const cloudClick = (fbActive || (CL.st !== 'local' && CL.st !== 'expired')) ? "V='d';R()" : 'gLogin()';
   top.innerHTML = `<div class="topbar-inner">
     <div class="brand" onclick="V='h';R()">
