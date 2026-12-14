@@ -1,5 +1,5 @@
 /* ==========================================================================
-   GYM RPG v4.5 — Motor Partilhado (João & Midina)
+   GYM RPG v4.7 — Motor Partilhado (João & Midina)
    Lê toda a configuração específica a partir de window.PROFILE (config.js)
    ========================================================================== */
 'use strict';
@@ -30,10 +30,11 @@ const fase = lv => RK2.indexOf(stg(lv)) + 1;
 let IM = {};
 try { IM = JSON.parse(localStorage.getItem(P.imgKey) || '{}'); } catch (e) {}
 
-let D = { p: {}, ss: [], cx: {}, u: {}, races: [], racesDel: [], mch: {} };
+let D = { p: {}, ss: [], ssDel: {}, cx: {}, u: {}, races: [], racesDel: [], mch: {} };
 try { D = Object.assign(D, JSON.parse(localStorage.getItem(KEY) || '{}')); } catch (e) {}
 if (!Array.isArray(D.races)) D.races = [];
 if (!Array.isArray(D.racesDel)) D.racesDel = [];
+if (!D.ssDel || typeof D.ssDel !== 'object') D.ssDel = {};
 if (!D.mch || typeof D.mch !== 'object') D.mch = {};
 D.ss.forEach(s => { if (LG[s.day]) s.day = LG[s.day]; });
 if (!D.p || !D.p.kg) D.p = Object.assign({}, P.defaultProfile);
@@ -53,6 +54,7 @@ const save = () => {
   } catch (e) {}
   saveLocal();
   cloudPush();
+  if (typeof fbCloudPush === 'function') fbCloudPush();
 };
 
 /* Estado de Navegação & UI */
@@ -1279,35 +1281,135 @@ function sp() {
 
 /* ===== SECÇÃO 2: TREINO (REGISTAR + TEMPORIZADOR + HISTÓRICO) ===== */
 let restSec = 0, restEnd = 0, restTimer = null, _audioCtx = null;
+const SND_KEY = P.storageKey + '_rest_snd';
+let SND = { vol: 140, tone: 'gym' };
+try {
+  const savedSnd = JSON.parse(localStorage.getItem(SND_KEY) || 'null');
+  if (savedSnd && typeof savedSnd === 'object') {
+    if (isFinite(+savedSnd.vol)) SND.vol = Math.max(0, Math.min(200, Math.round(+savedSnd.vol)));
+    if (['soft', 'gym', 'alarm'].includes(savedSnd.tone)) SND.tone = savedSnd.tone;
+  }
+} catch (e) {}
+
+function saveSndCfg() {
+  try { localStorage.setItem(SND_KEY, JSON.stringify(SND)); } catch (e) {}
+}
+
+function setRestVol(v) {
+  SND.vol = Math.max(0, Math.min(200, Math.round(+v || 0)));
+  saveSndCfg();
+  const lbl = $('#sndVolLbl');
+  if (lbl) lbl.textContent = SND.vol === 0 ? '🔇 Mudo' : SND.vol + '%' + (SND.vol > 100 ? ' (Boost)' : '');
+}
+
+function setRestTone(t) {
+  if (!['soft', 'gym', 'alarm'].includes(t)) return;
+  SND.tone = t;
+  saveSndCfg();
+  R();
+  playRestBeep();
+}
+
+function vRestSoundCfg() {
+  const volTxt = SND.vol === 0 ? '🔇 Mudo' : SND.vol + '%' + (SND.vol > 100 ? ' (Boost)' : '');
+  const tones = [
+    ['soft', '🎵 Suave'],
+    ['gym', '🔔 Forte (Ginásio)'],
+    ['alarm', '🚨 Alarme Máximo']
+  ];
+  return `<div class="c col">
+    <div class="row-between">
+      <b class="t-acc">🔊 Som do Temporizador de Descanso</b>
+      <span id="sndVolLbl" class="chip ${SND.vol > 100 ? 'chip-ok' : ''}">${volTxt}</span>
+    </div>
+    <p class="t-xs t-dim">Ajusta o volume e o tipo de toque para ouvires bem no ginásio (acima de 100% ativa amplificação segura). Lembra-te também de manter o volume de multimédia do telemóvel alto.</p>
+    <div>
+      <input type="range" class="snd-range" min="0" max="200" step="10" value="${SND.vol}" oninput="setRestVol(this.value)">
+      <div class="row-between t-xxs t-mut mt1"><span>0% (Mudo)</span><span>100%</span><span>200% (Máx.)</span></div>
+    </div>
+    <div class="g3 mt1">
+      ${tones.map(([k, lbl]) => `<button class="btn-xs btn-sq ${SND.tone === k ? 'b' : 'g'}" onclick="setRestTone('${k}')">${lbl}</button>`).join('')}
+    </div>
+    <button class="b btn-sm btn-full mt1" onclick="playRestBeep()">🔊 Testar som agora</button>
+  </div>`;
+}
 
 function unlockAudio() {
   try {
     const ACtx = window.AudioContext || window.webkitAudioContext;
     if (!ACtx) return;
     if (!_audioCtx) _audioCtx = new ACtx();
-    if (_audioCtx.state === 'suspended') _audioCtx.resume();
+    if (_audioCtx.state === 'suspended') _audioCtx.resume().catch(() => {});
   } catch (e) {}
 }
 
 function playRestBeep() {
   try {
+    if (SND.vol <= 0) return;
     unlockAudio();
     if (!_audioCtx) return;
-    const now = _audioCtx.currentTime;
-    // 3 toques curtos (2 médios + 1 agudo)
-    [[0, 880, 0.14], [0.22, 880, 0.14], [0.44, 1320, 0.28]].forEach(([off, freq, dur]) => {
-      const osc = _audioCtx.createOscillator();
-      const gain = _audioCtx.createGain();
-      osc.type = 'sine';
-      osc.frequency.setValueAtTime(freq, now + off);
-      gain.gain.setValueAtTime(0.001, now + off);
-      gain.gain.exponentialRampToValueAtTime(0.28, now + off + 0.02);
-      gain.gain.exponentialRampToValueAtTime(0.001, now + off + dur);
-      osc.connect(gain);
-      gain.connect(_audioCtx.destination);
-      osc.start(now + off);
-      osc.stop(now + off + dur + 0.02);
-    });
+    const fire = () => {
+      const ctx = _audioCtx;
+      const now = ctx.currentTime + 0.02;
+      const level = Math.max(0.05, (SND.vol / 100) * 0.92);
+
+      // Compressor / limiter para volume muito alto e limpo sem distorção digital
+      const comp = ctx.createDynamicsCompressor();
+      comp.threshold.setValueAtTime(-10, now);
+      comp.knee.setValueAtTime(12, now);
+      comp.ratio.setValueAtTime(12, now);
+      comp.attack.setValueAtTime(0.003, now);
+      comp.release.setValueAtTime(0.15, now);
+
+      const filt = ctx.createBiquadFilter();
+      filt.type = 'lowpass';
+      filt.frequency.setValueAtTime(SND.tone === 'soft' ? 4200 : 3400, now);
+
+      const master = ctx.createGain();
+      master.gain.setValueAtTime(level, now);
+      filt.connect(master);
+      master.connect(comp);
+      comp.connect(ctx.destination);
+
+      const pattern = SND.tone === 'alarm'
+        ? [[0, 1318.5, 0.13], [0.16, 1760, 0.13], [0.34, 1318.5, 0.13], [0.50, 1760, 0.36]]
+        : SND.tone === 'soft'
+        ? [[0, 880, 0.14], [0.22, 880, 0.14], [0.44, 1320, 0.28]]
+        : [[0, 1046.5, 0.14], [0.20, 1046.5, 0.14], [0.40, 1567.98, 0.34]];
+
+      const mainWave = SND.tone === 'alarm' ? 'square' : SND.tone === 'gym' ? 'sawtooth' : 'sine';
+
+      pattern.forEach(([off, freq, dur]) => {
+        const osc = ctx.createOscillator();
+        const g = ctx.createGain();
+        osc.type = mainWave;
+        osc.frequency.setValueAtTime(freq, now + off);
+        g.gain.setValueAtTime(0.001, now + off);
+        g.gain.exponentialRampToValueAtTime(0.9, now + off + 0.015);
+        g.gain.exponentialRampToValueAtTime(0.001, now + off + dur);
+        osc.connect(g);
+        g.connect(filt);
+        osc.start(now + off);
+        osc.stop(now + off + dur + 0.025);
+
+        // Harmónico superior para cortar música e ruído de ginásio
+        if (SND.tone !== 'soft') {
+          const osc2 = ctx.createOscillator();
+          const g2 = ctx.createGain();
+          osc2.type = 'triangle';
+          osc2.frequency.setValueAtTime(freq * 2, now + off);
+          g2.gain.setValueAtTime(0.001, now + off);
+          g2.gain.exponentialRampToValueAtTime(0.42, now + off + 0.015);
+          g2.gain.exponentialRampToValueAtTime(0.001, now + off + dur);
+          osc2.connect(g2);
+          g2.connect(filt);
+          osc2.start(now + off);
+          osc2.stop(now + off + dur + 0.025);
+        }
+      });
+    };
+    if (_audioCtx.state === 'suspended') _audioCtx.resume().then(fire).catch(() => {});
+    else fire();
   } catch (e) {}
 }
 
@@ -1412,9 +1514,27 @@ function vTreino() {
   return tabs + (subT === 'hist' ? vHist() : vLog());
 }
 
+function getDraftSummary(d) {
+  const dr = (draft && draft[d]) || {};
+  const validEx = [], incompleteEx = [];
+  EX(d).forEach(n => {
+    const rows = dr[n] || [];
+    const valid = rows.map(([w, r]) => [pn(w), Math.round(pn(r))]).filter(([, r]) => r > 0);
+    const hasMissingR = rows.some(([w, r]) => (String(w || '').trim() !== '' && pn(w) > 0) && !(Math.round(pn(r)) > 0));
+    if (valid.length) validEx.push({ n, s: valid });
+    if (hasMissingR) incompleteEx.push(n);
+  });
+  return { validEx, incompleteEx, hasData: validEx.length > 0 || incompleteEx.length > 0 };
+}
+
+function getOtherDraftDays(curDay) {
+  return DN.filter(d => d !== curDay).map(d => ({ d, ...getDraftSummary(d) })).filter(x => x.validEx.length > 0);
+}
+
 function vLog() {
   const isEditing = editIdx >= 0 && D.ss[editIdx];
   const dr = draft[day] = draft[day] || {}, baseLen = (PL[day] || []).length;
+  const otherDrafts = isEditing ? [] : getOtherDraftDays(day);
   let h = isEditing
     ? `<div class="c c-warn row-between">
         <div>
@@ -1423,7 +1543,16 @@ function vLog() {
         </div>
         <button class="g btn-xs" onclick="cancelEdit()">Cancelar</button>
       </div>`
-    : `<div class="day-grid">${DN.map(d => `<button onclick="day='${d}';R()" class="day-btn ${d.includes('Corrida') ? 'day-btn-wide' : ''} ${d === day ? 'b' : 'g'}">${d.includes('Corrida') ? '🏃 ' + d : d}</button>`).join('')}</div>`;
+    : `<div class="day-grid">${DN.map(d => {
+        const hasDr = getDraftSummary(d).hasData;
+        return `<button onclick="day='${d}';R()" class="day-btn ${d.includes('Corrida') ? 'day-btn-wide' : ''} ${d === day ? 'b' : 'g'}">${d.includes('Corrida') ? '🏃 ' + d : d}${hasDr ? '<span class="day-draft-dot" title="Treino preenchido por guardar"></span>' : ''}</button>`;
+      }).join('')}</div>`;
+  if (otherDrafts.length) {
+    h += `<div class="draft-banner">
+      <span>📝 Tens por guardar: <b>${otherDrafts.map(x => `${esc(x.d)} (${x.validEx.length} ex.)`).join(', ')}</b></span>
+      <button class="g btn-xs shrink0" onclick="day='${esc(otherDrafts[0].d)}';R()">Abrir</button>
+    </div>`;
+  }
   h += `${dlCard()}
   <label class="c row-between t-xs t-dim">
     <span class="shrink0">📅 Data do treino</span>
@@ -1465,11 +1594,14 @@ function vLog() {
 
   h += `<div class="c col">
     <div class="row">
-      <input id="nx" class="i i-sm f1" placeholder="Adicionar exercício extra ou clicar para cardio...">
+      <input id="nx" class="i i-sm f1" placeholder="Nome do exercício extra...">
       <button class="g btn-sm shrink0" onclick="addx()">+ Exercício</button>
     </div>
+    <div class="row row-between">
+      <button class="g btn-xs btn-full" onclick="cPick=cPick?0:1;R()">🏃 ${cPick ? 'Esconder opções de cardio' : '+ Adicionar Corrida / Cardio a este treino'}</button>
+    </div>
     ${cPick ? `<div class="pt2">
-      <div class="t-xxs upper t-dim mb2">Cardio extra só para hoje (desaparece ao guardar):</div>
+      <div class="t-xxs upper t-dim mb2">Cardio extra neste treino (fica guardado junto com os exercícios acima):</div>
       <div class="row row-wrap">${CARDIO_OPTS.map(x => `<button class="g btn-xs" onclick="addCardio('${x}')">🏃 ${x}</button>`).join('')}</div>
     </div>` : ''}
   </div>`;
@@ -1513,8 +1645,12 @@ function upd() {
     (dr[n] || []).forEach(([rw, rr], j) => {
       const wv = pn(rw), rv = Math.round(pn(rr));
       const isPR = b1rm > 0 && wv > 0 && rv >= 1 && rv <= 15 && rm(wv, rv) > b1rm * 1.001;
+      const isInc = (String(rw || '').trim() !== '' && wv > 0) && !(rv > 0);
       const row = $(`#sr_${i}_${j}`), tag = $(`#pr_${i}_${j}`);
-      if (row) row.classList.toggle('pr-live', isPR);
+      if (row) {
+        row.classList.toggle('pr-live', isPR);
+        row.classList.toggle('set-incomplete', isInc);
+      }
       if (tag) tag.classList.toggle('hidden', !isPR);
     });
 
@@ -1748,32 +1884,98 @@ function showVictoryModal(info) {
   }, 120));
 }
 
-function fin() {
-  const dr = draft[day] || {}, ex = [];
-  EX(day).forEach(n => {
-    const s = (dr[n] || []).map(([w, r]) => [pn(w), Math.round(pn(r))]).filter(([, r]) => r > 0);
-    if (s.length) ex.push({ n, s });
+function openDraftGuardModal(otherDrafts, incompleteEx) {
+  const old = $('#draftGuardModal'); if (old) old.remove();
+  const o = document.createElement('div');
+  o.id = 'draftGuardModal';
+  o.className = 'modal-bg';
+  o.setAttribute('role', 'dialog');
+
+  if (incompleteEx && incompleteEx.length) {
+    o.innerHTML = `<div class="c c-warn modal-box tl col">
+      <b class="t-gold">⚠️ Séries incompletas detetadas</b>
+      <div class="t-xs t-dim">Os seguintes exercícios têm peso/km preenchido mas faltam as <b>repetições</b> ou <b>minutos</b> (séries sem reps/min não são guardadas):</div>
+      <div class="subbox t-xs fw-b">${incompleteEx.map(esc).join(' · ')}</div>
+      <div class="col mt1">
+        <button class="b btn-sm btn-full" onclick="document.getElementById('draftGuardModal').remove()">✏️ Voltar para completar</button>
+        <button class="g btn-sm btn-full" onclick="document.getElementById('draftGuardModal').remove();fin({skipInc:true})">Guardar só as séries completas</button>
+      </div>
+    </div>`;
+    document.body.append(o);
+    return;
+  }
+
+  const firstOther = otherDrafts[0];
+  const curIsRun = day.includes('Corrida') && !firstOther.d.includes('Corrida');
+  const mergeTarget = curIsRun ? firstOther.d : day;
+  const mergeLabel = curIsRun
+    ? `➕ Juntar ${day} ao ${firstOther.d} e guardar tudo junto`
+    : `➕ Juntar ${firstOther.d} a ${day} e guardar tudo junto`;
+
+  o.innerHTML = `<div class="c c-warn modal-box tl col">
+    <b class="t-gold">⚠️ Tens outro treino preenchido por guardar!</b>
+    <div class="t-xs t-dim">Além de <b>${esc(day)}</b>, também tens exercícios preenchidos em:</div>
+    <div class="subbox t-xs">
+      ${otherDrafts.map(x => `<div>• <b>${esc(x.d)}</b> (${x.validEx.length} ${x.validEx.length === 1 ? 'exercício' : 'exercícios'})</div>`).join('')}
+    </div>
+    <div class="t-xxs t-dim">Como queres guardar?</div>
+    <div class="col mt1">
+      ${otherDrafts.length === 1 ? `<button class="b btn-sm btn-full" onclick="document.getElementById('draftGuardModal').remove();finMergeWith('${esc(firstOther.d)}','${esc(mergeTarget)}')">${esc(mergeLabel)}</button>` : ''}
+      <button class="${otherDrafts.length === 1 ? 'g' : 'b'} btn-sm btn-full" onclick="document.getElementById('draftGuardModal').remove();finSaveAllDrafts()">💾 Guardar todos os treinos em separado</button>
+      <button class="g btn-sm btn-full" onclick="document.getElementById('draftGuardModal').remove();fin({skipOther:true,skipInc:true})">Guardar só ${esc(day)}</button>
+      <button class="g btn-xs btn-full" onclick="document.getElementById('draftGuardModal').remove()">Cancelar</button>
+    </div>
+  </div>`;
+  document.body.append(o);
+}
+
+function finMergeWith(otherDay, targetDay) {
+  const sumCur = getDraftSummary(day);
+  const sumOth = getDraftSummary(otherDay);
+  const dVal = ($('#dt') && $('#dt').value) || getDayDate(targetDay);
+  const mergedEx = (targetDay === otherDay ? sumOth.validEx.concat(sumCur.validEx) : sumCur.validEx.concat(sumOth.validEx));
+  if (!mergedEx.length) return toast('Introduz pelo menos uma série com reps.');
+  delete draft[day]; delete tmpEx[day]; delete dvByDay[day];
+  delete draft[otherDay]; delete tmpEx[otherDay]; delete dvByDay[otherDay];
+  day = targetDay;
+  cPick = 0; sd();
+  commitWorkoutSession(targetDay, dVal, mergedEx, false, null);
+}
+
+function finSaveAllDrafts() {
+  const daysToSave = [day].concat(getOtherDraftDays(day).map(x => x.d));
+  const lastIdx = daysToSave.length - 1;
+  daysToSave.forEach((dName, idx) => {
+    const sum = getDraftSummary(dName);
+    if (!sum.validEx.length) return;
+    const dVal = (dName === day && $('#dt') && $('#dt').value) || getDayDate(dName);
+    delete draft[dName]; delete tmpEx[dName]; delete dvByDay[dName];
+    commitWorkoutSession(dName, dVal, sum.validEx, false, null, idx < lastIdx);
   });
-  if (!ex.length) return toast('Introduz pelo menos uma série com reps.');
-  const isEdit = editIdx >= 0 && D.ss[editIdx];
-  const oldS = isEdit ? D.ss[editIdx] : null;
+  cPick = 0; sd();
+  toast(`💾 ${daysToSave.length} treinos guardados com sucesso!`);
+}
+
+function commitWorkoutSession(saveDay, dVal, ex, isEdit, oldS, silentModal) {
   const s0 = S();
   const bossBefore = !isEdit ? getBossSnapshot(s0) : null;
-  const dVal = ($('#dt') && $('#dt').value) || getDayDate(day);
   const ns = {
     d: dVal,
-    day,
+    day: saveDay,
     ex,
-    kg: (oldS && oldS.d === dVal && +oldS.kg > 0) ? +oldS.kg : (wAt(dVal) || getLatestWeight() || +D.p.kg || 0)
+    kg: (oldS && oldS.d === dVal && +oldS.kg > 0) ? +oldS.kg : (wAt(dVal) || getLatestWeight() || +D.p.kg || 0),
+    _ts: Date.now()
   };
   if (isEdit && oldS && oldS.comboDmg) ns.comboDmg = oldS.comboDmg;
-  if (isEdit) {
+  if (isEdit && editIdx >= 0) {
     D.ss.splice(editIdx, 1);
     editIdx = -1;
   }
+  D.ssDel = D.ssDel || {};
+  delete D.ssDel[dVal + '|' + saveDay];
+
   D.ss.push(ns); srt();
   let s1 = S(), g = s1.sx.get(ns);
-  delete draft[day]; delete tmpEx[day]; delete dvByDay[day]; cPick = 0; sd();
   if (!g) { save(); R(); return toast('Esse treino já estava registado.'); }
 
   // Combo de Casal (+10% de dano extra no Boss se o parceiro treinou nas últimas 24h / hoje)
@@ -1804,12 +2006,16 @@ function fin() {
   } else {
     duoPushWorkout(ns, g, s1);
     R();
+    if (silentModal) {
+      nb(nw);
+      return;
+    }
     const notes = [];
     if (g.m > 1) notes.push('🔥 Streak +5%');
     if (g.pr) notes.push('🏅 PR +5%');
     showVictoryModal({
       kind: 'workout',
-      title: day,
+      title: saveDay,
       sub: fd(dVal),
       stat1Lbl: 'Volume Total',
       stat1Val: `${fx(g.v)} kg`,
@@ -1827,11 +2033,36 @@ function fin() {
   }
 }
 
+function fin(opts) {
+  opts = opts || {};
+  const isEdit = editIdx >= 0 && D.ss[editIdx];
+  const oldS = isEdit ? D.ss[editIdx] : null;
+  const sum = getDraftSummary(day);
+  if (!sum.validEx.length) {
+    if (sum.incompleteEx.length) {
+      return toast(`⚠️ Faltam as reps/minutos em: ${sum.incompleteEx.join(', ')}`);
+    }
+    return toast('Introduz pelo menos uma série com reps ou minutos.');
+  }
+  if (!opts.skipInc && sum.incompleteEx.length) {
+    return openDraftGuardModal([], sum.incompleteEx);
+  }
+  if (!isEdit && !opts.skipOther) {
+    const otherDrafts = getOtherDraftDays(day);
+    if (otherDrafts.length) {
+      return openDraftGuardModal(otherDrafts, []);
+    }
+  }
+  const dVal = ($('#dt') && $('#dt').value) || getDayDate(day);
+  delete draft[day]; delete tmpEx[day]; delete dvByDay[day]; cPick = 0; sd();
+  commitWorkoutSession(day, dVal, sum.validEx, isEdit, oldS, false);
+}
+
 /* Histórico */
 const WD = ['Dom', 'Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb'];
 const fmt = (e, z) => { const c = cd(e.n); return c ? c[2](z[0], z[1]) : `${fm(z[0])} kg × ${z[1]}`; };
 const csvT = () => 'data;dia;exercicio;peso;reps\n' + D.ss.flatMap(s => s.ex.flatMap(e => e.s.map(([w, r]) => [s.d, s.day, e.n, fm(w), r].join(';')))).join('\n');
-const jsonT = () => JSON.stringify({ v: 8, p: D.p, ss: D.ss, races: D.races || [], racesDel: D.racesDel || [], mch: D.mch || {}, cx: D.cx, pm: D.pm, px: D.px, wh: D.wh, duo: D.duo }, null, 1);
+const jsonT = () => JSON.stringify({ v: 9, p: D.p, ss: D.ss, ssDel: D.ssDel || {}, races: D.races || [], racesDel: D.racesDel || [], mch: D.mch || {}, cx: D.cx, pm: D.pm, px: D.px, wh: D.wh, duo: D.duo }, null, 1);
 
 function dlf(n, t, m) {
   try {
@@ -1881,6 +2112,11 @@ function cancelEdit() {
 
 function hDel(i, b) {
   if (hdi !== i) { hdi = i; b.textContent = 'Toca outra vez para apagar'; return; }
+  const rem = D.ss[i];
+  if (rem && rem.d && rem.day) {
+    D.ssDel = D.ssDel || {};
+    D.ssDel[rem.d + '|' + rem.day] = Date.now();
+  }
   if (editIdx === i) editIdx = -1;
   else if (editIdx > i) editIdx--;
   D.ss.splice(i, 1); hdi = -1; invS(); D.lv = S().lv; save();
@@ -3532,6 +3768,7 @@ function saveDuoCfg() {
   save();
   toast('⚔️ Arena de Casal guardada!');
   duoPushWorkout(null, null, S()).then(() => duoPoll(true));
+  if (DUO.url && fbSyncEnabled()) fbCloudPull(false);
   R();
 }
 
@@ -3644,7 +3881,8 @@ async function duoPushWorkout(ns, g, s1, customEv, isRaceActivity) {
       type: 'workout', who: DUO.me, day: ns.day, d: ns.d,
       vol: Math.round(g.v), xp: Math.round(g.x), comboDmg: +ns.comboDmg || 0,
       km: Math.round(rKm * 10) / 10, min: Math.round(rMin),
-      pr: !!g.pr, lv: s1.lv, ts: Date.now()
+      pr: !!g.pr, lv: s1.lv, ts: Date.now(),
+      ex: (ns.ex || []).map(e => ({ n: e.n, s: e.s }))
     };
   }
 
@@ -3822,6 +4060,56 @@ function renderCoupleStatsHTML(myWk, claimed, curDmgTotal) {
   </div>`;
 }
 
+const _feedOpenTs = new Set();
+function toggleFeedOpen(ts, isOpen) {
+  if (isOpen) _feedOpenTs.add(String(ts));
+  else _feedOpenTs.delete(String(ts));
+}
+
+function getFeedWorkoutExercises(e) {
+  if (Array.isArray(e.ex) && e.ex.length) return e.ex;
+  if (e.who === DUO.me && e.d && e.day) {
+    const localS = D.ss.find(s => s.d === e.d && s.day === e.day);
+    if (localS && Array.isArray(localS.ex) && localS.ex.length) return localS.ex;
+  }
+  return null;
+}
+
+function renderFeedPanelHTML() {
+  if (!DUO.feed || !DUO.feed.length) return `<div class="t-xs t-mut">Sem atividade recente.</div>`;
+  return DUO.feed.slice(0, 10).map(e => {
+    const isTextEv = (e.type === 'taunt' || e.type === 'boss' || e.type === 'tugvoid' || e.type === 'race');
+    if (isTextEv) {
+      return `<div class="hist-row"><span class="trunc">${esc(e.text)}</span><span class="t-xxs t-mut shrink0">${fd(e.d || td())}</span></div>`;
+    }
+    const exList = getFeedWorkoutExercises(e);
+    const tsKey = String(e.ts || (e.d + '_' + e.who + '_' + e.day));
+    const isOpen = _feedOpenTs.has(tsKey);
+    const wdTxt = e.d ? (WD[new Date(e.d + 'T12:00').getDay()] || '') : '';
+    const sumDet = e.km > 0 ? `${fm(e.km)} km` : `${fx(e.vol || 0)} kg`;
+
+    return `<details class="feed-wk" ${isOpen ? 'open' : ''} ontoggle="toggleFeedOpen('${esc(tsKey)}', this.open)">
+      <summary>
+        <span class="trunc"><b>${esc(e.who)}</b> · <b class="t-acc">${esc(e.day)}</b> <span class="t-dim">(${sumDet})</span>${e.pr ? ' 🏅' : ''}</span>
+        <span class="row shrink0" style="gap:6px">
+          <span class="t-xxs t-mut">${fd(e.d || td())}</span>
+          <span class="feed-arrow" aria-hidden="true">▾</span>
+        </span>
+      </summary>
+      <div class="feed-wk-body">
+        <div class="row-between">
+          <span><b class="t-acc">${esc(e.day)}</b> <span class="t-xs t-dim">· ${fd(e.d || td())}${wdTxt ? ` (${wdTxt})` : ''}</span></span>
+          <span class="t-xs t-acc fw-b num">+${fx(e.xp || 0)} XP</span>
+        </div>
+        <div class="t-xxs t-mut mt1 num">${exList ? `${exList.length} exercícios · ` : ''}${fx(e.vol || 0)} kg${e.km > 0 ? ` · ${fm(e.km)} km` : ''}${e.comboDmg > 0 ? ` · ⚡ +${fx(e.comboDmg)} combo` : ''}</div>
+        ${exList
+          ? exList.map(ex => `<div class="mt2 t-xs"><b>${esc(ex.n)}</b><div class="t-dim">${(ex.s || []).map(z => esc(fmt(ex, z))).join(' · ')}</div></div>`).join('')
+          : `<div class="t-xxs t-mut mt2">Treino registado antes da v4.6 — os detalhes dos exercícios aparecem automaticamente nos próximos treinos guardados.</div>`}
+      </div>
+    </details>`;
+  }).join('');
+}
+
 function renderTrophyPanelHTML(myWk, claimed) {
   const list = (DUO.trophies || []).slice(0, 10);
   if (!list.length) {
@@ -3950,9 +4238,7 @@ function updateArenaDOM() {
 
   const feedPanel = $('#arFeedPanel');
   if (feedPanel) {
-    feedPanel.innerHTML = (DUO.feed && DUO.feed.length)
-      ? DUO.feed.slice(0, 8).map(e => `<div class="hist-row"><span class="trunc">${e.type === 'taunt' || e.type === 'boss' || e.type === 'tugvoid' || e.type === 'race' ? esc(e.text) : `<b>${esc(e.who)}</b> · ${esc(e.day)} (${e.km > 0 ? fm(e.km) + ' km' : fx(e.vol) + ' kg'})`}</span><span class="t-xxs t-mut shrink0">${fd(e.d || td())}</span></div>`).join('')
-      : `<div class="t-xs t-mut">Sem atividade recente.</div>`;
+    feedPanel.innerHTML = renderFeedPanelHTML();
   }
 
   const betBox = $('#betContainer');
@@ -4465,9 +4751,7 @@ function vArena() {
       <button class="g btn-sm btn-full" onclick="V='d';R();scrollTo(0,0)">🤫 Esconder nova recompensa no Baú dos Bosses</button>
     </div>
     <div id="arFeedPanel" class="c col-sm" style="display:${subA === 'feed' ? 'block' : 'none'}">
-      ${(DUO.feed && DUO.feed.length)
-        ? DUO.feed.slice(0, 8).map(e => `<div class="hist-row"><span class="trunc">${e.type === 'taunt' || e.type === 'boss' || e.type === 'tugvoid' || e.type === 'race' ? esc(e.text) : `<b>${esc(e.who)}</b> · ${esc(e.day)} (${e.km > 0 ? fm(e.km) + ' km' : fx(e.vol) + ' kg'})`}</span><span class="t-xxs t-mut shrink0">${fd(e.d || td())}</span></div>`).join('')
-        : `<div class="t-xs t-mut">Sem atividade recente.</div>`}
+      ${renderFeedPanelHTML()}
     </div>
   </div>`;
 }
@@ -4532,7 +4816,11 @@ function setArenaSub(mode) {
 }
 
 /* ===== SECÇÃO 5: DADOS, CLOUD & CONFIGURAÇÕES ===== */
-var CL = { ready: false, dirty: false, t: null, h: '', st: 'off', msg: '', tok: '', exp: 0, email: '', tc: null, fid: '', mt: '', pl: null };
+var CL = {
+  ready: false, dirty: false, t: null, h: '', st: 'off', msg: '', tok: '', exp: 0, email: '',
+  tc: null, fid: '', mt: '', pl: null, rt: null, silent: false, lastSilentTs: 0,
+  fbReady: false, fbDirty: false, fbOk: false, fbSyncing: false, fbT: null, fbH: '', fbLastTs: 0
+};
 const lsg = k => { try { return localStorage.getItem(k); } catch (e) { return null; } };
 const lss = (k, v) => { try { localStorage.setItem(k, v); } catch (e) {} };
 const GC = (() => { try { return JSON.parse(lsg(P.gCfgKey)) || {}; } catch (e) { return {}; } })();
@@ -4541,15 +4829,26 @@ const okId = /^[\w.-]+\.apps\.googleusercontent\.com$/.test(CLIENT_ID) && !/SEU-
 const GSC = 'https://www.googleapis.com/auth/drive.appdata https://www.googleapis.com/auth/userinfo.email';
 const GA = 'https://www.googleapis.com/';
 
-function dh() { return JSON.stringify(D, (k, v) => k === 'ts' || k === 'al' || k === 'lv' || k === 'bk' ? undefined : v); }
+function dh() { return JSON.stringify(D, (k, v) => k === 'ts' || k === 'al' || k === 'lv' || k === 'bk' || k === 'rv' ? undefined : v); }
 function saveLocal() { lss(KEY, JSON.stringify(D)); }
 function setSt(st, msg) { CL.st = st; CL.msg = msg || ''; renderTopbar(); if (V === 'd') R(); }
-function mergeRaces(a, b) {
+function mergeDelMap(a, b) {
+  const out = Object.assign({}, a || {});
+  Object.entries(b || {}).forEach(([k, v]) => {
+    const tv = +v || 0;
+    if (tv > (+out[k] || 0)) out[k] = tv;
+  });
+  return out;
+}
+function mergeRaces(a, b, delArr) {
+  const delSet = new Set(delArr || []);
   const m = new Map();
   (a || []).concat(b || []).forEach(r => {
     if (!r || !r.d || !r.name) return;
+    if (r.id && delSet.has(r.id)) return;
     const k = r.id || (r.d + '|' + nz(r.name) + '|' + r.km);
-    m.set(k, r);
+    const prev = m.get(k);
+    if (!prev || ((+r.sec > 0) && !(+prev.sec > 0))) m.set(k, r);
   });
   return [...m.values()].sort((p, q) => (p.d || '') < (q.d || '') ? -1 : 1);
 }
@@ -4558,20 +4857,101 @@ function mergeMch(a, b) {
   Object.entries(b || {}).forEach(([ym, obj]) => { out[ym] = Object.assign({}, out[ym] || {}, obj || {}); });
   return out;
 }
+function mergeCx(a, b) {
+  const out = {};
+  const keys = new Set([...Object.keys(a || {}), ...Object.keys(b || {})]);
+  keys.forEach(k => { out[k] = [...new Set([...((a && a[k]) || []), ...((b && b[k]) || [])])]; });
+  return out;
+}
+function mergeU(a, b) {
+  const out = Object.assign({}, a || {});
+  Object.entries(b || {}).forEach(([k, v]) => { if (!out[k] || (v && v < out[k])) out[k] = v; });
+  return out;
+}
+function sessionRichness(s) {
+  const ex = (s && s.ex) || [];
+  return ex.length * 100 + ex.reduce((a, e) => a + ((e && e.s) || []).length, 0);
+}
+function mergeSS(a, b, delMap) {
+  const dm = delMap || {};
+  const map = new Map();
+  const put = (s, preferOnTie) => {
+    if (!s || !s.d || !s.day) return;
+    const k = s.d + '|' + s.day;
+    const delTs = +dm[k] || 0;
+    const sTs = +s._ts || 0;
+    // Só omite se foi explicitamente apagado depois desta versão ter sido criada
+    if (delTs > 0 && sTs <= delTs) return;
+    const prev = map.get(k);
+    if (!prev) { map.set(k, s); return; }
+    const pTs = +prev._ts || 0;
+    if (sTs && pTs && sTs !== pTs) {
+      if (sTs > pTs) map.set(k, s);
+      return;
+    }
+    const rNew = sessionRichness(s), rPrev = sessionRichness(prev);
+    if (rNew > rPrev) map.set(k, s);
+    else if (rNew === rPrev && preferOnTie) map.set(k, s);
+  };
+  (a || []).forEach(s => put(s, false));
+  (b || []).forEach(s => put(s, true));
+  return [...map.values()].sort((p, q) => p.d < q.d ? -1 : p.d > q.d ? 1 : 0);
+}
+function hasUnsyncedLocalData(rd, local) {
+  const rDel = (rd && rd.ssDel) || {};
+  const rMap = new Map();
+  ((rd && rd.ss) || []).forEach(s => { if (s && s.d && s.day) rMap.set(s.d + '|' + s.day, s); });
+  for (const ls of ((local && local.ss) || [])) {
+    if (!ls || !ls.d || !ls.day) continue;
+    const k = ls.d + '|' + ls.day;
+    const delTs = +rDel[k] || 0;
+    if (delTs > 0 && (+ls._ts || 0) <= delTs) continue;
+    const rs = rMap.get(k);
+    if (!rs) return true;
+    if ((+ls._ts || 0) > (+rs._ts || 0)) return true;
+    if (!(+ls._ts) && !(+rs._ts) && sessionRichness(ls) > sessionRichness(rs)) return true;
+  }
+  const rRaceDel = new Set((rd && rd.racesDel) || []);
+  const rRaceKeys = new Set(((rd && rd.races) || []).map(r => r.id || (r.d + '|' + nz(r.name) + '|' + r.km)));
+  for (const lr of ((local && local.races) || [])) {
+    if (!lr || !lr.d || !lr.name) continue;
+    if (lr.id && rRaceDel.has(lr.id)) continue;
+    const rk = lr.id || (lr.d + '|' + nz(lr.name) + '|' + lr.km);
+    if (!rRaceKeys.has(rk)) return true;
+  }
+  return false;
+}
+function smartMergeObjects(rd, L) {
+  const rt = +rd.ts || 0, lt = +L.ts || 0;
+  const ssDel = mergeDelMap(rd.ssDel, L.ssDel);
+  const racesDel = [...new Set([...(rd.racesDel || []), ...(L.racesDel || [])])];
+  return {
+    ...rd,
+    ...(lt > rt ? { p: L.p, px: L.px, pm: L.pm } : {}),
+    ss: mergeSS(rd.ss || [], L.ss || [], ssDel),
+    ssDel,
+    races: mergeRaces(rd.races, L.races, racesDel),
+    racesDel,
+    mch: mergeMch(rd.mch, L.mch),
+    cx: mergeCx(rd.cx, L.cx),
+    u: mergeU(rd.u, L.u),
+    wh: mergeWh(rd.wh, L.wh)
+  };
+}
 function replaceD(o) {
   editIdx = -1; raceEditId = '';
   Object.keys(D).forEach(k => delete D[k]);
-  Object.assign(D, { p: {}, ss: [], cx: {}, u: {}, races: [], racesDel: [], mch: {} }, o);
+  Object.assign(D, { p: {}, ss: [], ssDel: {}, cx: {}, u: {}, races: [], racesDel: [], mch: {} }, o);
   if (!Array.isArray(D.races)) D.races = [];
   if (!Array.isArray(D.racesDel)) D.racesDel = [];
+  if (!D.ssDel || typeof D.ssDel !== 'object') D.ssDel = {};
   if (!D.mch || typeof D.mch !== 'object') D.mch = {};
   if (D.duo && D.duo.url) { DUO = Object.assign(DUO, D.duo); localStorage.setItem(DUO_KEY, JSON.stringify(DUO)); }
   srt(); wInit(); CL.h = dh(); saveLocal();
 }
-function mergeSS(a, b) { const k = s => s.d + '|' + s.day, h = new Set(a.map(k)); return a.concat(b.filter(s => !h.has(k(s)))); }
 function applyRemote(rd, why) {
   if (!(rd.ss || []).length && D.ss.length) { CL.dirty = true; return; }
-  lss(P.backupSyncKey, JSON.stringify(D));
+  if (D.ss.length || (D.races || []).length) lss(P.backupSyncKey, JSON.stringify(D));
   replaceD(rd); chk(); toast('☁️ ' + why);
   if (V !== 't') { R(); onOpen(); }
 }
@@ -4596,14 +4976,18 @@ async function cloudPull() {
   CL.fid = f.id;
   const rd = await (await gapi(GA + 'drive/v3/files/' + f.id + '?alt=media')).json();
   CL.mt = f.modifiedTime;
-  const rt = rd.ts || 0, lt = D.ts || 0, first = !lsg(lk), b = +lsg(P.gBaseKey) || 0, rn = (rd.ss || []).length;
+  const rt = +rd.ts || 0, lt = +D.ts || 0, first = !lsg(lk), b = +lsg(P.gBaseKey) || 0, rn = (rd.ss || []).length;
+  const localUnique = hasUnsyncedLocalData(rd, D);
   const merge = () => {
     const L = JSON.parse(JSON.stringify(D));
-    replaceD({ ...rd, ...(lt > rt ? { p: L.p, px: L.px, pm: L.pm, cx: L.cx, u: L.u } : {}), ss: mergeSS(rd.ss || [], L.ss), races: mergeRaces(rd.races, L.races), mch: mergeMch(rd.mch, L.mch), wh: mergeWh(rd.wh, L.wh) });
+    if (D.ss.length || (D.races || []).length) lss(P.backupSyncKey, JSON.stringify(D));
+    replaceD(smartMergeObjects(rd, L));
     D.ts = Date.now(); saveLocal(); CL.dirty = true;
-    toast('☁️ Treinos deste dispositivo e da conta Google juntos');
+    if (typeof fbCloudPush === 'function') fbCloudPush();
+    toast('☁️ Treinos deste dispositivo e da conta Google fundidos sem perdas');
   };
   if (!rn && D.ss.length) CL.dirty = true;
+  else if (localUnique && rn) merge();
   else if (first && D.ss.length && rn) merge();
   else if (first) applyRemote(rd, 'Dados recebidos da conta Google');
   else if (rt > b && lt > b && rt !== lt && D.ss.length && rn) merge();
@@ -4649,46 +5033,218 @@ async function startSync() {
   } catch (e) { if (CL.st !== 'expired') setSt('err', e.message); }
   R();
 }
+function savedGoogleEmail() {
+  const acc = CL.email || lsg(P.gAccKey) || '';
+  return /@/.test(acc) ? acc : '';
+}
+
+function scheduleSilentRefresh() {
+  clearTimeout(CL.rt);
+  if (!CL.exp) return;
+  const wait = Math.max(60000, CL.exp - Date.now() - 240000); // renova ~4 min antes de expirar
+  CL.rt = setTimeout(() => { if (!document.hidden) gSilentRefresh(); }, wait);
+}
+
+function gSilentRefresh() {
+  if (!okId || !CL.tc || !/^https?:$/.test(location.protocol)) return false;
+  if (!lsg(P.gAccKey)) return false;
+  if (Date.now() - CL.lastSilentTs < 180000) return false;
+  CL.lastSilentTs = Date.now();
+  CL.silent = true;
+  try {
+    const hint = savedGoogleEmail();
+    CL.tc.requestAccessToken(Object.assign({ prompt: 'none' }, hint ? { hint } : {}));
+    return true;
+  } catch (e) {
+    CL.silent = false;
+    return false;
+  }
+}
+
 async function onTok(r) {
-  if (!r || r.error) return setSt('err', (r && (r.error_description || r.error)) || 'Login cancelado');
-  CL.tok = r.access_token; CL.exp = Date.now() + (+r.expires_in || 3600) * 1000 - 60000;
+  const wasSilent = CL.silent;
+  CL.silent = false;
+  if (!r || r.error) {
+    if (wasSilent) { if (!CL.tok) setSt('expired'); return; }
+    return setSt('err', (r && (r.error_description || r.error)) || 'Login cancelado');
+  }
+  CL.tok = r.access_token;
+  CL.exp = Date.now() + (+r.expires_in || 3600) * 1000 - 60000;
   try { const u = await (await fetch(GA + 'oauth2/v3/userinfo', { headers: { Authorization: 'Bearer ' + CL.tok } })).json(); CL.email = u.email || CL.email; } catch (e) {}
-  lss(P.gAccKey, CL.email || '1');
+  lss(P.gAccKey, CL.email || savedGoogleEmail() || '1');
   lss(P.gTokKey, JSON.stringify({ tok: CL.tok, exp: CL.exp, email: CL.email }));
+  scheduleSilentRefresh();
   startSync();
 }
+
 function gLogin() {
   if (!okId) { V = 'd'; R(); return toast('Primeiro mete o Client ID do Google (separador Dados).'); }
   if (!/^https?:$/.test(location.protocol)) return toast('Abre o jogo num endereço https (ex.: GitHub Pages) para entrar com Google.');
   if (!CL.tc) return toast('A biblioteca do Google ainda não carregou. Tenta daqui a pouco.');
-  CL.tc.requestAccessToken({ prompt: lsg(P.gAccKey) ? '' : 'select_account' });
+  CL.silent = false;
+  const hint = savedGoogleEmail();
+  CL.tc.requestAccessToken(Object.assign({ prompt: lsg(P.gAccKey) ? '' : 'select_account' }, hint ? { hint } : {}));
 }
+
 async function gOut() {
   try { await doPush(); } catch (e) {}
   try { if (CL.tok && window.google) google.accounts.oauth2.revoke(CL.tok, () => {}); } catch (e) {}
-  clearInterval(CL.pl); CL.tok = ''; CL.ready = false; CL.email = ''; CL.fid = '';
+  clearInterval(CL.pl); clearTimeout(CL.rt);
+  CL.tok = ''; CL.ready = false; CL.email = ''; CL.fid = ''; CL.exp = 0;
   try { localStorage.removeItem(P.gTokKey); localStorage.removeItem(P.gAccKey); } catch (e) {}
-  setSt('local'); toast('Sessão terminada.');
+  setSt('local'); toast('Sessão Google terminada.');
 }
+
 async function syncNow() { if (!CL.tok) return gLogin(); await startSync(); }
+
 function cloudInit() {
+  if (DUO.url && fbSyncEnabled()) fbCloudPull(false);
   if (!okId) { setSt('off'); return; }
   const go = n => {
     if (window.google && google.accounts && google.accounts.oauth2) {
-      CL.tc = google.accounts.oauth2.initTokenClient({
+      const hint = savedGoogleEmail();
+      CL.tc = google.accounts.oauth2.initTokenClient(Object.assign({
         client_id: CLIENT_ID, scope: GSC, callback: onTok,
-        error_callback: e => setSt('err', (e && (e.message || e.type)) || 'Login cancelado')
-      });
+        error_callback: e => {
+          const wasSilent = CL.silent;
+          CL.silent = false;
+          if (wasSilent) { if (!CL.tok) setSt('expired'); return; }
+          setSt('err', (e && (e.message || e.type)) || 'Login cancelado');
+        }
+      }, hint ? { hint } : {}));
       try {
         const z = JSON.parse(lsg(P.gTokKey) || 'null');
-        if (z && z.exp > Date.now()) { CL.tok = z.tok; CL.exp = z.exp; CL.email = z.email || ''; startSync(); return; }
+        if (z && z.exp > Date.now()) {
+          CL.tok = z.tok; CL.exp = z.exp; CL.email = z.email || '';
+          scheduleSilentRefresh();
+          startSync();
+          return;
+        }
       } catch (e) {}
-      setSt(lsg(P.gAccKey) ? 'expired' : 'local');
+      if (lsg(P.gAccKey)) {
+        setSt('expired');
+        gSilentRefresh();
+      } else {
+        setSt('local');
+      }
     } else if (n < 20) setTimeout(() => go(n + 1), 500);
     else setSt('err', 'Não foi possível carregar a biblioteca do Google.');
   };
   go(0);
-  document.addEventListener('visibilitychange', () => { if (!document.hidden) cloudPoll(); });
+  document.addEventListener('visibilitychange', () => {
+    if (!document.hidden) {
+      if (DUO.url && fbSyncEnabled()) fbCloudPull(false);
+      if (CL.tok && Date.now() <= CL.exp - 180000) cloudPoll();
+      else if (lsg(P.gAccKey)) gSilentRefresh();
+    }
+  });
+}
+
+/* ===== SINCRONIZAÇÃO PERMANENTE AUTOMÁTICA VIA FIREBASE (NUNCA EXPIRA) ===== */
+const FB_SYNC_KEY = P.gCfgKey + '_fbsync';
+const FB_BASE_KEY = P.gCfgKey + '_fbbase';
+const fbSyncEnabled = () => lsg(FB_SYNC_KEY) !== '0';
+
+function toggleFbSync(on) {
+  lss(FB_SYNC_KEY, on ? '1' : '0');
+  if (on && DUO.url) { fbCloudPull(true); toast('⚡ Sync Permanente Firebase ativado!'); }
+  else { CL.fbOk = false; toast('Sync Permanente Firebase pausado.'); }
+  renderTopbar();
+  if (V === 'd') R();
+}
+
+function fbBackupUrl() {
+  if (!DUO.url) return '';
+  return `${DUO.url}/rooms/${DUO.room}/backups/${encodeURIComponent(P.theme)}.json`;
+}
+
+async function doFbPush(force) {
+  const url = fbBackupUrl();
+  if (!url || !fbSyncEnabled()) return;
+  if (!force && !CL.fbReady) { CL.fbDirty = true; return; }
+  const h = dh();
+  if (!force && h === CL.fbH && CL.fbOk) { CL.fbDirty = false; return; }
+  CL.fbDirty = false;
+  CL.fbSyncing = true;
+  try {
+    const payload = Object.assign({ profile: P.theme, v: 9 }, D, { ts: D.ts || Date.now() });
+    const res = await fetch(url, {
+      method: 'PUT', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload)
+    });
+    if (res.ok) {
+      CL.fbOk = true;
+      CL.fbH = h;
+      CL.fbLastTs = Date.now();
+      lss(FB_BASE_KEY, String(payload.ts));
+    } else {
+      CL.fbDirty = true;
+    }
+  } catch (e) { CL.fbDirty = true; }
+  CL.fbSyncing = false;
+  renderTopbar();
+  if (V === 'd') R();
+}
+
+function fbCloudPush() {
+  if (!DUO.url || !fbSyncEnabled()) return;
+  CL.fbDirty = true;
+  if (!CL.fbReady) return;
+  clearTimeout(CL.fbT);
+  CL.fbT = setTimeout(() => doFbPush(false), 2200);
+}
+
+async function fbCloudPull(manual) {
+  const url = fbBackupUrl();
+  if (!url || !fbSyncEnabled()) return;
+  CL.fbSyncing = true;
+  try {
+    const res = await fetch(url);
+    if (!res.ok) throw 0;
+    const rd = await res.json();
+    CL.fbReady = true;
+    if (!rd || typeof rd !== 'object') {
+      if (D.ss.length || (D.races || []).length) await doFbPush(true);
+      else { CL.fbOk = true; CL.fbH = dh(); }
+      CL.fbSyncing = false;
+      renderTopbar();
+      if (V === 'd') R();
+      return;
+    }
+    if (rd.profile && rd.profile !== P.theme) { CL.fbSyncing = false; return; }
+    const rt = +rd.ts || 0, lt = +D.ts || 0, b = +lsg(FB_BASE_KEY) || 0;
+    const rn = (rd.ss || []).length;
+    const localUnique = hasUnsyncedLocalData(rd, D);
+    if (!rn && D.ss.length) {
+      await doFbPush(true);
+    } else if (!D.ss.length && rn) {
+      applyRemote(rd, 'Dados recebidos do Backup Permanente');
+      CL.fbOk = true; CL.fbH = dh(); lss(FB_BASE_KEY, String(D.ts || rt));
+    } else if ((localUnique && rn) || (rt > b && lt > b && rt !== lt && D.ss.length && rn)) {
+      const Lc = JSON.parse(JSON.stringify(D));
+      if (D.ss.length || (D.races || []).length) lss(P.backupSyncKey, JSON.stringify(D));
+      replaceD(smartMergeObjects(rd, Lc));
+      D.ts = Date.now(); saveLocal();
+      await doFbPush(true);
+      if (V !== 't') R();
+      toast('⚡ Dados sincronizados e fundidos via Firebase sem perdas');
+    } else if (rt > lt) {
+      applyRemote(rd, 'Sincronizado automaticamente via Firebase');
+      CL.fbOk = true; CL.fbH = dh(); lss(FB_BASE_KEY, String(D.ts || rt));
+    } else if (lt > rt || CL.fbDirty) {
+      await doFbPush(true);
+    } else {
+      CL.fbOk = true; CL.fbH = dh();
+      lss(FB_BASE_KEY, String(Math.max(rt, lt)));
+    }
+    CL.fbLastTs = Date.now();
+    if (manual) toast('⚡ Backup Permanente Firebase sincronizado!');
+  } catch (e) {
+    if (manual) toast('⚠️ Não foi possível sincronizar com o Firebase.');
+  }
+  CL.fbSyncing = false;
+  renderTopbar();
+  if (V === 'd') R();
 }
 
 function cfgSave() {
@@ -4716,7 +5272,7 @@ function restoreBk() {
 }
 
 const out = t => { $('#io').value = t; $('#io').select(); };
-const xj = () => out(JSON.stringify({ v: 8, p: D.p, ss: D.ss, races: D.races || [], racesDel: D.racesDel || [], mch: D.mch || {}, cx: D.cx, pm: D.pm, px: D.px, wh: D.wh, duo: D.duo }));
+const xj = () => out(JSON.stringify({ v: 9, p: D.p, ss: D.ss, ssDel: D.ssDel || {}, races: D.races || [], racesDel: D.racesDel || [], mch: D.mch || {}, cx: D.cx, pm: D.pm, px: D.px, wh: D.wh, duo: D.duo }));
 const xc = () => out('data;dia;exercicio;peso;reps\n' + D.ss.flatMap(s => s.ex.flatMap(e => e.s.map(([w, r]) => [s.d, s.day, e.n, fm(w), r].join(';')))).join('\n'));
 const cp = () => { const t = $('#io'); t.select(); try { navigator.clipboard.writeText(t.value).catch(() => document.execCommand('copy')); } catch (e) { document.execCommand('copy'); } toast('Copiado'); };
 const fl = i => { const r = new FileReader(); r.onload = () => imp(r.result); r.readAsText(i.files[0]); };
@@ -4729,8 +5285,9 @@ function imp(t) {
       const o = JSON.parse(t);
       if (!Array.isArray(o.ss)) throw 0;
       editIdx = -1; raceEditId = '';
-      D.ss = D.ss.concat(o.ss);
-      if (Array.isArray(o.races)) D.races = mergeRaces(D.races, o.races);
+      D.ss = mergeSS(D.ss, o.ss, {});
+      if (o.ssDel) D.ssDel = mergeDelMap(D.ssDel, o.ssDel);
+      if (Array.isArray(o.races)) D.races = mergeRaces(D.races, o.races, D.racesDel);
       if (Array.isArray(o.racesDel)) D.racesDel = [...new Set([...(D.racesDel || []), ...o.racesDel])];
       if (o.mch) D.mch = mergeMch(D.mch, o.mch);
       if (o.p && !D.p.kg) D.p = o.p;
@@ -4762,7 +5319,7 @@ function imp(t) {
 function rz() {
   if (!rs) { rs = 1; return toast('Clica outra vez para apagar tudo.'); }
   editIdx = -1; raceEditId = '';
-  D = { p: {}, ss: [], cx: {}, u: {}, races: [], racesDel: [], mch: {} };
+  D = { p: {}, ss: [], ssDel: {}, cx: {}, u: {}, races: [], racesDel: [], mch: {} };
   save(); rs = 0; R();
 }
 
@@ -4792,20 +5349,37 @@ function vDados() {
     </div>
   </div>
 
+  ${vRestSoundCfg()}
   ${vLootCfg()}
 
   <div class="c col">
-    <b class="t-acc">☁️ Conta Google</b>
+    <div class="row-between">
+      <b class="t-acc">⚡ Sync Permanente (Firebase · Sem Reconectar)</b>
+      <span class="chip ${DUO.url && fbSyncEnabled() && CL.fbOk ? 'chip-ok' : ''}">${!DUO.url ? 'Desligado' : !fbSyncEnabled() ? 'Pausado' : CL.fbSyncing ? 'Sync…' : CL.fbOk ? '✅ Ativo' : '⏳ A ligar'}</span>
+    </div>
+    <p class="t-xs t-dim">Guarda e sincroniza automaticamente todos os teus treinos, provas, peso e conquistas na tua sala privada do Firebase — <b>nunca expira</b> nem pede login Google a cada hora.</p>
+    ${DUO.url ? `<label class="row t-xs" style="cursor:pointer">
+      <input type="checkbox" ${fbSyncEnabled() ? 'checked' : ''} onchange="toggleFbSync(this.checked)" style="accent-color:var(--accent);width:16px;height:16px">
+      <span>Manter sincronização automática permanente ativa</span>
+    </label>
+    <div class="row row-wrap">
+      <button class="b btn-sm" onclick="fbCloudPull(true)">🔄 Sincronizar Firebase agora</button>
+      ${hasBk() ? '<button class="g btn-sm" onclick="restoreBk()">↩ Restaurar dados antigos</button>' : ''}
+    </div>` : `<div class="t-xs t-gold">Configura primeiro o link da Arena de Casal (Firebase) acima para ativar.</div>`}
+  </div>
+
+  <div class="c col">
+    <b class="t-acc">☁️ Conta Google Drive (Backup Extra)</b>
     <div class="t-xs t-dim">${M[CL.st] || ''}</div>
+    <div class="t-xxs t-mut">O Google limita sessões em sites estáticos a 1 hora. A app tenta agora renovar silenciosamente em segundo plano; com o Sync Permanente Firebase acima ativo já não ficas sem sincronização quando o Google expira.</div>
     <div class="row row-wrap">
       ${okId ? (CL.tok
-        ? `<button class="g btn-sm" onclick="syncNow()">🔄 Sincronizar agora</button><button class="g btn-sm" onclick="gOut()">Sair${CL.email ? ' · ' + esc(CL.email) : ''}</button>`
-        : `<button class="b btn-sm" onclick="gLogin()">${CL.st === 'expired' ? 'Reconectar Google' : 'Entrar com Google'}</button>`) : ''}
-      ${hasBk() ? '<button class="g btn-sm" onclick="restoreBk()">↩ Restaurar dados antigos</button>' : ''}
+        ? `<button class="g btn-sm" onclick="syncNow()">🔄 Sincronizar Google</button><button class="g btn-sm" onclick="gOut()">Sair${CL.email ? ' · ' + esc(CL.email) : ''}</button>`
+        : `<button class="g btn-sm" onclick="gLogin()">${CL.st === 'expired' ? '🔄 Reconectar Google' : 'Entrar com Google'}</button>`) : ''}
     </div>
-    <details ${CL.tok ? '' : 'open'}>
-      <summary class="t-xs t-acc fw-b">Configuração e diagnóstico</summary>
-      <div class="col-sm mt2">${ck(https, 'Jogo aberto em https')}${ck(lib, 'Biblioteca Google carregada')}${ck(okId, 'Client ID configurado')}${ck(!!CL.tok, 'Sessão iniciada')}</div>
+    <details ${CL.tok || (DUO.url && fbSyncEnabled() && CL.fbOk) ? '' : 'open'}>
+      <summary class="t-xs t-acc fw-b">Configuração e diagnóstico Google</summary>
+      <div class="col-sm mt2">${ck(https, 'Jogo aberto em https')}${ck(lib, 'Biblioteca Google carregada')}${ck(okId, 'Client ID configurado')}${ck(!!CL.tok, 'Sessão Google iniciada')}</div>
       <input id="cu" class="i i-sm mt2" placeholder="123456-abc.apps.googleusercontent.com" value="${esc(okId ? CLIENT_ID : '')}">
       <div class="row mt2"><button class="b btn-xs" onclick="cfgSave()">Guardar Client ID</button><button class="g btn-xs" onclick="cfgClear()">Limpar</button></div>
     </details>
@@ -4874,6 +5448,10 @@ function renderTopbar() {
   if (!top) return;
   const s = S();
   const T = { off: '☁️ Ligar', local: '☁️ Entrar', expired: '🔄 Reconectar', sync: '☁️ Sync…', ok: '☁️ Cloud', err: '⚠️ Erro' };
+  const fbActive = !!(DUO.url && fbSyncEnabled() && CL.fbOk);
+  const cloudOk = CL.st === 'ok' || fbActive;
+  const cloudLbl = CL.st === 'ok' ? '☁️ Cloud' : fbActive ? '☁️ Auto' : (T[CL.st] || '☁️');
+  const cloudClick = (fbActive || (CL.st !== 'local' && CL.st !== 'expired')) ? "V='d';R()" : 'gLogin()';
   top.innerHTML = `<div class="topbar-inner">
     <div class="brand" onclick="V='h';R()">
       <span class="brand-title">GYM RPG</span>
@@ -4882,7 +5460,7 @@ function renderTopbar() {
     <div class="top-actions">
       <button id="topRestChip" class="chip chip-rest ${restSec > 0 ? '' : 'hidden'}" onclick="V='t';subT='log';R()" title="Temporizador de descanso ativo">⏱️ <span id="topRestVal" class="num">${fmtRest(restSec)}</span></button>
       <button class="chip ${s.mult ? 'chip-ok' : ''}" onclick="V='h';R()" title="Streak">${s.mult ? '🔥 ' + s.stk + 'd' : 'Nv ' + s.lv}</button>
-      <button class="chip ${CL.st === 'ok' ? '' : 'chip-warn'}" onclick="${CL.st === 'local' || CL.st === 'expired' ? 'gLogin()' : "V='d';R()"}">${T[CL.st] || '☁️'}</button>
+      <button class="chip ${cloudOk ? '' : 'chip-warn'}" onclick="${cloudClick}">${cloudLbl}</button>
     </div>
   </div>`;
 }

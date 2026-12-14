@@ -1,5 +1,5 @@
 /* ==========================================================================
-   GYM RPG v4.5 — Unified Design System (João & Midina)
+   GYM RPG v4.7 — Unified Design System (João & Midina)
    Partilhado entre os dois repositórios · Tema controlado por [data-theme]
    ========================================================================== */
 
@@ -1691,6 +1691,108 @@ details.c summary::-webkit-details-marker { display: none; }
 .race-up-due .race-countdown {
   background: rgba(255, 209, 102, 0.18);
   border-color: rgba(255, 209, 102, 0.55);
+  color: var(--gold);
+}
+
+/* ===== v4.6: ATIVIDADE EXPANSÍVEL NA ARENA & SOM DO DESCANSO ===== */
+.feed-wk {
+  border-top: 1px solid var(--border);
+  padding: 6px 0;
+}
+
+.feed-wk:first-child {
+  border-top: none;
+  padding-top: 2px;
+}
+
+.feed-wk summary {
+  cursor: pointer;
+  list-style: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 12px;
+  user-select: none;
+}
+
+.feed-wk summary::-webkit-details-marker {
+  display: none;
+}
+
+.feed-arrow {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  border-radius: 6px;
+  background: rgba(255, 255, 255, 0.06);
+  color: var(--accent-soft);
+  font-size: 11px;
+  flex-shrink: 0;
+  transition: transform 0.2s ease, background 0.2s ease;
+}
+
+.feed-wk[open] .feed-arrow {
+  transform: rotate(180deg);
+  background: rgba(var(--accent-rgb), 0.18);
+  color: var(--accent);
+}
+
+.feed-wk-body {
+  margin-top: 8px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: var(--bg-surface-2);
+  border: 1px solid var(--border);
+}
+
+.snd-range {
+  width: 100%;
+  accent-color: var(--accent);
+  cursor: pointer;
+  height: 6px;
+}
+
+/* ===== v4.7: PROTEÇÃO DE RASCUNHO & SÉRIES INCOMPLETAS ===== */
+.day-btn {
+  position: relative;
+}
+
+.day-draft-dot {
+  display: inline-block;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--gold);
+  box-shadow: 0 0 6px var(--gold);
+  margin-left: 4px;
+  vertical-align: middle;
+}
+
+.day-btn.b .day-draft-dot {
+  background: var(--accent-ink);
+  box-shadow: none;
+}
+
+.set-incomplete {
+  background: rgba(255, 159, 28, 0.12);
+  border: 1px solid rgba(255, 159, 28, 0.5);
+  border-radius: 10px;
+  padding: 4px 6px;
+}
+
+.draft-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 10px;
+  border-radius: 12px;
+  background: rgba(255, 209, 102, 0.1);
+  border: 1px solid rgba(255, 209, 102, 0.42);
+  font-size: 11px;
   color: var(--gold);
 }
 
