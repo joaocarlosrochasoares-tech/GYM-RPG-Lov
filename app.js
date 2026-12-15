@@ -1,5 +1,5 @@
 /* ==========================================================================
-   GYM RPG v5.2 — Motor Partilhado (João & Midina)
+   GYM RPG v5.3 — Motor Partilhado (João & Midina)
    Lê toda a configuração específica a partir de window.PROFILE (config.js)
    ========================================================================== */
 'use strict';
@@ -18,7 +18,7 @@ const LG = P.legacyDays || {};
 const PL = P.plans;
 const RK2 = P.ranks;
 const EMB = 'embutido';
-const APP_VER = 'v5.2';
+const APP_VER = 'v5.3';
 
 const dn = v => {
   const q = nz(String(v || '')).replace(/\s/g, '');
@@ -104,19 +104,49 @@ function normTimeStr(str) {
   return String(str || '').replace(/[,.]/g, ':');
 }
 
-function normTimeInp(el) {
+function formatAutoTime(raw, isDeleting) {
+  let s = normTimeStr(raw).replace(/[^0-9:]/g, '').replace(/:+/g, ':').replace(/^:+/, '');
+  if (!s) return '';
+  if (isDeleting) return s;
+
+  let digits = s.replace(/:/g, '');
+  if (digits.length > 6) {
+    digits = digits.slice(0, 6);
+    s = digits;
+  }
+
+  const parts = s.split(':');
+  if (parts[0].length === 1 && s.includes(':')) {
+    const rest = parts.slice(1).join('').slice(0, 4);
+    if (rest.length === 0) return parts[0] + ':';
+    if (rest.length === 1) return parts[0] + ':' + rest;
+    if (rest.length === 2) return parts[0] + ':' + rest + (parts.length >= 3 ? ':' : '');
+    if (rest.length === 3) return parts[0] + ':' + rest.slice(0, 2) + ':' + rest.slice(2);
+    return parts[0] + ':' + rest.slice(0, 2) + ':' + rest.slice(2, 4);
+  }
+
+  const n = digits.length;
+  if (n === 1) return digits;
+  if (n === 2) return digits + ':';
+  if (n === 3) return digits.slice(0, 2) + ':' + digits[2];
+  if (n === 4) return digits.slice(0, 2) + ':' + digits.slice(2, 4);
+  if (n === 5) return digits[0] + ':' + digits.slice(1, 3) + ':' + digits.slice(3, 5);
+  return digits.slice(0, 2) + ':' + digits.slice(2, 4) + ':' + digits.slice(4, 6);
+}
+
+function normTimeInp(el, ev) {
   if (!el) return '';
-  const v = normTimeStr(el.value);
+  const isDel = !!(ev && ev.inputType && ev.inputType.startsWith('delete'));
+  const v = formatAutoTime(el.value, isDel);
   if (v !== el.value) {
-    const pos = el.selectionStart;
     el.value = v;
-    try { if (pos != null) el.setSelectionRange(pos, pos); } catch (e) {}
+    try { el.setSelectionRange(v.length, v.length); } catch (e) {}
   }
   return v;
 }
 
 function parseMinInput(str) {
-  const s = normTimeStr(str).trim();
+  const s = normTimeStr(str).trim().replace(/:+$/, '');
   if (!s) return 0;
   if (s.includes(':')) {
     const parts = s.split(':').map(x => parseFloat(x));
@@ -352,7 +382,7 @@ const ACH_RARITY = {
 const MCH_XP = { tr: 150, km: 150, pr: 200 };
 
 function parseRaceTime(str) {
-  const s = normTimeStr(str).trim();
+  const s = normTimeStr(str).trim().replace(/:+$/, '');
   if (!s) return 0;
   if (s.includes(':')) {
     const parts = s.split(':').map(x => parseFloat(x) || 0);
@@ -1764,7 +1794,7 @@ function vLog() {
       ${st.map(([w, r], j) => `<div id="sr_${i}_${j}" class="set-row">
         <span class="t-xs t-mut num">${j + 1}</span>
         <input class="i i-sm" inputmode="decimal" aria-label="${esc(h1)}, série ${j + 1}" placeholder="${cx ? esc(c[0]) : bw ? '0' : 'kg'}" value="${esc(w)}" oninput="sv(${i},${j},0,this.value)">
-        <input class="i i-sm" inputmode="${isTm ? 'decimal' : 'numeric'}" aria-label="${esc(h2)}, série ${j + 1}" placeholder="${cx ? esc(c[1]) : 'reps'}" value="${esc(r)}" oninput="sv(${i},${j},1,${isTm ? 'normTimeInp(this)' : 'this.value'})">
+        <input class="i i-sm" inputmode="${isTm ? 'decimal' : 'numeric'}" aria-label="${esc(h2)}, série ${j + 1}" placeholder="${cx ? esc(c[1]) : 'reps'}" value="${esc(r)}" oninput="sv(${i},${j},1,${isTm ? 'normTimeInp(this,event)' : 'this.value'})">
         <div class="set-act">
           <span id="pr_${i}_${j}" class="pr-tag hidden">🏅 PR</span>
           ${st.length > 1 ? `<button class="set-del" onclick="delSet(${i},${j})" title="Apagar série" aria-label="Apagar série ${j + 1}">✕</button>` : ''}
@@ -2458,7 +2488,7 @@ function openRaceFinishModal(id) {
       <div style="font-size:30px">🏁</div>
     </div>
     <label class="t-xs t-dim mt1">Tempo oficial (mm:ss ou h:mm:ss)
-      <input id="rcFinTime" class="i mt1" inputmode="decimal" placeholder="Ex: 48,30 ou 1,45,20" oninput="normTimeInp(this)" onkeydown="if(event.key==='Enter')raceFinishSubmit('${esc(r.id)}')">
+      <input id="rcFinTime" class="i mt1" inputmode="decimal" placeholder="Ex: 4830 ou 14520" oninput="normTimeInp(this,event)" onkeydown="if(event.key==='Enter')raceFinishSubmit('${esc(r.id)}')">
     </label>
     <label class="row t-xs t-dim" style="cursor:pointer">
       <input id="rcFinTog" type="checkbox" ${r.together ? 'checked' : ''} style="accent-color:var(--accent);width:16px;height:16px">
@@ -2730,7 +2760,7 @@ function vRaces() {
     </div>
     <div class="g2">
       <label class="t-xxs t-dim">Distância (km)<input id="rcKm" class="i i-sm mt1" inputmode="decimal" placeholder="10" value="${editing ? fm(editing.km) : ''}"></label>
-      <label class="t-xxs t-dim">Tempo oficial (vazio = agendar)<input id="rcTime" class="i i-sm mt1" inputmode="decimal" placeholder="48,30 ou 1,45,20" oninput="normTimeInp(this)" value="${editing && +editing.sec > 0 ? fmtRaceTime(editing.sec) : ''}"></label>
+      <label class="t-xxs t-dim">Tempo oficial (vazio = agendar)<input id="rcTime" class="i i-sm mt1" inputmode="decimal" placeholder="4830 ou 14520" oninput="normTimeInp(this,event)" value="${editing && +editing.sec > 0 ? fmtRaceTime(editing.sec) : ''}"></label>
     </div>
     <div class="row row-wrap" style="gap:5px">
       ${[5, 10, 15, 21.1].map(k => `<button class="g btn-xs" onclick="raceFillDist(${k})">${fm(k)} km</button>`).join('')}
