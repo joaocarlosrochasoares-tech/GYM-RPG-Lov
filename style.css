@@ -1,5 +1,5 @@
 /* ==========================================================================
-   GYM RPG v4.7 — Unified Design System (João & Midina)
+   GYM RPG v4.9 — Unified Design System (João & Midina)
    Partilhado entre os dois repositórios · Tema controlado por [data-theme]
    ========================================================================== */
 
@@ -1794,6 +1794,47 @@ details.c summary::-webkit-details-marker { display: none; }
   border: 1px solid rgba(255, 209, 102, 0.42);
   font-size: 11px;
   color: var(--gold);
+}
+
+/* ===== v4.9: CARTÕES DE CORRIDA CLICÁVEIS & MODAL DE CORRIDAS ===== */
+.run-tile-btn {
+  width: 100%;
+  color: inherit;
+  font-family: inherit;
+  cursor: pointer;
+  text-align: center;
+  transition: border-color 0.18s ease, background 0.18s ease, transform 0.12s ease;
+}
+
+.run-tile-btn:hover {
+  border-color: var(--border-hi);
+  background: rgba(var(--accent-rgb), 0.08);
+}
+
+.run-tile-btn:active {
+  transform: scale(0.98);
+}
+
+.run-list-wrap {
+  max-height: 55vh;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  padding-right: 2px;
+}
+
+.run-list-item {
+  background: var(--bg-surface-2);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 9px 11px;
+  text-align: left;
+}
+
+.run-list-best {
+  border-color: rgba(255, 209, 102, 0.52);
+  background: rgba(255, 209, 102, 0.07);
 }
 
 /* Responsivo (Telemóvel) */
