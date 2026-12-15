@@ -5695,7 +5695,7 @@ function imp(t) {
 }
 
 async function forceRefreshApp() {
-  toast('🔄 A verificar atualização...');
+  toast('🔄 A limpar cache e forçar atualização...');
   try {
     if ('caches' in window) {
       const ks = await caches.keys();
@@ -5703,10 +5703,10 @@ async function forceRefreshApp() {
     }
     if ('serviceWorker' in navigator) {
       const regs = await navigator.serviceWorker.getRegistrations();
-      await Promise.all(regs.map(r => r.update().catch(() => {})));
+      await Promise.all(regs.map(r => r.unregister().catch(() => {})));
     }
   } catch (e) {}
-  location.reload();
+  location.replace(location.pathname + '?v=' + Date.now());
 }
 
 function rz() {
