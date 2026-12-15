@@ -1,5 +1,5 @@
 /* ==========================================================================
-   GYM RPG v5.4 — Motor Partilhado (João & Midina)
+   GYM RPG v5.5 — Motor Partilhado (João & Midina)
    Lê toda a configuração específica a partir de window.PROFILE (config.js)
    ========================================================================== */
 'use strict';
@@ -18,7 +18,7 @@ const LG = P.legacyDays || {};
 const PL = P.plans;
 const RK2 = P.ranks;
 const EMB = 'embutido';
-const APP_VER = 'v5.4';
+const APP_VER = 'v5.5';
 
 const dn = v => {
   const q = nz(String(v || '')).replace(/\s/g, '');
@@ -300,16 +300,16 @@ function xpE(e, kg) {
   kg = +kg || getLatestWeight() || +D.p.kg || 0;
   const nm = nz(e.n);
 
+  if (nm === 'cooper' || nm.includes('cooper')) {
+    return (e.s || []).reduce((a, [d, t]) => {
+      const rawD = +d || 0, mins = +t || 0;
+      const distKm = rawD > 50 ? rawD / 1000 : rawD;
+      const base = runPaceXP(distKm, mins, kg, false, true);
+      return a + (P.specialCardioXP && distKm > 0 ? base * 1.15 : base);
+    }, 0);
+  }
+
   if (P.specialCardioXP) {
-    if (nm.includes('cooper')) {
-      let total = 0;
-      (e.s || []).forEach(([d, t]) => {
-        const distKm = d > 50 ? d / 1000 : d;
-        const mins = t || 12;
-        total += (13.5 * kg * (mins / 60)) + (distKm * 60);
-      });
-      return Math.round(total);
-    }
     if (nm.includes('400')) {
       let total = 0;
       (e.s || []).forEach(([a]) => {
@@ -334,12 +334,14 @@ function xpE(e, kg) {
     if (nm === 'corrida' || nm === 'corrida continua' || nm === 'marcha') {
       return e.s.reduce((a, [w, r]) => a + runPaceXP(+w || 0, +r || 0, kg, nm === 'marcha', true), 0);
     }
-    if (['esteira', 'passadeira', 'bicicleta', 'eliptica', 'escadas'].includes(nm)) {
+    if (['esteira', 'passadeira', 'bicicleta', 'eliptica', 'escadas', 'cardio (20/30min)'].includes(nm)) {
       return e.s.reduce((a, [w, r]) => {
         const wv = +w || 0, rv = +r || 0;
-        if ((nm === 'esteira' || nm === 'passadeira') && wv > 0) {
+        if ((nm === 'esteira' || nm === 'passadeira' || nm === 'cardio (20/30min)') && wv > 0) {
           return a + runPaceXP(wv, rv, kg, false, true);
         }
+        const m = MET[nm];
+        if (m) return a + m[0] * kg * Math.max(0, m[1](wv, rv)) / 60;
         return a + cardioMet(nm, wv, rv) * kg * Math.max(0, rv) / 60;
       }, 0);
     }
@@ -356,9 +358,7 @@ function xpE(e, kg) {
     if (!m) return 0;
     return e.s.reduce((a, [w, r]) => {
       const wv = +w || 0, rv = +r || 0;
-      let kmBonus = 0;
-      if (nm === 'cooper' && wv > 0) kmBonus = (wv / 1000) * 25;
-      return a + m[0] * kg * Math.max(0, m[1](wv, rv)) / 60 + kmBonus;
+      return a + m[0] * kg * Math.max(0, m[1](wv, rv)) / 60;
     }, 0);
   }
   return 0;
@@ -1908,9 +1908,11 @@ function upd() {
         o.textContent = `Vol. ${fx(v)} kg → ${fx(cxp)} XP` + (pct ? ` (${Math.round(pct * 100)}% corpo · ${fm(kg * pct)} kg)` : (cd(n) === BW ? ` (corpo ${fm(kg)} kg + lastro)` : ''));
       } else if (cxp > 0) {
         const s0 = e.s[0];
-        const isRunLike = ['esteira', 'passadeira', 'corrida', 'corrida continua', 'marcha'].includes(nz(n));
-        const paceTxt = (s0 && s0[0] > 0 && s0[1] > 0 && isRunLike) ? ` · ${fmtPace(s0[0], s0[1] * 60)}` : '';
-        const spd = (s0 && s0[0] > 0 && s0[1] > 0 && ['esteira', 'passadeira', 'bicicleta', 'eliptica', 'corrida', 'corrida continua'].includes(nz(n))) ? ` · ${fm((s0[0] * 60) / s0[1])} km/h` : '';
+        const nmL = nz(n);
+        const dist0 = s0 ? (nmL === 'cooper' && s0[0] > 50 ? s0[0] / 1000 : s0[0]) : 0;
+        const isRunLike = ['esteira', 'passadeira', 'corrida', 'corrida continua', 'marcha', 'cooper', 'cardio (20/30min)'].includes(nmL);
+        const paceTxt = (s0 && dist0 > 0 && s0[1] > 0 && isRunLike) ? ` · ${fmtPace(dist0, s0[1] * 60)}` : '';
+        const spd = (s0 && dist0 > 0 && s0[1] > 0 && ['esteira', 'passadeira', 'bicicleta', 'eliptica', 'corrida', 'corrida continua', 'cooper', 'cardio (20/30min)'].includes(nmL)) ? ` · ${fm((dist0 * 60) / s0[1])} km/h` : '';
         o.className = 't-xxs tr t-soft num';
         o.textContent = `Cardio · +${fx(cxp)} XP${paceTxt}${spd}`;
       } else {
