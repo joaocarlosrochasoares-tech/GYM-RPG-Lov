@@ -1,5 +1,5 @@
 /* ==========================================================================
-   GYM RPG v5.3 — Motor Partilhado (João & Midina)
+   GYM RPG v5.4 — Motor Partilhado (João & Midina)
    Lê toda a configuração específica a partir de window.PROFILE (config.js)
    ========================================================================== */
 'use strict';
@@ -18,7 +18,7 @@ const LG = P.legacyDays || {};
 const PL = P.plans;
 const RK2 = P.ranks;
 const EMB = 'embutido';
-const APP_VER = 'v5.3';
+const APP_VER = 'v5.4';
 
 const dn = v => {
   const q = nz(String(v || '')).replace(/\s/g, '');
@@ -281,6 +281,21 @@ const MUL = n => {
   return /panturrilha|trapezio/.test(n) ? 0.5 : /mesa|leg ext|abdu|pulley/.test(n) ? 0.6 : /lateral|rosca|tricep|bicep/.test(n) ? 0.8 : 1;
 };
 
+function runPaceXP(km, mins, kg, isMarcha, withKmBonus) {
+  const refSpd = isMarcha ? 6.5 : 11.0;
+  const baseCoef = isMarcha ? 0.65 : 0.85;
+  const kmBonus = (withKmBonus && km > 0) ? (km * 25) : 0;
+  if (km > 0 && mins > 0) {
+    const spd = (km * 60) / mins;
+    const ratio = Math.max(0.55, Math.min(2.2, spd / refSpd));
+    const paceMult = Math.pow(ratio, 0.55);
+    return baseCoef * kg * km * paceMult + kmBonus;
+  }
+  if (km > 0) return baseCoef * kg * km + kmBonus;
+  if (mins > 0) return (isMarcha ? 7 : 11) * kg * (mins / 60);
+  return 0;
+}
+
 function xpE(e, kg) {
   kg = +kg || getLatestWeight() || +D.p.kg || 0;
   const nm = nz(e.n);
@@ -316,10 +331,25 @@ function xpE(e, kg) {
   const c = cd(e.n), v = volE(e, kg);
   if (v > 0) return v / XP_DIV * MUL(e.n);
   if (c && c !== BW) {
+    if (nm === 'corrida' || nm === 'corrida continua' || nm === 'marcha') {
+      return e.s.reduce((a, [w, r]) => a + runPaceXP(+w || 0, +r || 0, kg, nm === 'marcha', true), 0);
+    }
     if (['esteira', 'passadeira', 'bicicleta', 'eliptica', 'escadas'].includes(nm)) {
       return e.s.reduce((a, [w, r]) => {
-        const kmBonus = ((nm === 'esteira' || nm === 'passadeira') && +w > 0) ? (+w * 25) : 0;
-        return a + cardioMet(nm, w, r) * kg * Math.max(0, +r || 0) / 60 + kmBonus;
+        const wv = +w || 0, rv = +r || 0;
+        if ((nm === 'esteira' || nm === 'passadeira') && wv > 0) {
+          return a + runPaceXP(wv, rv, kg, false, true);
+        }
+        return a + cardioMet(nm, wv, rv) * kg * Math.max(0, rv) / 60;
+      }, 0);
+    }
+    if (nm === 'series 400m') {
+      return e.s.reduce((a, [w, r]) => {
+        const sec = +w || 0, reps = Math.max(0, +r || 0);
+        if (!reps) return a;
+        const km = reps * 0.4;
+        const mins = sec > 0 ? (sec * reps) / 60 : km * 4.5;
+        return a + runPaceXP(km, mins, kg, false, true);
       }, 0);
     }
     const m = MET[nm];
@@ -327,9 +357,7 @@ function xpE(e, kg) {
     return e.s.reduce((a, [w, r]) => {
       const wv = +w || 0, rv = +r || 0;
       let kmBonus = 0;
-      if ((nm === 'corrida' || nm === 'corrida continua' || nm === 'marcha') && wv > 0) kmBonus = wv * 25;
-      else if (nm === 'cooper' && wv > 0) kmBonus = (wv / 1000) * 25;
-      else if (nm === 'series 400m' && rv > 0) kmBonus = (rv * 0.4) * 25;
+      if (nm === 'cooper' && wv > 0) kmBonus = (wv / 1000) * 25;
       return a + m[0] * kg * Math.max(0, m[1](wv, rv)) / 60 + kmBonus;
     }, 0);
   }
@@ -439,7 +467,7 @@ function computeRacesMeta() {
     }
     const kg = wAt(r.d) || getLatestWeight() || +D.p.kg || 70;
     const mins = sec / 60;
-    const baseCardio = 11 * kg * mins / 60;
+    const baseCardio = runPaceXP(km, mins, kg, false, false);
     const distBonus = km >= 20.8 ? 1000 : km >= 14.5 ? 550 : km >= 9.6 ? 350 : km >= 4.8 ? 150 : Math.round(km * 25);
     let mult = 1.4;
     if (r.type === 'Trail' || r.type === 'Obstáculos') mult *= 1.15;
