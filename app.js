@@ -1,5 +1,5 @@
 /* ==========================================================================
-   GYM RPG v5.0 — Motor Partilhado (João & Midina)
+   GYM RPG v5.2 — Motor Partilhado (João & Midina)
    Lê toda a configuração específica a partir de window.PROFILE (config.js)
    ========================================================================== */
 'use strict';
@@ -18,7 +18,7 @@ const LG = P.legacyDays || {};
 const PL = P.plans;
 const RK2 = P.ranks;
 const EMB = 'embutido';
-const APP_VER = 'v5.0';
+const APP_VER = 'v5.2';
 
 const dn = v => {
   const q = nz(String(v || '')).replace(/\s/g, '');
@@ -94,25 +94,83 @@ const BW_PCT = {
   'prancha': 0.65,
   'abdominais 1min/1min': 0.50, 'abdominais': 0.50, 'crunch abdominal': 0.50, 'hiperextensao lombar': 0.50
 };
+const TIME_MIN_EX = new Set([
+  'corrida', 'corrida continua', 'cooper', 'marcha',
+  'cardio (20/30min)', 'esteira', 'passadeira', 'bicicleta', 'eliptica', 'escadas'
+]);
+const isTimeMinEx = n => TIME_MIN_EX.has(nz(n));
+
+function normTimeStr(str) {
+  return String(str || '').replace(/[,.]/g, ':');
+}
+
+function normTimeInp(el) {
+  if (!el) return '';
+  const v = normTimeStr(el.value);
+  if (v !== el.value) {
+    const pos = el.selectionStart;
+    el.value = v;
+    try { if (pos != null) el.setSelectionRange(pos, pos); } catch (e) {}
+  }
+  return v;
+}
+
+function parseMinInput(str) {
+  const s = normTimeStr(str).trim();
+  if (!s) return 0;
+  if (s.includes(':')) {
+    const parts = s.split(':').map(x => parseFloat(x));
+    if (parts.some(x => !isFinite(x) || x < 0)) return 0;
+    let mins = 0;
+    if (parts.length === 3) mins = parts[0] * 60 + parts[1] + parts[2] / 60;
+    else if (parts.length === 2) mins = parts[0] + parts[1] / 60;
+    return mins > 0 ? Math.round(mins * 10000) / 10000 : 0;
+  }
+  const v = parseFloat(s);
+  return (isFinite(v) && v > 0) ? Math.round(v * 10000) / 10000 : 0;
+}
+
+function parseR(n, val) {
+  return isTimeMinEx(n) ? parseMinInput(val) : Math.round(pn(val));
+}
+
+function fmtMin(m) {
+  const sec = Math.round((+m || 0) * 60);
+  if (sec <= 0) return '0 min';
+  const z = v => String(v).padStart(2, '0');
+  if (sec >= 3600) return `${Math.floor(sec / 3600)}:${z(Math.floor((sec % 3600) / 60))}:${z(sec % 60)}`;
+  if (sec % 60 === 0) return `${sec / 60} min`;
+  return `${Math.floor(sec / 60)}:${z(sec % 60)}`;
+}
+
+function fmtMinInput(m) {
+  const sec = Math.round((+m || 0) * 60);
+  if (sec <= 0) return '';
+  const z = v => String(v).padStart(2, '0');
+  if (sec >= 3600) return `${Math.floor(sec / 3600)}:${z(Math.floor((sec % 3600) / 60))}:${z(sec % 60)}`;
+  if (sec % 60 === 0) return String(sec / 60);
+  return `${Math.floor(sec / 60)}:${z(sec % 60)}`;
+}
+
 const CD = {
-  'corrida': ['km', 'minutos', (w, r) => `${fm(w)} km em ${r} min`],
+  'corrida': ['km', 'mm:ss (ex: 37:37)', (w, r) => `${fm(w)} km em ${fmtMin(r)}`],
   'saltar corda': ['minutos', 'saltos', (w, r) => `${fm(w)} min · ${r} saltos`],
   'series 400m': ['tempo por série (s)', 'séries', (w, r) => `${r} × 400 m a ${fm(w)} s`],
-  'corrida continua': ['km', 'minutos', (w, r) => `${fm(w)} km em ${r} min`],
+  'corrida continua': ['km', 'mm:ss (ex: 37:37)', (w, r) => `${fm(w)} km em ${fmtMin(r)}`],
   'sprints 100m': ['tempo (s)', 'sprints', (w, r) => `${r} × 100 m a ${fm(w)} s`],
   'box jump': ['altura (cm)', 'saltos', (w, r) => `${r} × ${fm(w)} cm`],
   'salto comprimento': ['distância (m)', 'saltos', (w, r) => `${r} × ${fm(w)} m`],
-  'cooper': ['metros', 'minutos', (w, r) => `${fm(w)} m em ${r} min`],
-  'marcha': ['km', 'minutos', (w, r) => `${fm(w)} km em ${r} min`],
-  'cardio (20/30min)': ['km (ou nível)', 'minutos', (w, r) => `${r} min${w ? ` · ${fm(w)} km` : ''}`],
+  'cooper': ['metros', 'mm:ss (ex: 12:00)', (w, r) => `${fm(w)} m em ${fmtMin(r)}`],
+  'marcha': ['km', 'mm:ss (ex: 1:45:00)', (w, r) => `${fm(w)} km em ${fmtMin(r)}`],
+  'cardio (20/30min)': ['km (ou nível)', 'mm:ss (ex: 25:00)', (w, r) => `${fmtMin(r)}${w ? ` · ${fm(w)} km` : ''}`],
   'prancha': ['—', 'segundos', (w, r) => `${r} s`],
   'barras': BW, 'tracao': BW, 'flexoes diamante': BW, 'abdominais 1min/1min': BW,
   'flexoes 2min/1min': BW, 'flexao': BW, 'crunch abdominal': BW, 'hiperextensao lombar': BW,
-  'esteira': ['km (opcional)', 'minutos', (w, r) => w ? `${fm(w)} km em ${r} min` : `${r} min`],
-  'passadeira': ['km (opcional)', 'minutos', (w, r) => w ? `${fm(w)} km em ${r} min` : `${r} min`],
-  'bicicleta': ['km (opcional)', 'minutos', (w, r) => w ? `${fm(w)} km em ${r} min` : `${r} min`],
-  'eliptica': ['km (opcional)', 'minutos', (w, r) => w ? `${fm(w)} km em ${r} min` : `${r} min`],
-  'escadas': ['nível (opcional)', 'minutos', (w, r) => w ? `${r} min (nv ${fm(w)})` : `${r} min`]
+  'esteira': ['km (opcional)', 'mm:ss (ex: 25:30)', (w, r) => w ? `${fm(w)} km em ${fmtMin(r)}` : `${fmtMin(r)}`],
+  'passadeira': ['km (opcional)', 'mm:ss (ex: 25:30)', (w, r) => w ? `${fm(w)} km em ${fmtMin(r)}` : `${fmtMin(r)}`],
+  'bicicleta': ['km (opcional)', 'mm:ss (ex: 30:00)', (w, r) => w ? `${fm(w)} km em ${fmtMin(r)}` : `${fmtMin(r)}`],
+  'eliptica': ['km (opcional)', 'mm:ss (ex: 20:00)', (w, r) => w ? `${fm(w)} km em ${fmtMin(r)}` : `${fmtMin(r)}`],
+  'escadas': ['nível (opcional)', 'mm:ss (ex: 15:00)', (w, r) => w ? `${fmtMin(r)} (nv ${fm(w)})` : `${fmtMin(r)}`]
 };
 const cd = n => CD[nz(n)];
 const car = n => { const c = cd(n); return !!c && c !== BW; };
@@ -294,7 +352,7 @@ const ACH_RARITY = {
 const MCH_XP = { tr: 150, km: 150, pr: 200 };
 
 function parseRaceTime(str) {
-  const s = String(str || '').trim().replace(',', '.');
+  const s = normTimeStr(str).trim();
   if (!s) return 0;
   if (s.includes(':')) {
     const parts = s.split(':').map(x => parseFloat(x) || 0);
@@ -1645,8 +1703,8 @@ function getDraftSummary(d) {
   const validEx = [], incompleteEx = [];
   EX(d).forEach(n => {
     const rows = dr[n] || [];
-    const valid = rows.map(([w, r]) => [pn(w), Math.round(pn(r))]).filter(([, r]) => r > 0);
-    const hasMissingR = rows.some(([w, r]) => (String(w || '').trim() !== '' && pn(w) > 0) && !(Math.round(pn(r)) > 0));
+    const valid = rows.map(([w, r]) => [pn(w), parseR(n, r)]).filter(([, r]) => r > 0);
+    const hasMissingR = rows.some(([w, r]) => (String(w || '').trim() !== '' && pn(w) > 0) && !(parseR(n, r) > 0));
     if (valid.length) validEx.push({ n, s: valid });
     if (hasMissingR) incompleteEx.push(n);
   });
@@ -1689,8 +1747,9 @@ function vLog() {
     const k = mk(n), c = cd(n), bw = c === BW, cx = car(n);
     const st = dr[n] = dr[n] || [['', ''], ['', ''], ['', '']];
     const l = last(n), isCustom = i >= baseLen;
+    const isTm = isTimeMinEx(n);
     const h1 = cx ? c[0] : bw ? 'Lastro (kg)' : 'Peso (kg)';
-    const h2 = cx ? c[1] : 'Repetições';
+    const h2 = isTm ? 'Tempo (mm:ss)' : cx ? c[1] : 'Repetições';
 
     h += `<div class="c">
       <div class="row-between row-wrap">
@@ -1705,7 +1764,7 @@ function vLog() {
       ${st.map(([w, r], j) => `<div id="sr_${i}_${j}" class="set-row">
         <span class="t-xs t-mut num">${j + 1}</span>
         <input class="i i-sm" inputmode="decimal" aria-label="${esc(h1)}, série ${j + 1}" placeholder="${cx ? esc(c[0]) : bw ? '0' : 'kg'}" value="${esc(w)}" oninput="sv(${i},${j},0,this.value)">
-        <input class="i i-sm" inputmode="numeric" aria-label="${esc(h2)}, série ${j + 1}" placeholder="${cx ? esc(c[1]) : 'reps'}" value="${esc(r)}" oninput="sv(${i},${j},1,this.value)">
+        <input class="i i-sm" inputmode="${isTm ? 'decimal' : 'numeric'}" aria-label="${esc(h2)}, série ${j + 1}" placeholder="${cx ? esc(c[1]) : 'reps'}" value="${esc(r)}" oninput="sv(${i},${j},1,${isTm ? 'normTimeInp(this)' : 'this.value'})">
         <div class="set-act">
           <span id="pr_${i}_${j}" class="pr-tag hidden">🏅 PR</span>
           ${st.length > 1 ? `<button class="set-del" onclick="delSet(${i},${j})" title="Apagar série" aria-label="Apagar série ${j + 1}">✕</button>` : ''}
@@ -1769,7 +1828,7 @@ function upd() {
   EX(day).forEach((n, i) => {
     const b1rm = bestEx1RM(n);
     (dr[n] || []).forEach(([rw, rr], j) => {
-      const wv = pn(rw), rv = Math.round(pn(rr));
+      const wv = pn(rw), rv = parseR(n, rr);
       const isPR = b1rm > 0 && wv > 0 && rv >= 1 && rv <= 15 && rm(wv, rv) > b1rm * 1.001;
       const isInc = (String(rw || '').trim() !== '' && wv > 0) && !(rv > 0);
       const row = $(`#sr_${i}_${j}`), tag = $(`#pr_${i}_${j}`);
@@ -1780,7 +1839,7 @@ function upd() {
       if (tag) tag.classList.toggle('hidden', !isPR);
     });
 
-    const e = { n, s: (dr[n] || []).map(([w, r]) => [pn(w), Math.round(pn(r))]).filter(([, r]) => r > 0) };
+    const e = { n, s: (dr[n] || []).map(([w, r]) => [pn(w), parseR(n, r)]).filter(([, r]) => r > 0) };
     const v = volE(e, kg), o = $('#vo' + i), cxp = xpE(e, kg);
     T += v; X += cxp;
 
@@ -1791,9 +1850,11 @@ function upd() {
         o.textContent = `Vol. ${fx(v)} kg → ${fx(cxp)} XP` + (pct ? ` (${Math.round(pct * 100)}% corpo · ${fm(kg * pct)} kg)` : (cd(n) === BW ? ` (corpo ${fm(kg)} kg + lastro)` : ''));
       } else if (cxp > 0) {
         const s0 = e.s[0];
+        const isRunLike = ['esteira', 'passadeira', 'corrida', 'corrida continua', 'marcha'].includes(nz(n));
+        const paceTxt = (s0 && s0[0] > 0 && s0[1] > 0 && isRunLike) ? ` · ${fmtPace(s0[0], s0[1] * 60)}` : '';
         const spd = (s0 && s0[0] > 0 && s0[1] > 0 && ['esteira', 'passadeira', 'bicicleta', 'eliptica', 'corrida', 'corrida continua'].includes(nz(n))) ? ` · ${fm((s0[0] * 60) / s0[1])} km/h` : '';
         o.className = 't-xxs tr t-soft num';
-        o.textContent = `Cardio · +${fx(cxp)} XP${spd}`;
+        o.textContent = `Cardio · +${fx(cxp)} XP${paceTxt}${spd}`;
       } else {
         o.className = 't-xxs tr t-mut';
         o.textContent = 'Cardio · XP pelas kcal estimadas';
@@ -2215,7 +2276,7 @@ function hEdit(i) {
     const match = baseAndCustom.find(x => nz(x) === nz(e.n));
     const keyName = match || e.n;
     if (!match) tmpEx[day].push(keyName);
-    dr[keyName] = (e.s || []).map(([w, r]) => [w ? String(w).replace('.', ',') : '', r ? String(r) : '']);
+    dr[keyName] = (e.s || []).map(([w, r]) => [w ? String(w).replace('.', ',') : '', r ? (isTimeMinEx(keyName) ? fmtMinInput(r) : String(r)) : '']);
     if (!dr[keyName].length) dr[keyName] = [['', '']];
   });
   draft[day] = dr;
@@ -2397,7 +2458,7 @@ function openRaceFinishModal(id) {
       <div style="font-size:30px">🏁</div>
     </div>
     <label class="t-xs t-dim mt1">Tempo oficial (mm:ss ou h:mm:ss)
-      <input id="rcFinTime" class="i mt1" placeholder="Ex: 48:30 ou 1:45:20" onkeydown="if(event.key==='Enter')raceFinishSubmit('${esc(r.id)}')">
+      <input id="rcFinTime" class="i mt1" inputmode="decimal" placeholder="Ex: 48,30 ou 1,45,20" oninput="normTimeInp(this)" onkeydown="if(event.key==='Enter')raceFinishSubmit('${esc(r.id)}')">
     </label>
     <label class="row t-xs t-dim" style="cursor:pointer">
       <input id="rcFinTog" type="checkbox" ${r.together ? 'checked' : ''} style="accent-color:var(--accent);width:16px;height:16px">
@@ -2669,7 +2730,7 @@ function vRaces() {
     </div>
     <div class="g2">
       <label class="t-xxs t-dim">Distância (km)<input id="rcKm" class="i i-sm mt1" inputmode="decimal" placeholder="10" value="${editing ? fm(editing.km) : ''}"></label>
-      <label class="t-xxs t-dim">Tempo oficial (vazio = agendar)<input id="rcTime" class="i i-sm mt1" placeholder="48:30 (opcional)" value="${editing && +editing.sec > 0 ? fmtRaceTime(editing.sec) : ''}"></label>
+      <label class="t-xxs t-dim">Tempo oficial (vazio = agendar)<input id="rcTime" class="i i-sm mt1" inputmode="decimal" placeholder="48,30 ou 1,45,20" oninput="normTimeInp(this)" value="${editing && +editing.sec > 0 ? fmtRaceTime(editing.sec) : ''}"></label>
     </div>
     <div class="row row-wrap" style="gap:5px">
       ${[5, 10, 15, 21.1].map(k => `<button class="g btn-xs" onclick="raceFillDist(${k})">${fm(k)} km</button>`).join('')}
@@ -5561,7 +5622,7 @@ function imp(t) {
         if (!/^\d/.test(c[0])) return;
         let d = c[0];
         if (d.includes('/')) { const [a, b, y] = d.split('/'); d = `${y.length === 2 ? '20' + y : y}-${b.padStart(2, '0')}-${a.padStart(2, '0')}`; }
-        const dia = dn(c[1]), n = c[2], w = pn(c[3]), rp = Math.round(pn(c[4]));
+        const dia = dn(c[1]), n = c[2], w = pn(c[3]), rp = parseR(n, c[4]);
         if (!n || !rp) return;
         const k = d + '|' + dia;
         g[k] = g[k] || { d, day: dia, ex: {} };
