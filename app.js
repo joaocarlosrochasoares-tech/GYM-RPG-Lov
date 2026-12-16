@@ -1,5 +1,5 @@
 /* ==========================================================================
-   GYM RPG v5.8 — Motor Partilhado (João & Midina)
+   GYM RPG v5.9 — Motor Partilhado (João & Midina)
    Lê toda a configuração específica a partir de window.PROFILE (config.js)
    ========================================================================== */
 'use strict';
@@ -18,7 +18,7 @@ const LG = P.legacyDays || {};
 const PL = P.plans;
 const RK2 = P.ranks;
 const EMB = 'embutido';
-const APP_VER = 'v5.8';
+const APP_VER = 'v5.9';
 
 const dn = v => {
   const q = nz(String(v || '')).replace(/\s/g, '');
@@ -2055,6 +2055,29 @@ function getBossSnapshot(s) {
   return { name, bossNum: bossIdx + 1, tier, maxHP, hp, bothRaced, duoRaceBonus, myWk: my.wk };
 }
 
+function getTugSnapshot(s) {
+  if (!DUO || !DUO.url) return null;
+  const dow = new Date().getDay();
+  if (dow === 6 || dow === 0) return null;
+  const my = getMyWeekStats(s);
+  if (isWeekVoided(my.wk)) return null;
+  const p = DUO.peer;
+  const peerActive = p && p.wk === my.wk;
+  const pRel = peerActive ? (+p.rel || 0) : 0;
+  const peerName = (p && p.name) ? p.name : (P.isMidina ? 'João' : 'Midina');
+  const tot = my.rel + pRel;
+  const pct = tot > 0 ? Math.min(92, Math.max(8, Math.round((my.rel / tot) * 100))) : 50;
+  return { wk: my.wk, myRel: my.rel, pRel, pct, peerName };
+}
+
+function vicSendOvertakeTaunt(btn) {
+  if (btn) {
+    btn.disabled = true;
+    btn.textContent = '✅ "Passei-te!" enviado!';
+  }
+  duoSendTaunt('eyes');
+}
+
 function playVictoryFanfare(big) {
   try {
     unlockAudio();
@@ -2083,6 +2106,7 @@ function showVictoryModal(info) {
   const {
     kind, title, sub, stat1Lbl, stat1Val, xpGain, xpNote,
     s0, s1, bossBefore, bossAfter, bossDmg, comboDmg, duoRaceTriggered,
+    tugBefore, tugAfter,
     prs, nwAch, nwMch
   } = info;
   const oldCur = CXP(s0.lv), oldNx = s0.lv >= XM ? oldCur : CXP(s0.lv + 1);
@@ -2115,6 +2139,71 @@ function showVictoryModal(info) {
       ${comboDmg > 0 ? `<div class="vic-combo-banner">⚡ COMBO DE CASAL! +${fx(comboDmg)} dano crítico (+10%) por treinarem juntos!</div>` : ''}
       ${duoRaceTriggered ? `<div class="vic-combo-banner" style="border-color:rgba(244,114,182,0.55);color:#f9a8d4;background:rgba(244,114,182,0.14)">🔥 BÓNUS DUPLA EM PROVA! +500 dano extra no Boss!</div>` : ''}
       ${killedNow ? `<div class="vic-combo-banner" style="border-color:var(--accent);color:var(--accent);background:rgba(var(--accent-rgb),0.14)">💀 BOSS DERROTADO! Vai à Arena abrir o Baú Mistério!</div>` : ''}
+    </div>`;
+  }
+
+  let tugHtml = '';
+  let overtook = false;
+  let tugStartPct = 50, tugEndPct = 50;
+  if (tugBefore && tugAfter && tugAfter.myRel > tugBefore.myRel) {
+    const deltaRel = Math.round((tugAfter.myRel - tugBefore.myRel) * 10) / 10;
+    const deltaPct = tugAfter.pct - tugBefore.pct;
+    tugStartPct = tugBefore.pct;
+    tugEndPct = tugAfter.pct;
+    const meName = DUO.me || P.defaultName;
+    const rvName = tugAfter.peerName;
+    const meCol = P.isMidina ? '#38bdf8' : '#39ff88';
+    const meCol2 = P.isMidina ? '#0284c7' : '#16a34a';
+    const rvCol = P.isMidina ? '#39ff88' : '#38bdf8';
+    const rvCol2 = P.isMidina ? '#16a34a' : '#0284c7';
+
+    overtook = tugAfter.pRel > 0 && tugBefore.myRel <= tugBefore.pRel && tugAfter.myRel > tugAfter.pRel;
+    let callout = '', calloutCls = 't-soft';
+    if (overtook) {
+      callout = `🔥 Acabaste de passar à frente de ${esc(rvName)}!`;
+      calloutCls = 't-gold';
+    } else if (tugAfter.pRel === 0 && tugBefore.myRel === 0) {
+      callout = '🚀 Abriste o marcador do Cabo de Guerra desta semana!';
+      calloutCls = 't-acc';
+    } else if (tugAfter.pRel === 0) {
+      callout = `👑 Segues na frente esta semana (+${fm(deltaRel)}× esforço)!`;
+      calloutCls = 't-acc';
+    } else if (Math.abs(tugAfter.myRel - tugAfter.pRel) < 0.05) {
+      callout = '🤝 Empataste o Cabo de Guerra!';
+      calloutCls = 't-gold';
+    } else if (tugAfter.myRel > tugAfter.pRel) {
+      callout = `👑 Reforçaste a liderança (${tugAfter.pct}% vs ${100 - tugAfter.pct}%)!`;
+      calloutCls = 't-acc';
+    } else {
+      const gapPct = Math.max(1, (100 - tugAfter.pct) - tugAfter.pct);
+      if (gapPct <= 10) {
+        callout = `👀 Encostaste! Só a ${gapPct}% de ${esc(rvName)}!`;
+        calloutCls = 't-gold';
+      } else {
+        callout = `⚔️ Encurtaste a diferença (+${fm(deltaRel)}× esforço)!`;
+        calloutCls = 't-soft';
+      }
+    }
+
+    const badgeTxt = deltaPct > 0
+      ? `${tugBefore.pct}% → ${tugAfter.pct}% (+${deltaPct}%)`
+      : `+${fm(deltaRel)}× esforço`;
+
+    tugHtml = `<div class="vic-tug-box ${overtook ? 'vic-tug-overtake' : ''}">
+      <div class="row-between">
+        <b class="t-xs">⚡ Cabo de Guerra</b>
+        <span class="vic-tug-badge num">${esc(badgeTxt)}</span>
+      </div>
+      <div class="vic-tug-track" style="--vt-me:${meCol};--vt-me2:${meCol2};--vt-rv:${rvCol};--vt-rv2:${rvCol2}">
+        <div id="vicTugFill" class="vic-tug-fill" style="width:${tugStartPct}%"></div>
+        <div id="vicTugLine" class="vic-tug-line" style="left:${tugStartPct}%"></div>
+        <div class="vic-tug-labels num">
+          <span>${esc(meName)} ${tugAfter.pct}%</span>
+          <span>${100 - tugAfter.pct}% ${esc(rvName)}</span>
+        </div>
+      </div>
+      <div class="t-xxs fw-b tc mt1 ${calloutCls}">${callout}</div>
+      ${overtook ? `<button class="vic-taunt-btn mt2" onclick="vicSendOvertakeTaunt(this)">👀 Mandar "Passei-te!" a ${esc(rvName)}</button>` : ''}
     </div>`;
   }
 
@@ -2163,6 +2252,7 @@ function showVictoryModal(info) {
     </div>
 
     ${bossHtml}
+    ${tugHtml}
     ${extrasHtml}
 
     <div class="row mt3">
@@ -2173,14 +2263,19 @@ function showVictoryModal(info) {
 
   const old = $('#vicModal'); if (old) old.remove();
   document.body.append(o);
-  playVictoryFanfare(lvUp || (prs && prs.length) || (nwAch && nwAch.length) || comboDmg > 0);
+  playVictoryFanfare(lvUp || (prs && prs.length) || (nwAch && nwAch.length) || comboDmg > 0 || overtook);
 
   requestAnimationFrame(() => setTimeout(() => {
     const xf = $('#vicXpFill');
     if (xf) xf.style.width = newPc.toFixed(1) + '%';
     const bfEl = $('#vicBossFill');
     if (bfEl && bossAfter) bfEl.style.width = Math.min(100, Math.max(0, (bossAfter.hp / bossAfter.maxHP) * 100)).toFixed(1) + '%';
-  }, 120));
+    const tfEl = $('#vicTugFill'), tlEl = $('#vicTugLine');
+    if (tfEl && tlEl && tugAfter) {
+      tfEl.style.width = tugEndPct + '%';
+      tlEl.style.left = tugEndPct + '%';
+    }
+  }, 160));
 }
 
 function openDraftGuardModal(otherDrafts, incompleteEx) {
@@ -2258,6 +2353,7 @@ function finSaveAllDrafts() {
 function commitWorkoutSession(saveDay, dVal, ex, isEdit, oldS, silentModal) {
   const s0 = S();
   const bossBefore = !isEdit ? getBossSnapshot(s0) : null;
+  const tugBefore = !isEdit ? getTugSnapshot(s0) : null;
   const nowTs = Date.now();
   const ns = {
     _id: (isEdit && oldS && oldS._id) ? oldS._id : ('s_' + nowTs + '_' + Math.random().toString(36).slice(2, 6)),
@@ -2298,6 +2394,7 @@ function commitWorkoutSession(saveDay, dVal, ex, isEdit, oldS, silentModal) {
   s1 = S();
   g = s1.sx.get(ns);
   const bossAfter = !isEdit ? getBossSnapshot(s1) : null;
+  const tugAfter = !isEdit ? getTugSnapshot(s1) : null;
 
   if (typeof bgPulse === 'function') bgPulse();
   if (typeof heroPulse === 'function') heroPulse();
@@ -2334,6 +2431,7 @@ function commitWorkoutSession(saveDay, dVal, ex, isEdit, oldS, silentModal) {
       bossDmg: Math.round((g.x + comboDmg) * bm),
       comboDmg: Math.round(comboDmg * bm),
       duoRaceTriggered: false,
+      tugBefore, tugAfter,
       prs: g.prLifts || [],
       nwAch: nw,
       nwMch: nw.mch || []

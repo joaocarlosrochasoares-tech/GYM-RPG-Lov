@@ -1,10 +1,10 @@
 /* ==========================================================================
-   GYM RPG v5.8 — Service Worker Partilhado (João & Midina)
+   GYM RPG v5.9 — Service Worker Partilhado (João & Midina)
    Exatamente igual nos dois repositórios (GYM-RPG e GYM-RPG-Lov).
    Isola a cache por repositório, evita entradas duplicadas e bloqueio HTTP cache.
    ========================================================================== */
 
-const VERSION = 'v5.8';
+const VERSION = 'v5.9';
 
 function getCachePrefix() {
   try {

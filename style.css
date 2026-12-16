@@ -1,5 +1,5 @@
 /* ==========================================================================
-   GYM RPG v5.7 — Unified Design System (João & Midina)
+   GYM RPG v5.9 — Unified Design System (João & Midina)
    Partilhado entre os dois repositórios · Tema controlado por [data-theme]
    ========================================================================== */
 
@@ -1629,6 +1629,95 @@ details.c summary::-webkit-details-marker { display: none; }
   54% { transform: translateX(-4px); }
   72% { transform: translateX(4px); }
 }
+
+/* Mini Cabo de Guerra no Modal de Vitória (v5.9) */
+.vic-tug-box {
+  background: var(--bg-surface-2);
+  border: 1px solid var(--border-hi);
+  border-radius: 14px;
+  padding: 10px;
+  margin-top: 10px;
+}
+
+.vic-tug-overtake {
+  border-color: rgba(255, 209, 102, 0.65);
+  box-shadow: 0 0 18px rgba(255, 209, 102, 0.18);
+}
+
+.vic-tug-badge {
+  font-family: 'Chakra Petch', sans-serif;
+  font-size: 11px;
+  font-weight: 800;
+  color: var(--gold);
+  background: rgba(250, 204, 21, 0.12);
+  border: 1px solid rgba(250, 204, 21, 0.35);
+  border-radius: 999px;
+  padding: 2px 8px;
+}
+
+.vic-tug-track {
+  position: relative;
+  height: 20px;
+  border-radius: 999px;
+  overflow: hidden;
+  margin-top: 8px;
+  background: linear-gradient(90deg, var(--vt-rv2, #0284c7), var(--vt-rv, #38bdf8));
+  border: 1px solid rgba(255, 255, 255, 0.16);
+}
+
+.vic-tug-fill {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  background: linear-gradient(90deg, var(--vt-me2, #16a34a), var(--vt-me, #39ff88));
+  transition: width 0.72s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.vic-tug-line {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 3px;
+  margin-left: -1.5px;
+  background: #fff;
+  box-shadow: 0 0 8px #fff, 0 0 14px #fde047;
+  transition: left 0.72s cubic-bezier(0.22, 1, 0.36, 1);
+  z-index: 2;
+}
+
+.vic-tug-labels {
+  position: absolute;
+  inset: 0;
+  z-index: 3;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 9px;
+  font-family: 'Chakra Petch', sans-serif;
+  font-size: 10px;
+  font-weight: 800;
+  color: #fff;
+  text-shadow: 0 1px 4px rgba(0, 0, 0, 0.9);
+  pointer-events: none;
+}
+
+.vic-taunt-btn {
+  width: 100%;
+  padding: 7px 10px;
+  border-radius: 10px;
+  border: 1px solid rgba(255, 209, 102, 0.52);
+  background: rgba(255, 209, 102, 0.14);
+  color: var(--gold);
+  font-family: 'Chakra Petch', sans-serif;
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: transform 0.12s ease, opacity 0.15s ease;
+}
+
+.vic-taunt-btn:active { transform: scale(0.97); }
+.vic-taunt-btn:disabled { opacity: 0.65; cursor: default; }
 
 /* ===== v4.5: PRÓXIMAS PROVAS (AGENDAMENTO & CONTAGEM DECRESCENTE) ===== */
 .race-up-card {
