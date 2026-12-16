@@ -1,5 +1,5 @@
 /* ==========================================================================
-   GYM RPG v5.6 — Motor Partilhado (João & Midina)
+   GYM RPG v5.7 — Motor Partilhado (João & Midina)
    Lê toda a configuração específica a partir de window.PROFILE (config.js)
    ========================================================================== */
 'use strict';
@@ -18,7 +18,7 @@ const LG = P.legacyDays || {};
 const PL = P.plans;
 const RK2 = P.ranks;
 const EMB = 'embutido';
-const APP_VER = 'v5.6';
+const APP_VER = 'v5.7';
 
 const dn = v => {
   const q = nz(String(v || '')).replace(/\s/g, '');
@@ -31,11 +31,12 @@ const fase = lv => RK2.indexOf(stg(lv)) + 1;
 let IM = {};
 try { IM = JSON.parse(localStorage.getItem(P.imgKey) || '{}'); } catch (e) {}
 
-let D = { p: {}, ss: [], ssDel: {}, cx: {}, u: {}, races: [], racesDel: [], mch: {} };
+let D = { p: {}, ss: [], ssDel: {}, wh: [], whDel: {}, cx: {}, u: {}, races: [], racesDel: [], mch: {} };
 try { D = Object.assign(D, JSON.parse(localStorage.getItem(KEY) || '{}')); } catch (e) {}
 if (!Array.isArray(D.races)) D.races = [];
 if (!Array.isArray(D.racesDel)) D.racesDel = [];
 if (!D.ssDel || typeof D.ssDel !== 'object') D.ssDel = {};
+if (!D.whDel || typeof D.whDel !== 'object') D.whDel = {};
 if (!D.mch || typeof D.mch !== 'object') D.mch = {};
 D.ss.forEach(s => { if (LG[s.day]) s.day = LG[s.day]; });
 if (!D.p || !D.p.kg) D.p = Object.assign({}, P.defaultProfile);
@@ -73,6 +74,7 @@ const CARDIO_OPTS = ['ESTEIRA', 'BICICLETA', 'ELÍPTICA', 'ESCADAS', 'CORRIDA'];
 const isCardioExtra = n => ['esteira', 'passadeira', 'bicicleta', 'eliptica', 'escadas', 'corrida', 'corrida continua'].includes(nz(n));
 
 const esc = s => String(s).replace(/[&<>"']/g, c => '&#' + c.charCodeAt(0) + ';');
+const jsEsc = s => esc(String(s ?? '').replace(/\\/g, '\\\\').replace(/'/g, "\\'").replace(/\r?\n/g, ' '));
 const nz = s => String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim();
 const mk = n => {
   n = nz(n);
@@ -91,7 +93,7 @@ const BW = ['lastro kg (opcional)', 'reps', (w, r) => `${r} reps${w ? ` +${fm(w)
 const BW_PCT = {
   'barras': 1, 'tracao': 1,
   'flexoes diamante': 0.75, 'flexoes 2min/1min': 0.70, 'flexoes': 0.70, 'flexao': 0.70,
-  'prancha': 0.65,
+  'prancha': 0.65, 'prancha/abdu': 0.65,
   'abdominais 1min/1min': 0.50, 'abdominais': 0.50, 'crunch abdominal': 0.50, 'hiperextensao lombar': 0.50
 };
 const TIME_MIN_EX = new Set([
@@ -160,6 +162,10 @@ function parseMinInput(str) {
   return (isFinite(v) && v > 0) ? Math.round(v * 10000) / 10000 : 0;
 }
 
+const isTimeWEx = n => nz(n) === 'saltar corda';
+function parseW(n, val) {
+  return isTimeWEx(n) ? parseMinInput(val) : pn(val);
+}
 function parseR(n, val) {
   return isTimeMinEx(n) ? parseMinInput(val) : Math.round(pn(val));
 }
@@ -184,7 +190,7 @@ function fmtMinInput(m) {
 
 const CD = {
   'corrida': ['km', 'mm:ss (ex: 37:37)', (w, r) => `${fm(w)} km em ${fmtMin(r)}`],
-  'saltar corda': ['minutos', 'saltos', (w, r) => `${fm(w)} min · ${r} saltos`],
+  'saltar corda': ['mm:ss (ex: 5:30)', 'saltos', (w, r) => `${fmtMin(w)} · ${r} saltos`],
   'series 400m': ['tempo por série (s)', 'séries', (w, r) => `${r} × 400 m a ${fm(w)} s`],
   'corrida continua': ['km', 'mm:ss (ex: 37:37)', (w, r) => `${fm(w)} km em ${fmtMin(r)}`],
   'sprints 100m': ['tempo (s)', 'sprints', (w, r) => `${r} × 100 m a ${fm(w)} s`],
@@ -193,7 +199,8 @@ const CD = {
   'cooper': ['metros', 'mm:ss (ex: 12:00)', (w, r) => `${fm(w)} m em ${fmtMin(r)}`],
   'marcha': ['km', 'mm:ss (ex: 1:45:00)', (w, r) => `${fm(w)} km em ${fmtMin(r)}`],
   'cardio (20/30min)': ['km (ou nível)', 'mm:ss (ex: 25:00)', (w, r) => `${fmtMin(r)}${w ? ` · ${fm(w)} km` : ''}`],
-  'prancha': ['—', 'segundos', (w, r) => `${r} s`],
+  'prancha': ['lastro kg (opcional)', 'segundos', (w, r) => `${r} s${w ? ` +${fm(w)} kg` : ''}`],
+  'prancha/abdu': ['lastro kg (opcional)', 'segundos', (w, r) => `${r} s${w ? ` +${fm(w)} kg` : ''}`],
   'barras': BW, 'tracao': BW, 'flexoes diamante': BW, 'abdominais 1min/1min': BW,
   'flexoes 2min/1min': BW, 'flexao': BW, 'crunch abdominal': BW, 'hiperextensao lombar': BW,
   'esteira': ['km (opcional)', 'mm:ss (ex: 25:30)', (w, r) => w ? `${fm(w)} km em ${fmtMin(r)}` : `${fmtMin(r)}`],
@@ -239,7 +246,7 @@ function getLatestWeight() {
 
 function volE(e, kg) {
   const n = nz(e.n), c = cd(e.n), pKg = +kg || getLatestWeight() || +D.p.kg || 0;
-  if (n === 'prancha') return e.s.reduce((a, [w, r]) => a + (pKg * 0.65 + (+w || 0)) * ((+r || 0) / 6), 0);
+  if (n === 'prancha' || n === 'prancha/abdu') return e.s.reduce((a, [w, r]) => a + (pKg * 0.65 + (+w || 0)) * ((+r || 0) / 6), 0);
   if (n === 'box jump') return e.s.reduce((a, [w, r]) => a + pKg * ((+w || 0) / 50) * (+r || 0), 0);
   if (n === 'salto comprimento') return e.s.reduce((a, [w, r]) => { const raw = +w || 0, cm = raw > 20 ? raw : raw * 100; return a + pKg * (cm / 125) * (+r || 0); }, 0);
   if (n === 'sprints 100m') return e.s.reduce((a, [w, r]) => { const sec = +w || 0; return sec > 0 ? a + pKg * (100 / Math.max(9.5, sec)) * (+r || 0) : a; }, 0);
@@ -278,7 +285,7 @@ function cardioMet(n, w, r) {
 const bossMult = () => (+P.bossMult || (P.isMidina ? 1.35 : 1));
 const MUL = n => {
   n = nz(n);
-  return /panturrilha|trapezio/.test(n) ? 0.5 : /mesa|leg ext|abdu|pulley/.test(n) ? 0.6 : /lateral|rosca|tricep|bicep/.test(n) ? 0.8 : 1;
+  return /panturrilha|trapezio/.test(n) ? 0.5 : /mesa|leg ext|cadeira extensora|abdu|pulley/.test(n) ? 0.6 : /lateral|rosca|tricep|bicep/.test(n) ? 0.8 : 1;
 };
 
 function runPaceXP(km, mins, kg, isMarcha, withKmBonus) {
@@ -310,14 +317,6 @@ function xpE(e, kg) {
   }
 
   if (P.specialCardioXP) {
-    if (nm.includes('400')) {
-      let total = 0;
-      (e.s || []).forEach(([a]) => {
-        const reps = (a >= 1 && a <= 25) ? a : 1;
-        total += reps * 40;
-      });
-      return Math.round(total);
-    }
     if (nm.includes('3.1') || nm.includes('3,1')) {
       let total = 0;
       (e.s || []).forEach(([, t]) => {
@@ -494,18 +493,35 @@ function computeRacesMeta() {
   };
 }
 
-function getSessionRunKm(s) {
-  let sk = 0;
-  (s.ex || []).forEach(e => {
+function extractRunMetrics(exList) {
+  let km = 0, min = 0;
+  const names = [];
+  (exList || []).forEach(e => {
     const n = nz(e.n);
-    if (n === 'corrida' || n === 'corrida continua' || n === 'cooper' || n === 'marcha' || n === 'esteira' || n === 'passadeira') {
-      (e.s || []).forEach(([w]) => {
-        const k = n === 'cooper' ? ((+w || 0) / 1000) : (+w || 0);
-        if (k > 0) sk += k;
+    let ek = 0;
+    if (n === 'corrida' || n === 'corrida continua' || n === 'cooper' || n === 'marcha' || n === 'esteira' || n === 'passadeira' || n === 'cardio (20/30min)') {
+      (e.s || []).forEach(([w, r]) => {
+        const rawW = +w || 0;
+        const k = n === 'cooper' ? (rawW > 50 ? rawW / 1000 : rawW) : rawW;
+        if (k > 0) { ek += k; km += k; min += (+r || 0); }
+      });
+    } else if (n === 'series 400m') {
+      (e.s || []).forEach(([w, r]) => {
+        const sec = +w || 0, reps = +r || 0;
+        if (reps > 0) {
+          const k = reps * 0.4;
+          ek += k; km += k;
+          if (sec > 0) min += (sec * reps) / 60;
+        }
       });
     }
+    if (ek > 0 && !names.includes(e.n)) names.push(e.n);
   });
-  return sk;
+  return { km, min, names };
+}
+
+function getSessionRunKm(s) {
+  return extractRunMetrics(s && s.ex).km;
 }
 
 function S() {
@@ -1106,7 +1122,7 @@ function renderScanner() {
     const op = rec >= 95 ? '.28' : '.85';
     defs += `<radialGradient id="g_${z.id}"><stop offset="0%" stop-color="${col}" stop-opacity="${op}"/><stop offset="100%" stop-color="${col}" stop-opacity="0"/></radialGradient>`;
     z.pts.forEach(([cx, cy, r]) => {
-      shapes += `<circle cx="${cx}" cy="${cy}" r="${r}" fill="url(#g_${z.id})" class="hot-pt" onclick="pickMusc('${z.id}','${z.n}',${rec},'${info ? esc(info.ex) : ''}','${info ? info.hrs : 0}')"/>`;
+      shapes += `<circle cx="${cx}" cy="${cy}" r="${r}" fill="url(#g_${z.id})" class="hot-pt" onclick="pickMusc('${jsEsc(z.id)}','${jsEsc(z.n)}',${rec},'${info ? jsEsc(info.ex) : ''}','${info ? info.hrs : 0}')"/>`;
     });
   });
   defs += '</defs>';
@@ -1197,19 +1213,8 @@ function getRunsList(scope, key) {
 
   D.ss.forEach(s => {
     if (!s || !matchDate(s.d)) return;
-    let sk = 0, sm = 0;
-    const names = [];
-    (s.ex || []).forEach(e => {
-      const n = nz(e.n);
-      if (n === 'corrida' || n === 'corrida continua' || n === 'cooper' || n === 'marcha' || n === 'esteira' || n === 'passadeira') {
-        let ek = 0;
-        (e.s || []).forEach(([w, r]) => {
-          const k = n === 'cooper' ? ((+w || 0) / 1000) : (+w || 0);
-          if (k > 0) { ek += k; sk += k; sm += (+r || 0); }
-        });
-        if (ek > 0 && !names.includes(e.n)) names.push(e.n);
-      }
-    });
+    const rmRun = extractRunMetrics(s.ex);
+    const sk = rmRun.km, sm = rmRun.min, names = rmRun.names;
     if (sk > 0) {
       const sec = Math.round(sm * 60);
       out.push({
@@ -1309,16 +1314,8 @@ function vRunKm() {
   let mKm = 0, yKm = 0, aKm = 0, mMin = 0, yMin = 0, aMin = 0, mCnt = 0, yCnt = 0, aCnt = 0;
   D.ss.forEach(s => {
     if (!s.d) return;
-    let sk = 0, sm = 0;
-    (s.ex || []).forEach(e => {
-      const n = nz(e.n);
-      if (n === 'corrida' || n === 'corrida continua' || n === 'cooper' || n === 'marcha' || n === 'esteira' || n === 'passadeira') {
-        (e.s || []).forEach(([w, r]) => {
-          const k = n === 'cooper' ? ((+w || 0) / 1000) : (+w || 0);
-          if (k > 0) { sk += k; sm += (+r || 0); }
-        });
-      }
-    });
+    const rmRun = extractRunMetrics(s.ex);
+    const sk = rmRun.km, sm = rmRun.min;
     if (sk > 0) {
       aKm += sk; aMin += sm; aCnt++;
       if (s.d.slice(0, 4) === yr) { yKm += sk; yMin += sm; yCnt++; }
@@ -1351,7 +1348,7 @@ function vRunKm() {
     </div>
     ${runMode === 'm' ? `
     <div class="g2 tc">
-      <button type="button" class="subbox run-tile-btn" onclick="openRunsModal('m','${ym}','${esc(mesNome)} ${yr}')">
+      <button type="button" class="subbox run-tile-btn" onclick="openRunsModal('m','${ym}','${jsEsc(mesNome)} ${yr}')">
         <div class="t-xxs upper t-dim">📅 ${mesNome} ${yr}</div>
         <div class="t-xl fw-b t-acc mt1 num">${fm(mKm)} <span class="t-xs">km</span></div>
         <div class="t-xs t-dim mt1">${mCnt} corridas · ${pace(mKm, mMin)} <span class="t-acc">▾</span></div>
@@ -1761,8 +1758,8 @@ function getDraftSummary(d) {
   const validEx = [], incompleteEx = [];
   EX(d).forEach(n => {
     const rows = dr[n] || [];
-    const valid = rows.map(([w, r]) => [pn(w), parseR(n, r)]).filter(([, r]) => r > 0);
-    const hasMissingR = rows.some(([w, r]) => (String(w || '').trim() !== '' && pn(w) > 0) && !(parseR(n, r) > 0));
+    const valid = rows.map(([w, r]) => [parseW(n, w), parseR(n, r)]).filter(([, r]) => r > 0);
+    const hasMissingR = rows.some(([w, r]) => (String(w || '').trim() !== '' && parseW(n, w) > 0) && !(parseR(n, r) > 0));
     if (valid.length) validEx.push({ n, s: valid });
     if (hasMissingR) incompleteEx.push(n);
   });
@@ -1792,7 +1789,7 @@ function vLog() {
   if (otherDrafts.length) {
     h += `<div class="draft-banner">
       <span>📝 Tens por guardar: <b>${otherDrafts.map(x => `${esc(x.d)} (${x.validEx.length} ex.)`).join(', ')}</b></span>
-      <button class="g btn-xs shrink0" onclick="day='${esc(otherDrafts[0].d)}';R()">Abrir</button>
+      <button class="g btn-xs shrink0" onclick="day='${jsEsc(otherDrafts[0].d)}';R()">Abrir</button>
     </div>`;
   }
   h += `${dlCard()}
@@ -1805,8 +1802,8 @@ function vLog() {
     const k = mk(n), c = cd(n), bw = c === BW, cx = car(n);
     const st = dr[n] = dr[n] || [['', ''], ['', ''], ['', '']];
     const l = last(n), isCustom = i >= baseLen;
-    const isTm = isTimeMinEx(n);
-    const h1 = cx ? c[0] : bw ? 'Lastro (kg)' : 'Peso (kg)';
+    const isTm = isTimeMinEx(n), isTmW = isTimeWEx(n);
+    const h1 = isTmW ? 'Tempo (mm:ss)' : cx ? c[0] : bw ? 'Lastro (kg)' : 'Peso (kg)';
     const h2 = isTm ? 'Tempo (mm:ss)' : cx ? c[1] : 'Repetições';
 
     h += `<div class="c">
@@ -1821,7 +1818,7 @@ function vLog() {
       <div class="set-head"><span>#</span><span>${esc(h1)}</span><span>${esc(h2)}</span></div>
       ${st.map(([w, r], j) => `<div id="sr_${i}_${j}" class="set-row">
         <span class="t-xs t-mut num">${j + 1}</span>
-        <input class="i i-sm" inputmode="decimal" aria-label="${esc(h1)}, série ${j + 1}" placeholder="${cx ? esc(c[0]) : bw ? '0' : 'kg'}" value="${esc(w)}" oninput="sv(${i},${j},0,this.value)">
+        <input class="i i-sm" inputmode="decimal" aria-label="${esc(h1)}, série ${j + 1}" placeholder="${cx ? esc(c[0]) : bw ? '0' : 'kg'}" value="${esc(w)}" oninput="sv(${i},${j},0,${isTmW ? 'normTimeInp(this,event)' : 'this.value'})">
         <input class="i i-sm" inputmode="${isTm ? 'decimal' : 'numeric'}" aria-label="${esc(h2)}, série ${j + 1}" placeholder="${cx ? esc(c[1]) : 'reps'}" value="${esc(r)}" oninput="sv(${i},${j},1,${isTm ? 'normTimeInp(this,event)' : 'this.value'})">
         <div class="set-act">
           <span id="pr_${i}_${j}" class="pr-tag hidden">🏅 PR</span>
@@ -1886,7 +1883,7 @@ function upd() {
   EX(day).forEach((n, i) => {
     const b1rm = bestEx1RM(n);
     (dr[n] || []).forEach(([rw, rr], j) => {
-      const wv = pn(rw), rv = parseR(n, rr);
+      const wv = parseW(n, rw), rv = parseR(n, rr);
       const isPR = b1rm > 0 && wv > 0 && rv >= 1 && rv <= 15 && rm(wv, rv) > b1rm * 1.001;
       const isInc = (String(rw || '').trim() !== '' && wv > 0) && !(rv > 0);
       const row = $(`#sr_${i}_${j}`), tag = $(`#pr_${i}_${j}`);
@@ -1897,7 +1894,7 @@ function upd() {
       if (tag) tag.classList.toggle('hidden', !isPR);
     });
 
-    const e = { n, s: (dr[n] || []).map(([w, r]) => [pn(w), parseR(n, r)]).filter(([, r]) => r > 0) };
+    const e = { n, s: (dr[n] || []).map(([w, r]) => [parseW(n, w), parseR(n, r)]).filter(([, r]) => r > 0) };
     const v = volE(e, kg), o = $('#vo' + i), cxp = xpE(e, kg);
     T += v; X += cxp;
 
@@ -1909,10 +1906,12 @@ function upd() {
       } else if (cxp > 0) {
         const s0 = e.s[0];
         const nmL = nz(n);
-        const dist0 = s0 ? (nmL === 'cooper' && s0[0] > 50 ? s0[0] / 1000 : s0[0]) : 0;
-        const isRunLike = ['esteira', 'passadeira', 'corrida', 'corrida continua', 'marcha', 'cooper', 'cardio (20/30min)'].includes(nmL);
-        const paceTxt = (s0 && dist0 > 0 && s0[1] > 0 && isRunLike) ? ` · ${fmtPace(dist0, s0[1] * 60)}` : '';
-        const spd = (s0 && dist0 > 0 && s0[1] > 0 && ['esteira', 'passadeira', 'bicicleta', 'eliptica', 'corrida', 'corrida continua', 'cooper', 'cardio (20/30min)'].includes(nmL)) ? ` · ${fm((dist0 * 60) / s0[1])} km/h` : '';
+        const is400 = nmL === 'series 400m';
+        const dist0 = s0 ? (is400 ? s0[1] * 0.4 : (nmL === 'cooper' && s0[0] > 50 ? s0[0] / 1000 : s0[0])) : 0;
+        const min0 = s0 ? (is400 ? (s0[0] > 0 ? (s0[0] * s0[1]) / 60 : 0) : s0[1]) : 0;
+        const isRunLike = ['esteira', 'passadeira', 'corrida', 'corrida continua', 'marcha', 'cooper', 'cardio (20/30min)', 'series 400m'].includes(nmL);
+        const paceTxt = (s0 && dist0 > 0 && min0 > 0 && isRunLike) ? ` · ${fmtPace(dist0, min0 * 60)}` : '';
+        const spd = (s0 && dist0 > 0 && min0 > 0 && ['esteira', 'passadeira', 'bicicleta', 'eliptica', 'corrida', 'corrida continua', 'cooper', 'cardio (20/30min)', 'series 400m'].includes(nmL)) ? ` · ${fm((dist0 * 60) / min0)} km/h` : '';
         o.className = 't-xxs tr t-soft num';
         o.textContent = `Cardio · +${fx(cxp)} XP${paceTxt}${spd}`;
       } else {
@@ -2167,7 +2166,7 @@ function openDraftGuardModal(otherDrafts, incompleteEx) {
     </div>
     <div class="t-xxs t-dim">Como queres guardar?</div>
     <div class="col mt1">
-      ${otherDrafts.length === 1 ? `<button class="b btn-sm btn-full" onclick="document.getElementById('draftGuardModal').remove();finMergeWith('${esc(firstOther.d)}','${esc(mergeTarget)}')">${esc(mergeLabel)}</button>` : ''}
+      ${otherDrafts.length === 1 ? `<button class="b btn-sm btn-full" onclick="document.getElementById('draftGuardModal').remove();finMergeWith('${jsEsc(firstOther.d)}','${jsEsc(mergeTarget)}')">${esc(mergeLabel)}</button>` : ''}
       <button class="${otherDrafts.length === 1 ? 'g' : 'b'} btn-sm btn-full" onclick="document.getElementById('draftGuardModal').remove();finSaveAllDrafts()">💾 Guardar todos os treinos em separado</button>
       <button class="g btn-sm btn-full" onclick="document.getElementById('draftGuardModal').remove();fin({skipOther:true,skipInc:true})">Guardar só ${esc(day)}</button>
       <button class="g btn-xs btn-full" onclick="document.getElementById('draftGuardModal').remove()">Cancelar</button>
@@ -2318,7 +2317,7 @@ function fin(opts) {
 const WD = ['Dom', 'Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb'];
 const fmt = (e, z) => { const c = cd(e.n); return c ? c[2](z[0], z[1]) : `${fm(z[0])} kg × ${z[1]}`; };
 const csvT = () => 'data;dia;exercicio;peso;reps\n' + D.ss.flatMap(s => s.ex.flatMap(e => e.s.map(([w, r]) => [s.d, s.day, e.n, fm(w), r].join(';')))).join('\n');
-const jsonT = () => JSON.stringify({ v: 9, p: D.p, ss: D.ss, ssDel: D.ssDel || {}, races: D.races || [], racesDel: D.racesDel || [], mch: D.mch || {}, cx: D.cx, pm: D.pm, px: D.px, wh: D.wh, duo: D.duo }, null, 1);
+const jsonT = () => JSON.stringify({ v: 10, p: D.p, ss: D.ss, ssDel: D.ssDel || {}, whDel: D.whDel || {}, races: D.races || [], racesDel: D.racesDel || [], mch: D.mch || {}, cx: D.cx, pm: D.pm, px: D.px, wh: D.wh, duo: D.duo }, null, 1);
 
 function dlf(n, t, m) {
   try {
@@ -2342,7 +2341,7 @@ function hEdit(i) {
     const match = baseAndCustom.find(x => nz(x) === nz(e.n));
     const keyName = match || e.n;
     if (!match) tmpEx[day].push(keyName);
-    dr[keyName] = (e.s || []).map(([w, r]) => [w ? String(w).replace('.', ',') : '', r ? (isTimeMinEx(keyName) ? fmtMinInput(r) : String(r)) : '']);
+    dr[keyName] = (e.s || []).map(([w, r]) => [w ? (isTimeWEx(keyName) ? fmtMinInput(w) : String(w).replace('.', ',')) : '', r ? (isTimeMinEx(keyName) ? fmtMinInput(r) : String(r)) : '']);
     if (!dr[keyName].length) dr[keyName] = [['', '']];
   });
   draft[day] = dr;
@@ -2622,6 +2621,7 @@ function raceFinishSubmit(id) {
   const bossBefore = getBossSnapshot(s0);
   r.sec = sec;
   r.together = together;
+  r._ts = Date.now();
   const modal = $('#raceFinModal'); if (modal) modal.remove();
   finalizeCompletedRace(r, s0, bossBefore, false);
 }
@@ -2691,7 +2691,8 @@ async function raceSave() {
     together,
     comboDmg: isEdit && oldR ? (+oldR.comboDmg || 0) : 0,
     pushScheduled: (isEdit && oldR && !dateChanged) ? !!oldR.pushScheduled : false,
-    partnerPushScheduled: (isEdit && oldR && !dateChanged) ? !!oldR.partnerPushScheduled : false
+    partnerPushScheduled: (isEdit && oldR && !dateChanged) ? !!oldR.partnerPushScheduled : false,
+    _ts: Date.now()
   };
 
   if (isEdit) {
@@ -2719,7 +2720,7 @@ async function raceSave() {
         }
       } catch (e) {}
     }
-    invS(); save(); R();
+    invS(); save(); flushCloudNow(); R();
     const daysLeft = dnum(rObj.d) - dnum(td());
     const pushMsg = rObj.pushScheduled ? ' 🔔 Notificação OneSignal agendada para o dia da prova!' : (daysLeft > 29 ? ' 🔔 Notificação será agendada automaticamente a 29 dias da prova.' : '');
     toast(`📅 Prova "${rObj.name}" agendada!${pushMsg}`);
@@ -2925,7 +2926,7 @@ function dc() {
         } else if (target === 'sprints 100m' || target === 'series 400m') {
           const vals = e.s.map(([w]) => +w || 0).filter(x => x > 0);
           v = vals.length ? Math.min(...vals) : 0;
-        } else if (target === 'prancha' || target === 'saltar corda') {
+        } else if (target === 'prancha' || target === 'prancha/abdu' || target === 'saltar corda') {
           v = Math.max(...e.s.map(([, r]) => +r || 0));
         } else if ((target === 'esteira' || target === 'passadeira') && e.s.some(([w]) => +w > 0)) {
           v = e.s.reduce((a, [w]) => a + (+w || 0), 0);
@@ -2956,7 +2957,7 @@ function dc() {
     else if (target === 'cooper') { lbl1 = 'Distância (m)'; unit = 'm'; }
     else if (target === 'box jump') { lbl1 = 'Altura (cm)'; unit = 'cm'; }
     else if (target === 'salto comprimento') { lbl1 = 'Distância (m)'; unit = 'm'; }
-    else if (lowerBetter || target === 'prancha') { lbl1 = 'Tempo (s)'; unit = 's'; }
+    else if (lowerBetter || target === 'prancha' || target === 'prancha/abdu') { lbl1 = 'Tempo (s)'; unit = 's'; }
     else if (target === 'saltar corda') { lbl1 = 'Saltos'; unit = 'saltos'; }
     else if ((target === 'esteira' || target === 'passadeira') && ds.some(d => byDate[d].p1 < 25)) { lbl1 = 'Distância / Tempo'; unit = ''; }
     else { lbl1 = 'Duração (min)'; unit = 'min'; }
@@ -3055,7 +3056,7 @@ function vC() {
             <div class="t-dim t-xxs mt1">${hd ? 'Conquista secreta' : esc(b.d)}</div>
             ${p ? `<div class="t-xxs t-mut mt1 num">${fm(p.cur)} / ${fm(p.max)} ${esc(p.unit)} (${pct}%)</div><div class="ach-prog-track"><div class="ach-prog-fill" style="width:${pct}%"></div></div>` : ''}
             ${u ? `<div class="t-acc t-xxs mt1">${fd(u)}</div>` : ''}
-            ${u && b.title ? `<button class="${isEq ? 'b' : 'g'} btn-xs btn-full mt2" style="padding:3px 6px;font-size:10px" onclick="equipTitle('${esc(b.title)}')">${isEq ? '👑 Equipado' : '🎖️ Equipar « ' + esc(b.title) + ' »'}</button>` : ''}
+            ${u && b.title ? `<button class="${isEq ? 'b' : 'g'} btn-xs btn-full mt2" style="padding:3px 6px;font-size:10px" onclick="equipTitle('${jsEsc(b.title)}')">${isEq ? '👑 Equipado' : '🎖️ Equipar « ' + esc(b.title) + ' »'}</button>` : ''}
           </div>`;
         }).join('')}</div>
       </div>`;
@@ -3106,16 +3107,31 @@ function wCur() {
   const h = (D.wh || []).filter(x => +x.kg > 0).sort((a, b) => a.d < b.d ? -1 : 1);
   if (h.length) D.p.kg = +h[h.length - 1].kg;
 }
-function mergeWh(a, b) {
+function mergeWh(a, b, whDel) {
+  const dm = whDel || {};
   const m = {};
-  (a || []).concat(b || []).forEach(x => { if (x && x.d && +x.kg > 0) m[x.d] = { d: x.d, kg: +x.kg }; });
+  (a || []).concat(b || []).forEach(x => {
+    if (!x || !x.d || !(+x.kg > 0)) return;
+    const xTs = +x._ts || 0, delTs = +dm[x.d] || 0;
+    if (delTs > 0 && xTs <= delTs) return;
+    const prev = m[x.d];
+    if (!prev || xTs >= (+prev._ts || 0)) m[x.d] = { d: x.d, kg: +x.kg, ...(xTs ? { _ts: xTs } : {}) };
+  });
   return Object.values(m).sort((p, q) => p.d < q.d ? -1 : 1);
 }
-function wSet(d, kg) { wInit(); D.wh = mergeWh(D.wh.filter(x => x.d !== d), [{ d, kg: Math.round(kg * 10) / 10 }]); wCur(); }
+function wSet(d, kg) {
+  wInit();
+  D.whDel = D.whDel || {};
+  delete D.whDel[d];
+  D.wh = mergeWh(D.wh.filter(x => x.d !== d), [{ d, kg: Math.round(kg * 10) / 10, _ts: Date.now() }], D.whDel);
+  wCur();
+}
 function wDel(d) {
   if (D.wh.length <= 1) return toast('Tem de ficar pelo menos um registo.');
   if (!confirm('Apagar o registo de peso de ' + fd(d) + '?')) return;
-  D.wh = D.wh.filter(x => x.d !== d); wCur(); save(); R();
+  D.whDel = D.whDel || {};
+  D.whDel[d] = Date.now();
+  D.wh = D.wh.filter(x => x.d !== d); wCur(); save(); flushCloudNow(); R();
 }
 function wAdd() {
   const kg = pn(($('#wk') || {}).value);
@@ -3403,7 +3419,7 @@ function renderAppBg(ts) {
   }
 }
 
-const HA = { cv: null, ctx: null, w: 340, h: 510, pts: [], pulses: [], ptr: { x: -999, y: -999, down: false }, gridOff: 0, mode: 'normal', tick: 0, running: false };
+const HA = { cv: null, ctx: null, w: 340, h: 510, pts: [], pulses: [], ptr: { x: -999, y: -999, down: false }, gridOff: 0, mode: 'normal', tick: 0, running: false, lastFrame: 0 };
 function mkHeroPt(w, h, mode, x, y, burst) {
   const isStr = mode === 'streak', isAtr = mode === 'atrophy', isDl = mode === 'deload';
   const cols = isAtr ? ['#ff4d6d', '#ff8fa3', '#c9184a']
@@ -3436,9 +3452,11 @@ function bindHeroCanvas() {
   cv.addEventListener('pointerleave', () => { HA.ptr.x = -999; HA.ptr.y = -999; HA.ptr.down = false; });
 }
 function initHeroAura() { if (HA.running) return; HA.running = true; requestAnimationFrame(renderHeroAura); }
-function renderHeroAura() {
+function renderHeroAura(ts) {
   requestAnimationFrame(renderHeroAura);
   if (document.hidden || V !== 'h') return;
+  if (ts - HA.lastFrame < 32) return;
+  HA.lastFrame = ts;
   HA.tick++;
   bindHeroCanvas();
   const { ctx, w, h, pts, pulses, ptr, mode } = HA;
@@ -3755,7 +3773,7 @@ function vLootCfg() {
               <span class="loot-pill ${rar.cls}" style="margin-top:0;font-size:10px;padding:2px 6px">${rar.ico} ${rar.label}</span>
               <b class="trunc">${esc(x.name)}</b>
             </span>
-            <button class="g btn-xs btn-sq btn-danger" style="padding:2px 7px" onclick="duoDelLoot('${esc(x.id)}')" title="Remover">✕</button>
+            <button class="g btn-xs btn-sq btn-danger" style="padding:2px 7px" onclick="duoDelLoot('${jsEsc(x.id)}')" title="Remover">✕</button>
           </div>`;
         }).join('')}
         <button class="g btn-xs mt2" onclick="duoResetLootDefaults()">↩ Garantir prémios base</button>
@@ -4050,14 +4068,17 @@ function getMyWeekStats(s) {
   duelSS.forEach(x => (x.ex || []).forEach(e => {
     const n = nz(e.n);
     if (n === 'corrida' || n === 'corrida continua' || n === 'cooper' || n === 'marcha') {
-      (e.s || []).forEach(([w]) => { wkKm += (n === 'cooper' ? (+w || 0) / 1000 : (+w || 0)); });
+      (e.s || []).forEach(([w]) => {
+        const rawW = +w || 0;
+        wkKm += (n === 'cooper' ? (rawW > 50 ? rawW / 1000 : rawW) : rawW);
+      });
     } else if (n === 'series 400m') {
       (e.s || []).forEach(([, r]) => { wkKm += ((+r || 0) * 0.4); });
-    } else if (n === 'lunges') {
-      wkCardioEq += volE(e, swt(x)) + xpE(e, swt(x)) * 15;
+    } else if (n === 'saltar corda') {
+      wkCardioEq += xpE(e, swt(x)) * 10;
     } else if (['esteira', 'passadeira', 'bicicleta', 'eliptica', 'escadas', 'cardio (20/30min)'].includes(n)) {
       (e.s || []).forEach(([w, r]) => {
-        if ((n === 'esteira' || n === 'passadeira') && +w > 0) wkKm += (+w || 0);
+        if ((n === 'esteira' || n === 'passadeira' || n === 'cardio (20/30min)') && +w > 0) wkKm += (+w || 0);
         else wkCardioEq += xpE({ n: e.n, s: [[w, r]] }, swt(x)) * 15;
       });
     }
@@ -4128,13 +4149,8 @@ function fmtEvDet(vol, km, min, withIcon) {
 }
 
 function buildWorkoutEvent(ns, g, s1, ts) {
-  let rKm = 0, rMin = 0;
-  (ns.ex || []).forEach(e => {
-    const n = nz(e.n);
-    if (n === 'corrida' || n === 'corrida continua' || n === 'cooper' || n === 'marcha' || n === 'esteira' || n === 'passadeira') {
-      (e.s || []).forEach(([w, r]) => { rKm += (n === 'cooper' ? (+w || 0) / 1000 : (+w || 0)); rMin += (+r || 0); });
-    }
-  });
+  const rmRun = extractRunMetrics(ns.ex);
+  const rKm = rmRun.km, rMin = rmRun.min;
   return {
     type: 'workout', who: DUO.me, day: ns.day, d: ns.d,
     vol: Math.round(g.v), xp: Math.round(g.x), comboDmg: +ns.comboDmg || 0,
@@ -4223,15 +4239,19 @@ async function duoSendTaunt(kind) {
   duoPoll(true);
 }
 
+let _claimingBoss = false;
 async function duoClaimBoss(wk) {
+  if (_claimingBoss) return;
   const claimKey = wk + '|' + DUO.me;
   if (DUO.claims && DUO.claims[claimKey]) return toast('Já recolheste o baú desta semana!');
+  _claimingBoss = true;
   D.px = (+D.px || 0) + 200;
   DUO.claims = DUO.claims || {};
   DUO.claims[claimKey] = true;
   localStorage.setItem(DUO_KEY, JSON.stringify(DUO));
   D.duo = { url: DUO.url, room: DUO.room, me: DUO.me };
   save();
+  flushCloudNow();
 
   const bIdx = Math.abs(wk) % BOSSES.length;
   const [rawName] = BOSSES[bIdx];
@@ -4270,15 +4290,29 @@ async function duoClaimBoss(wk) {
       } catch (e) {}
 
       revealedLoot = rollBossLoot(poolForRoll, defeatedTier);
-      const trophyObj = {
+      let trophyObj = {
         wk, bossIdx: bIdx, boss: rawName, tier: defeatedTier,
         finisher: existingTrophy ? existingTrophy.finisher : DUO.me,
         d: existingTrophy ? existingTrophy.d : td(),
+        openedBy: DUO.me, openedTs: Date.now(),
         loot: revealedLoot
       };
       await fetch(`${base}/trophies/${wk}.json`, {
         method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(trophyObj)
       });
+      // Releitura de confirmação: se ambos clicaram ao mesmo tempo, adota o prémio que ficou gravado no Firebase
+      await new Promise(r => setTimeout(r, 260));
+      try {
+        const verRes = await fetch(`${base}/trophies/${wk}.json`, { cache: 'no-store' });
+        if (verRes.ok) {
+          const confirmed = await verRes.json();
+          if (confirmed && confirmed.loot && confirmed.loot.name) {
+            trophyObj = confirmed;
+            revealedLoot = confirmed.loot;
+            if (confirmed.openedBy && confirmed.openedBy !== DUO.me) isFirstOpener = false;
+          }
+        }
+      } catch (e) {}
 
       const upRes = await fetch(`${base}/meta/lastBossUpWk.json`);
       const lastUpWk = await upRes.json();
@@ -4304,6 +4338,7 @@ async function duoClaimBoss(wk) {
     ? `🎁 ${DUO.me} abriu o Baú de ${rawName} e desbloqueou uma recompensa ${rar.label.toUpperCase()}! Abre o teu baú na Arena para revelar (+200 XP)!`
     : `🎁 ${DUO.me} também abriu o Baú de ${rawName} (+200 XP) · Vale: ${revealedLoot.name}!`;
 
+  _claimingBoss = false;
   await duoPushWorkout(null, null, S(), { type: 'boss', who: DUO.me, text: evText, d: td(), ts: Date.now() });
   R();
   showLootModal(revealedLoot, rawName, defeatedTier);
@@ -4392,7 +4427,7 @@ function renderFeedPanelHTML() {
     const wdTxt = e.d ? (WD[new Date(e.d + 'T12:00').getDay()] || '') : '';
     const sumDet = fmtEvDet(e.vol, e.km, 0, false);
 
-    return `<details class="feed-wk" ${isOpen ? 'open' : ''} ontoggle="toggleFeedOpen('${esc(tsKey)}', this.open)">
+    return `<details class="feed-wk" ${isOpen ? 'open' : ''} ontoggle="toggleFeedOpen('${jsEsc(tsKey)}', this.open)">
       <summary>
         <span class="trunc"><b>${esc(e.who)}</b> · <b class="t-acc">${esc(e.day)}</b> <span class="t-dim">(${sumDet})</span>${e.pr ? ' 🏅' : ''}</span>
         <span class="row shrink0" style="gap:6px">
@@ -4565,6 +4600,25 @@ async function duoPoll(force) {
     const prevTrophySig = JSON.stringify(DUO.trophies || []);
     const prevVoidSig = JSON.stringify(DUO.tugVoid || {});
     if (peerKey) DUO.peer = players[peerKey];
+
+    // Auto-alinhamento da Arena: se o config.js, a versão ou um sync alteraram o esforço/dano local vs Firebase, publica automaticamente
+    try {
+      const sNow = S(), myNow = getMyWeekStats(sNow), remMe = players[DUO.me];
+      const nowMs = Date.now();
+      const myDiff = !remMe ||
+        +remMe.wk !== myNow.wk ||
+        Math.abs((+remMe.rel || 0) - myNow.rel) > 0.05 ||
+        (+remMe.wkXP || 0) !== myNow.wkXP ||
+        (+remMe.wkTrades || 0) !== myNow.wkTrades ||
+        (+remMe.lv || 0) !== sNow.lv ||
+        (+remMe.stk || 0) !== sNow.stk ||
+        !!remMe.wkHasRace !== !!myNow.wkHasRace ||
+        String(remMe.title || '') !== String(D.p.title || '');
+      if (myDiff && (!DUO._lastAutoPush || (nowMs - DUO._lastAutoPush) > 10000)) {
+        DUO._lastAutoPush = nowMs;
+        duoPushWorkout(null, null, sNow);
+      }
+    } catch (e) {}
 
     DUO.stake = (data.meta && data.meta.stake) || '';
     DUO.hist = data.history || {};
@@ -4751,7 +4805,7 @@ function renderWeeklyBetCard(weekEnded, winnerName, peerName, tugVoided) {
       <div class="row-between"><b class="t-gold t-xs">🏆 Aposta Pendente de Conclusão</b><span class="chip chip-warn">Fim de Semana</span></div>
       <div class="subbox t-xs fw-b">"${esc(b.text)}"</div>
       ${souVencedor
-        ? `<button class="b btn-sm btn-full" onclick="betConfirmSettled('${esc(winnerName)}')">✅ Confirmar que ${esc(outro)} cumpriu a aposta</button>
+        ? `<button class="b btn-sm btn-full" onclick="betConfirmSettled('${jsEsc(winnerName)}')">✅ Confirmar que ${esc(outro)} cumpriu a aposta</button>
            <div class="t-xxs t-dim tc">Só depois de confirmares abre espaço para a próxima aposta.</div>`
         : `<div class="subbox t-xs t-gold tc">⏳ À espera que <b>${esc(winnerName === 'Empate' ? outro : winnerName)}</b> confirme que cumpriste a aposta.</div>`
       }
@@ -5162,7 +5216,11 @@ function mergeRaces(a, b, delArr) {
     if (r.id && delSet.has(r.id)) return;
     const k = r.id || (r.d + '|' + nz(r.name) + '|' + r.km);
     const prev = m.get(k);
-    if (!prev || ((+r.sec > 0) && !(+prev.sec > 0))) m.set(k, r);
+    if (!prev) { m.set(k, r); return; }
+    const rTs = +r._ts || 0, pTs = +prev._ts || 0;
+    if (rTs && pTs && rTs !== pTs) { if (rTs > pTs) m.set(k, r); return; }
+    if (rTs && !pTs) { m.set(k, r); return; }
+    if ((+r.sec > 0) && !(+prev.sec > 0)) m.set(k, r);
   });
   return [...m.values()].sort((p, q) => (p.d || '') < (q.d || '') ? -1 : 1);
 }
@@ -5249,34 +5307,45 @@ function mergeSS(a, b, delMap) {
 function smartMergeObjects(rd, L) {
   const rt = +rd.ts || 0, lt = +L.ts || 0;
   const ssDel = mergeDelMap(rd.ssDel, L.ssDel);
+  const whDel = mergeDelMap(rd.whDel, L.whDel);
   const racesDel = [...new Set([...(rd.racesDel || []), ...(L.racesDel || [])])];
   const mergedSS = mergeSS(rd.ss || [], L.ss || [], ssDel);
   const mergedRaces = mergeRaces(rd.races, L.races, racesDel);
   const pOut = Object.assign({}, lt >= rt ? rd.p : L.p, lt >= rt ? L.p : rd.p);
   return {
     ...rd,
-    ...(lt >= rt ? { px: L.px, pm: L.pm, dlw: L.dlw || rd.dlw, dls: L.dls || rd.dls, duo: (L.duo && L.duo.url) ? L.duo : rd.duo } : {}),
+    ...(lt >= rt ? { pm: L.pm, dlw: L.dlw || rd.dlw, dls: L.dls || rd.dls, duo: (L.duo && L.duo.url) ? L.duo : rd.duo } : {}),
+    px: Math.max(+rd.px || 0, +L.px || 0),
     p: pOut,
     ss: mergedSS,
     ssDel,
+    whDel,
     races: mergedRaces,
     racesDel,
     mch: mergeMch(rd.mch, L.mch),
     cx: mergeCx(rd.cx, L.cx),
     u: mergeU(rd.u, L.u),
-    wh: mergeWh(rd.wh, L.wh)
+    wh: mergeWh(rd.wh, L.wh, whDel)
   };
 }
-function replaceD(o) {
+function replaceD(o, preserveEdit) {
+  const prevEdit = (preserveEdit && editIdx >= 0 && D.ss[editIdx]) ? { _id: D.ss[editIdx]._id, d: D.ss[editIdx].d, day: D.ss[editIdx].day } : null;
+  const prevRaceEdit = preserveEdit ? raceEditId : '';
   editIdx = -1; raceEditId = '';
   Object.keys(D).forEach(k => delete D[k]);
-  Object.assign(D, { p: {}, ss: [], ssDel: {}, cx: {}, u: {}, races: [], racesDel: [], mch: {} }, o);
+  Object.assign(D, { p: {}, ss: [], ssDel: {}, wh: [], whDel: {}, cx: {}, u: {}, races: [], racesDel: [], mch: {} }, o);
   if (!Array.isArray(D.races)) D.races = [];
   if (!Array.isArray(D.racesDel)) D.racesDel = [];
   if (!D.ssDel || typeof D.ssDel !== 'object') D.ssDel = {};
+  if (!D.whDel || typeof D.whDel !== 'object') D.whDel = {};
   if (!D.mch || typeof D.mch !== 'object') D.mch = {};
   if (D.duo && D.duo.url) { DUO = Object.assign(DUO, D.duo); localStorage.setItem(DUO_KEY, JSON.stringify(DUO)); }
-  srt(); wInit(); CL.h = dh(); saveLocal();
+  srt(); wInit();
+  if (prevEdit) {
+    editIdx = D.ss.findIndex(s => (prevEdit._id && s._id === prevEdit._id) || (s.d === prevEdit.d && s.day === prevEdit.day));
+  }
+  if (prevRaceEdit && D.races.some(r => r.id === prevRaceEdit)) raceEditId = prevRaceEdit;
+  CL.h = dh(); saveLocal();
 }
 function applyMergedRemote(rd, sourceLabel) {
   const localHash = dh();
@@ -5290,7 +5359,7 @@ function applyMergedRemote(rd, sourceLabel) {
   }
   // Local vazio e remoto com dados -> recebe diretamente
   if (!ln && !(D.races || []).length && (rn || (rd.races || []).length)) {
-    replaceD(rd);
+    replaceD(rd, true);
     chk();
     toast('☁️ Dados recebidos (' + sourceLabel + ')');
     if (V !== 't') { R(); onOpen(); }
@@ -5311,7 +5380,7 @@ function applyMergedRemote(rd, sourceLabel) {
   if (localChanged) {
     pushAutoBk('Antes de sincronizar (' + sourceLabel + ')');
     const prevN = D.ss.length;
-    replaceD(merged);
+    replaceD(merged, true);
     chk();
     D.ts = Math.max(+D.ts || 0, +rd.ts || 0, Date.now());
     CL.h = dh();
@@ -5354,7 +5423,10 @@ async function cloudPullInner() {
     CL.dirty = false;
     lss(P.gBaseKey, String(D.ts || 0));
   }
-  if (res.localChanged && typeof fbCloudPush === 'function') fbCloudPush();
+  if (res.localChanged) {
+    if (typeof fbCloudPush === 'function') fbCloudPush();
+    duoPushWorkout(null, null, S());
+  }
   lss(lk, '1');
 }
 async function doPushInner() {
@@ -5474,15 +5546,6 @@ function cloudInit() {
     if (CL.tok) startSync();
   });
   window.addEventListener('pagehide', () => flushFbKeepalive());
-  document.addEventListener('visibilitychange', () => {
-    if (document.hidden) {
-      flushFbKeepalive();
-    } else {
-      if (DUO.url && fbSyncEnabled()) fbCloudPull(false);
-      if (CL.tok && Date.now() <= CL.exp - 180000) cloudPoll();
-      else if (lsg(P.gAccKey)) gSilentRefresh();
-    }
-  });
   if (!okId) { setSt('off'); return; }
   const go = n => {
     if (window.google && google.accounts && google.accounts.oauth2) {
@@ -5634,9 +5697,9 @@ async function fbCloudPullInner(manual) {
       CL.fbH = dh();
       lss(FB_BASE_KEY, String(Math.max(+rd.ts || 0, +D.ts || 0)));
     }
-    if (mRes.localChanged && CL.tok && CL.ready) {
-      CL.dirty = true;
-      cloudPush();
+    if (mRes.localChanged) {
+      if (CL.tok && CL.ready) { CL.dirty = true; cloudPush(); }
+      duoPushWorkout(null, null, S());
     }
     CL.fbLastTs = Date.now();
     if (manual) toast(`⚡ Sincronizado! Local: ${D.ss.length} · Firebase: ${CL.fbCount ?? D.ss.length} treinos`);
@@ -5736,7 +5799,10 @@ function restoreBk(idx) {
     const restored = JSON.parse(JSON.stringify(item.data));
     const nowTs = Date.now();
     restored.ssDel = {};
+    restored.whDel = {};
     (restored.ss || []).forEach(s => { if (s) s._ts = Math.max(+s._ts || 0, nowTs); });
+    (restored.wh || []).forEach(w => { if (w) w._ts = Math.max(+w._ts || 0, nowTs); });
+    (restored.races || []).forEach(r => { if (r) r._ts = Math.max(+r._ts || 0, nowTs); });
     replaceD(restored);
     D.ts = nowTs;
     save();
@@ -5765,7 +5831,7 @@ function vBkHistHtml() {
 }
 
 const out = t => { $('#io').value = t; $('#io').select(); };
-const xj = () => out(JSON.stringify({ v: 9, p: D.p, ss: D.ss, ssDel: D.ssDel || {}, races: D.races || [], racesDel: D.racesDel || [], mch: D.mch || {}, cx: D.cx, pm: D.pm, px: D.px, wh: D.wh, duo: D.duo }));
+const xj = () => out(JSON.stringify({ v: 10, p: D.p, ss: D.ss, ssDel: D.ssDel || {}, whDel: D.whDel || {}, races: D.races || [], racesDel: D.racesDel || [], mch: D.mch || {}, cx: D.cx, pm: D.pm, px: D.px, wh: D.wh, duo: D.duo }));
 const xc = () => out('data;dia;exercicio;peso;reps\n' + D.ss.flatMap(s => s.ex.flatMap(e => e.s.map(([w, r]) => [s.d, s.day, e.n, fm(w), r].join(';')))).join('\n'));
 const cp = () => { const t = $('#io'); t.select(); try { navigator.clipboard.writeText(t.value).catch(() => document.execCommand('copy')); } catch (e) { document.execCommand('copy'); } toast('Copiado'); };
 const fl = i => { const r = new FileReader(); r.onload = () => imp(r.result); r.readAsText(i.files[0]); };
@@ -5787,7 +5853,8 @@ function imp(t) {
       if (Array.isArray(o.racesDel)) D.racesDel = [...new Set([...(D.racesDel || []), ...o.racesDel])];
       if (o.mch) D.mch = mergeMch(D.mch, o.mch);
       if (o.p && !D.p.kg) D.p = o.p;
-      if (o.wh) D.wh = mergeWh(D.wh, o.wh);
+      if (o.whDel) D.whDel = mergeDelMap(D.whDel, o.whDel);
+      if (o.wh) D.wh = mergeWh(D.wh, o.wh.map(x => Object.assign({}, x, { _ts: Math.max(+x._ts || 0, nowTs) })), {});
       if (o.pm && !D.pm) D.pm = o.pm;
       if (o.px && !D.px) D.px = o.px;
       Object.entries(o.cx || {}).forEach(([k, v]) => D.cx[k] = [...new Set([...(D.cx[k] || []), ...v])]);
@@ -5799,7 +5866,7 @@ function imp(t) {
         if (!/^\d/.test(c[0])) return;
         let d = c[0];
         if (d.includes('/')) { const [a, b, y] = d.split('/'); d = `${y.length === 2 ? '20' + y : y}-${b.padStart(2, '0')}-${a.padStart(2, '0')}`; }
-        const dia = dn(c[1]), n = c[2], w = pn(c[3]), rp = parseR(n, c[4]);
+        const dia = dn(c[1]), n = c[2], w = parseW(n, c[3]), rp = parseR(n, c[4]);
         if (!n || !rp) return;
         const k = d + '|' + dia;
         g[k] = g[k] || { d, day: dia, ex: {} };
@@ -5839,9 +5906,15 @@ async function forceRefreshApp() {
 
 function rz() {
   if (!rs) { rs = 1; return toast('Clica outra vez para apagar tudo.'); }
+  pushAutoBk('Antes de apagar todos os dados');
   editIdx = -1; raceEditId = '';
-  D = { p: {}, ss: [], ssDel: {}, cx: {}, u: {}, races: [], racesDel: [], mch: {} };
-  save(); rs = 0; R();
+  const keepDuo = (DUO && DUO.url) ? { url: DUO.url, room: DUO.room, me: DUO.me } : undefined;
+  D = { p: Object.assign({}, P.defaultProfile), ss: [], ssDel: {}, wh: [], whDel: {}, cx: {}, u: {}, races: [], racesDel: [], mch: {}, ts: Date.now(), ...(keepDuo ? { duo: keepDuo } : {}) };
+  save();
+  flushCloudNow();
+  duoPushWorkout(null, null, S());
+  rs = 0; R();
+  toast('Dados limpos (cópia local guardada em Cópias automáticas).');
 }
 
 function vDados() {
@@ -6071,8 +6144,13 @@ function boot() {
     if (n && (V === 'h' || V === 'd')) R();
   }).catch(() => {});
   document.addEventListener('visibilitychange', () => {
-    if (!document.hidden) {
+    if (document.hidden) {
+      flushFbKeepalive();
+    } else {
       onOpen();
+      if (DUO.url && fbSyncEnabled()) fbCloudPull(false);
+      if (CL.tok && Date.now() <= CL.exp - 180000) cloudPoll();
+      else if (lsg(P.gAccKey)) gSilentRefresh();
       duoPoll(true);
       checkPendingRacePushes();
       if (restSec > 0) { updateRestUI(); reqWakeLock(); }

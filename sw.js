@@ -1,10 +1,10 @@
 /* ==========================================================================
-   GYM RPG v5.6 — Service Worker Partilhado (João & Midina)
+   GYM RPG v5.7 — Service Worker Partilhado (João & Midina)
    Exatamente igual nos dois repositórios (GYM-RPG e GYM-RPG-Lov).
-   Isola a cache automaticamente por repositório e evita bloqueio HTTP cache.
+   Isola a cache por repositório, evita entradas duplicadas e bloqueio HTTP cache.
    ========================================================================== */
 
-const VERSION = 'v5.6';
+const VERSION = 'v5.7';
 
 function getCachePrefix() {
   try {
@@ -29,7 +29,12 @@ self.addEventListener('install', event => {
   const cacheName = getCachePrefix() + VERSION;
   event.waitUntil(
     caches.open(cacheName)
-      .then(cache => Promise.all(CORE_ASSETS.map(u => cache.add(new Request(u, { cache: 'no-cache' })).catch(() => {}))))
+      .then(cache => Promise.all(CORE_ASSETS.map(u => {
+        const abs = new URL(u, self.registration.scope).href;
+        return fetch(abs, { cache: 'no-cache' })
+          .then(res => (res && res.ok && res.status === 200) ? cache.put(abs, res) : null)
+          .catch(() => {});
+      })))
       .then(() => self.skipWaiting())
       .catch(() => self.skipWaiting())
   );
@@ -78,18 +83,19 @@ self.addEventListener('fetch', event => {
     url.pathname.endsWith('/')
   );
 
-  // Código (HTML/CSS/JS/JSON): Rede sem HTTP cache (no-cache) -> fallback Cache offline
+  // Código (HTML/CSS/JS/JSON): Rede sem HTTP cache -> guarda chave limpa sem ?v= -> fallback offline
   if (isCoreFile) {
+    const cleanUrl = url.origin + url.pathname;
     event.respondWith(
-      fetch(req, { cache: 'no-cache' })
+      fetch(req.url, { cache: 'no-cache' })
         .then(res => {
           if (res && res.ok && res.status === 200) {
             const copy = res.clone();
-            caches.open(cacheName).then(c => c.put(req, copy)).catch(() => {});
+            caches.open(cacheName).then(c => c.put(cleanUrl, copy)).catch(() => {});
           }
           return res;
         })
-        .catch(() => caches.match(req, { ignoreSearch: true }).then(cached => cached || (req.mode === 'navigate' ? caches.match('./index.html') : undefined)))
+        .catch(() => caches.match(cleanUrl).then(cached => cached || (req.mode === 'navigate' ? caches.match(new URL('./index.html', self.registration.scope).href) : undefined)))
     );
     return;
   }

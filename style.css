@@ -1,5 +1,5 @@
 /* ==========================================================================
-   GYM RPG v4.9 — Unified Design System (João & Midina)
+   GYM RPG v5.7 — Unified Design System (João & Midina)
    Partilhado entre os dois repositórios · Tema controlado por [data-theme]
    ========================================================================== */
 
@@ -610,31 +610,6 @@ h1, h2, h3, .hud-font, .ar-boss-name, .hero-lv {
 
 .day-btn-wide {
   grid-column: 1 / -1;
-}
-
-.rest-bar {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  padding: 9px 12px;
-  border-radius: 14px;
-  background: var(--bg-surface);
-  border: 1px solid var(--border);
-}
-
-.rest-bar.active {
-  border-color: var(--border-hi);
-  background: rgba(var(--accent-rgb), 0.08);
-}
-
-.rest-time {
-  font-family: 'Chakra Petch', sans-serif;
-  font-size: 20px;
-  font-weight: 700;
-  color: var(--accent);
-  font-variant-numeric: tabular-nums;
-  min-width: 58px;
 }
 
 .set-head {
