@@ -39,9 +39,9 @@ window.PROFILE = {
   hasProvas: false,
   specialCardioXP: false,
 
-  // Multiplicadores da Arena (Cabo de Guerra — mantém a vantagem de equilíbrio)
-  kmMult: 500,
-  relBoost: 1.35,
+  // Multiplicadores da Arena (Cabo de Guerra — vantagem proporcional 7,5× igual à corrida)
+  kmMult: 150,
+  relBoost: 4.5,
   tugBounds: [20, 80],
 
   // Missões da Semana
