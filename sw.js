@@ -1,10 +1,10 @@
 /* ==========================================================================
-   GYM RPG v4.0 — Service Worker Partilhado (João & Midina)
+   GYM RPG v5.6 — Service Worker Partilhado (João & Midina)
    Exatamente igual nos dois repositórios (GYM-RPG e GYM-RPG-Lov).
-   Isola a cache automaticamente por repositório para nunca haver conflitos.
+   Isola a cache automaticamente por repositório e evita bloqueio HTTP cache.
    ========================================================================== */
 
-const VERSION = 'v4.0';
+const VERSION = 'v5.6';
 
 function getCachePrefix() {
   try {
@@ -25,18 +25,16 @@ const CORE_ASSETS = [
   './icon-192.png'
 ];
 
-// 1. Instalação: guarda logo os ficheiros essenciais para funcionar offline
 self.addEventListener('install', event => {
   const cacheName = getCachePrefix() + VERSION;
   event.waitUntil(
     caches.open(cacheName)
-      .then(cache => cache.addAll(CORE_ASSETS))
+      .then(cache => Promise.all(CORE_ASSETS.map(u => cache.add(new Request(u, { cache: 'no-cache' })).catch(() => {}))))
       .then(() => self.skipWaiting())
       .catch(() => self.skipWaiting())
   );
 });
 
-// 2. Ativação: apaga apenas caches antigas DESTE repositório (não mexe no outro jogo)
 self.addEventListener('activate', event => {
   const prefix = getCachePrefix();
   const current = prefix + VERSION;
@@ -51,22 +49,18 @@ self.addEventListener('activate', event => {
   );
 });
 
-// 3. Interceção de pedidos
 self.addEventListener('fetch', event => {
   const req = event.request;
-
-  // Ignora pedidos que não sejam GET ou pedidos de vídeo com Range (evita bugs em MP4/iOS)
   if (req.method !== 'GET' || req.headers.has('range')) return;
 
   const url = new URL(req.url);
   if (url.protocol !== 'http:' && url.protocol !== 'https:') return;
 
-  // Nunca intercetar APIs dinâmicas, Push, Firebase, Google ou vídeos MP4
   const host = url.hostname;
   if (
     host.includes('firebaseio.com') ||
     host.includes('firebasedatabase.app') ||
-    host.includes('googleapis.com') && !host.includes('fonts.googleapis.com') ||
+    (host.includes('googleapis.com') && !host.includes('fonts.googleapis.com')) ||
     host.includes('accounts.google.com') ||
     host.includes('onesignal.com') ||
     host.includes('workers.dev') ||
@@ -84,11 +78,10 @@ self.addEventListener('fetch', event => {
     url.pathname.endsWith('/')
   );
 
-  // Ficheiros de código (HTML/CSS/JS/JSON): Rede primeiro → fallback para Cache se offline
-  // Garante que vês logo as atualizações do GitHub sem ficares preso em versões antigas
+  // Código (HTML/CSS/JS/JSON): Rede sem HTTP cache (no-cache) -> fallback Cache offline
   if (isCoreFile) {
     event.respondWith(
-      fetch(req)
+      fetch(req, { cache: 'no-cache' })
         .then(res => {
           if (res && res.ok && res.status === 200) {
             const copy = res.clone();
@@ -96,12 +89,12 @@ self.addEventListener('fetch', event => {
           }
           return res;
         })
-        .catch(() => caches.match(req).then(cached => cached || (req.mode === 'navigate' ? caches.match('./index.html') : undefined)))
+        .catch(() => caches.match(req, { ignoreSearch: true }).then(cached => cached || (req.mode === 'navigate' ? caches.match('./index.html') : undefined)))
     );
     return;
   }
 
-  // Imagens (avatares, bosses, ícones), fontes e Chart.js: Cache primeiro → Rede em segundo plano
+  // Imagens, fontes e Chart.js: Cache primeiro -> Rede em segundo plano
   const isStaticAsset =
     (isSameOrigin && /\.(png|jpg|jpeg|webp|svg|ico)(\?|$)/i.test(url.pathname)) ||
     host === 'fonts.googleapis.com' ||

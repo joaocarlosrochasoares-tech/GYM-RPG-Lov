@@ -39,9 +39,9 @@ window.PROFILE = {
   hasProvas: false,
   specialCardioXP: false,
 
-  // Multiplicadores da Arena (Cabo de Guerra — vantagem proporcional 7,5× igual à corrida)
-  kmMult: 150,
-  relBoost: 4.5,
+  // Multiplicadores da Arena (Cabo de Guerra — musculação 4,5× e corrida 7,5×)
+  kmMult: 250,
+  relBoost: 2.7,
   tugBounds: [20, 80],
 
   // Missões da Semana

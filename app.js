@@ -1,5 +1,5 @@
 /* ==========================================================================
-   GYM RPG v5.5 — Motor Partilhado (João & Midina)
+   GYM RPG v5.6 — Motor Partilhado (João & Midina)
    Lê toda a configuração específica a partir de window.PROFILE (config.js)
    ========================================================================== */
 'use strict';
@@ -18,7 +18,7 @@ const LG = P.legacyDays || {};
 const PL = P.plans;
 const RK2 = P.ranks;
 const EMB = 'embutido';
-const APP_VER = 'v5.5';
+const APP_VER = 'v5.6';
 
 const dn = v => {
   const q = nz(String(v || '')).replace(/\s/g, '');
@@ -2208,6 +2208,7 @@ function commitWorkoutSession(saveDay, dVal, ex, isEdit, oldS, silentModal) {
   const bossBefore = !isEdit ? getBossSnapshot(s0) : null;
   const nowTs = Date.now();
   const ns = {
+    _id: (isEdit && oldS && oldS._id) ? oldS._id : ('s_' + nowTs + '_' + Math.random().toString(36).slice(2, 6)),
     d: dVal,
     day: saveDay,
     ex,
@@ -2216,11 +2217,15 @@ function commitWorkoutSession(saveDay, dVal, ex, isEdit, oldS, silentModal) {
     _evTs: (isEdit && oldS && oldS._evTs) ? oldS._evTs : nowTs
   };
   if (isEdit && oldS && oldS.comboDmg) ns.comboDmg = oldS.comboDmg;
+  D.ssDel = D.ssDel || {};
   if (isEdit && editIdx >= 0) {
+    if (oldS && !oldS._id && (oldS.d !== dVal || oldS.day !== saveDay)) {
+      D.ssDel[oldS.d + '|' + oldS.day] = nowTs;
+    }
     D.ss.splice(editIdx, 1);
     editIdx = -1;
   }
-  D.ssDel = D.ssDel || {};
+  delete D.ssDel[ns._id];
   delete D.ssDel[dVal + '|' + saveDay];
 
   D.ss.push(ns); srt();
@@ -2246,6 +2251,7 @@ function commitWorkoutSession(saveDay, dVal, ex, isEdit, oldS, silentModal) {
   if (typeof heroPulse === 'function') heroPulse();
   if (stg(s1.lv)[0] > stg(s0.lv)[0]) face = 'video';
   D.lv = s1.lv; save();
+  flushCloudNow();
 
   if (isEdit) {
     duoUpdateEditedWorkout(ns, g, s1, oldS).then(() => duoPoll(true));
@@ -2364,12 +2370,16 @@ function hDel(i, b) {
   if (hdi !== i) { hdi = i; b.textContent = 'Toca outra vez para apagar'; return; }
   const rem = D.ss[i];
   if (rem && rem.d && rem.day) {
+    pushAutoBk('Antes de apagar treino (' + rem.day + ')');
     D.ssDel = D.ssDel || {};
-    D.ssDel[rem.d + '|' + rem.day] = Date.now();
+    const delTs = Date.now();
+    if (rem._id) D.ssDel[rem._id] = delTs;
+    else D.ssDel[rem.d + '|' + rem.day] = delTs;
   }
   if (editIdx === i) editIdx = -1;
   else if (editIdx > i) editIdx--;
   D.ss.splice(i, 1); hdi = -1; invS(); D.lv = S().lv; save();
+  flushCloudNow();
   duoPushWorkout(null, null, S()).then(() => duoPoll(true));
   toast('Treino apagado e Arena sincronizada'); R();
 }
@@ -2558,6 +2568,7 @@ function finalizeCompletedRace(rObj, s0, bossBefore, wasAlreadyCompleted) {
   if (stg(s1.lv)[0] > stg(s0.lv)[0]) face = 'video';
   D.lv = s1.lv;
   save();
+  flushCloudNow();
 
   if (wasAlreadyCompleted) {
     duoPushWorkout(null, null, s1).then(() => duoPoll(true));
@@ -2644,6 +2655,7 @@ function raceDel(id) {
   invS();
   D.lv = S().lv;
   save();
+  flushCloudNow();
   duoPushWorkout(null, null, S()).then(() => duoPoll(true));
   toast('Prova removida e Arena sincronizada');
   R();
@@ -3304,7 +3316,7 @@ function rvChk() {
   const wk = wkn(dnum(td()));
   if (D.rv === wk) return;
   const has = D.ss.some(x => wkn(dnum(x.d)) === wk - 1);
-  D.rv = wk; save();
+  D.rv = wk; saveLocal();
   if (has) setTimeout(() => toast('📅 O resumo da semana passada está pronto em Progresso → Resumo.'), 1200);
 }
 
@@ -5107,11 +5119,12 @@ function setArenaSub(mode) {
   $('#arFeedPanel').style.display = mode === 'feed' ? 'block' : 'none';
 }
 
-/* ===== SECÇÃO 5: DADOS, CLOUD & CONFIGURAÇÕES ===== */
+/* ===== SECÇÃO 5: DADOS, CLOUD & CONFIGURAÇÕES (v5.6 — Sync Anti-Perda com Mutex & Merge Bidirecional) ===== */
 var CL = {
   ready: false, dirty: false, t: null, h: '', st: 'off', msg: '', tok: '', exp: 0, email: '',
-  tc: null, fid: '', mt: '', pl: null, rt: null, silent: false, lastSilentTs: 0,
-  fbReady: false, fbDirty: false, fbOk: false, fbSyncing: false, fbT: null, fbH: '', fbLastTs: 0
+  tc: null, fid: '', mt: '', pl: null, rt: null, silent: false, lastSilentTs: 0, gCount: null,
+  fbReady: false, fbDirty: false, fbOk: false, fbSyncing: false, fbT: null, fbH: '', fbLastTs: 0, fbCount: null,
+  fbPl: null, _lock: Promise.resolve()
 };
 const lsg = k => { try { return localStorage.getItem(k); } catch (e) { return null; } };
 const lss = (k, v) => { try { localStorage.setItem(k, v); } catch (e) {} };
@@ -5121,7 +5134,16 @@ const okId = /^[\w.-]+\.apps\.googleusercontent\.com$/.test(CLIENT_ID) && !/SEU-
 const GSC = 'https://www.googleapis.com/auth/drive.appdata https://www.googleapis.com/auth/userinfo.email';
 const GA = 'https://www.googleapis.com/';
 
-function dh() { return JSON.stringify(D, (k, v) => k === 'ts' || k === 'al' || k === 'lv' || k === 'bk' || k === 'rv' ? undefined : v); }
+function runSyncTask(fn) {
+  const next = CL._lock.then(fn, fn);
+  CL._lock = next.catch(() => {});
+  return next;
+}
+
+function dhObj(o) {
+  return JSON.stringify(o || {}, (k, v) => (k === 'ts' || k === 'al' || k === 'lv' || k === 'bk' || k === 'rv' || k === 'profile' || k === 'v') ? undefined : v);
+}
+function dh() { return dhObj(D); }
 function saveLocal() { lss(KEY, JSON.stringify(D)); }
 function setSt(st, msg) { CL.st = st; CL.msg = msg || ''; renderTopbar(); if (V === 'd') R(); }
 function mergeDelMap(a, b) {
@@ -5164,65 +5186,80 @@ function sessionRichness(s) {
   const ex = (s && s.ex) || [];
   return ex.length * 100 + ex.reduce((a, e) => a + ((e && e.s) || []).length, 0);
 }
+function legacyExSig(s) {
+  return ((s && s.ex) || []).map(e => nz(e.n) + ':' + ((e && e.s) || []).map(([w, r]) => w + 'x' + r).join(',')).join(';');
+}
+function sessionMergeKey(s, seenLegacy) {
+  if (s && s._id) return s._id;
+  const base = s.d + '|' + s.day;
+  if (!seenLegacy) return base;
+  if (!seenLegacy.has(base)) { seenLegacy.add(base); return base; }
+  return base + '|' + legacyExSig(s);
+}
+function isSessionDeleted(s, k, dm) {
+  if (!dm) return false;
+  const sTs = +s._ts || 0;
+  const d1 = (s._id && +dm[s._id]) || 0;
+  const d2 = (!s._id && +dm[s.d + '|' + s.day]) || 0;
+  const d3 = +dm[k] || 0;
+  const delTs = Math.max(d1, d2, d3);
+  return delTs > 0 && sTs <= delTs;
+}
 function mergeSS(a, b, delMap) {
   const dm = delMap || {};
   const map = new Map();
-  const put = (s, preferOnTie) => {
-    if (!s || !s.d || !s.day) return;
-    const k = s.d + '|' + s.day;
-    const delTs = +dm[k] || 0;
-    const sTs = +s._ts || 0;
-    // Só omite se foi explicitamente apagado depois desta versão ter sido criada
-    if (delTs > 0 && sTs <= delTs) return;
-    const prev = map.get(k);
-    if (!prev) { map.set(k, s); return; }
-    const pTs = +prev._ts || 0;
-    if (sTs && pTs && sTs !== pTs) {
-      if (sTs > pTs) map.set(k, s);
-      return;
+  const idByLegacy = new Map();
+  (a || []).concat(b || []).forEach(s => {
+    if (s && s._id && s.d && s.day && +s._ts > 0) {
+      const lk = s.d + '|' + s.day;
+      const cur = idByLegacy.get(lk);
+      if (!cur || +s._ts > +cur._ts) idByLegacy.set(lk, s);
     }
-    const rNew = sessionRichness(s), rPrev = sessionRichness(prev);
-    if (rNew > rPrev) map.set(k, s);
-    else if (rNew === rPrev && preferOnTie) map.set(k, s);
+  });
+  const putList = (list, preferOnTie) => {
+    const seenLegacy = new Set();
+    (list || []).forEach(s => {
+      if (!s || !s.d || !s.day) return;
+      let k = sessionMergeKey(s, seenLegacy);
+      if (!s._id) {
+        const upgraded = idByLegacy.get(s.d + '|' + s.day);
+        if (upgraded && (+upgraded._ts || 0) > (+s._ts || 0) && k === (s.d + '|' + s.day)) {
+          k = upgraded._id;
+        }
+      }
+      if (isSessionDeleted(s, k, dm)) return;
+      const prev = map.get(k);
+      if (!prev) { map.set(k, s); return; }
+      const sTs = +s._ts || 0, pTs = +prev._ts || 0;
+      if (sTs && pTs && sTs !== pTs) {
+        if (sTs > pTs) map.set(k, s);
+        return;
+      }
+      if (sTs && !pTs) { map.set(k, s); return; }
+      if (!sTs && pTs) return;
+      const rNew = sessionRichness(s), rPrev = sessionRichness(prev);
+      if (rNew > rPrev) map.set(k, s);
+      else if (rNew === rPrev && preferOnTie) map.set(k, s);
+    });
   };
-  (a || []).forEach(s => put(s, false));
-  (b || []).forEach(s => put(s, true));
-  return [...map.values()].sort((p, q) => p.d < q.d ? -1 : p.d > q.d ? 1 : 0);
-}
-function hasUnsyncedLocalData(rd, local) {
-  const rDel = (rd && rd.ssDel) || {};
-  const rMap = new Map();
-  ((rd && rd.ss) || []).forEach(s => { if (s && s.d && s.day) rMap.set(s.d + '|' + s.day, s); });
-  for (const ls of ((local && local.ss) || [])) {
-    if (!ls || !ls.d || !ls.day) continue;
-    const k = ls.d + '|' + ls.day;
-    const delTs = +rDel[k] || 0;
-    if (delTs > 0 && (+ls._ts || 0) <= delTs) continue;
-    const rs = rMap.get(k);
-    if (!rs) return true;
-    if ((+ls._ts || 0) > (+rs._ts || 0)) return true;
-    if (!(+ls._ts) && !(+rs._ts) && sessionRichness(ls) > sessionRichness(rs)) return true;
-  }
-  const rRaceDel = new Set((rd && rd.racesDel) || []);
-  const rRaceKeys = new Set(((rd && rd.races) || []).map(r => r.id || (r.d + '|' + nz(r.name) + '|' + r.km)));
-  for (const lr of ((local && local.races) || [])) {
-    if (!lr || !lr.d || !lr.name) continue;
-    if (lr.id && rRaceDel.has(lr.id)) continue;
-    const rk = lr.id || (lr.d + '|' + nz(lr.name) + '|' + lr.km);
-    if (!rRaceKeys.has(rk)) return true;
-  }
-  return false;
+  putList(a, false);
+  putList(b, true);
+  return [...map.values()].sort((p, q) => p.d < q.d ? -1 : p.d > q.d ? 1 : ((+p._ts || 0) - (+q._ts || 0)));
 }
 function smartMergeObjects(rd, L) {
   const rt = +rd.ts || 0, lt = +L.ts || 0;
   const ssDel = mergeDelMap(rd.ssDel, L.ssDel);
   const racesDel = [...new Set([...(rd.racesDel || []), ...(L.racesDel || [])])];
+  const mergedSS = mergeSS(rd.ss || [], L.ss || [], ssDel);
+  const mergedRaces = mergeRaces(rd.races, L.races, racesDel);
+  const pOut = Object.assign({}, lt >= rt ? rd.p : L.p, lt >= rt ? L.p : rd.p);
   return {
     ...rd,
-    ...(lt > rt ? { p: L.p, px: L.px, pm: L.pm } : {}),
-    ss: mergeSS(rd.ss || [], L.ss || [], ssDel),
+    ...(lt >= rt ? { px: L.px, pm: L.pm, dlw: L.dlw || rd.dlw, dls: L.dls || rd.dls, duo: (L.duo && L.duo.url) ? L.duo : rd.duo } : {}),
+    p: pOut,
+    ss: mergedSS,
     ssDel,
-    races: mergeRaces(rd.races, L.races, racesDel),
+    races: mergedRaces,
     racesDel,
     mch: mergeMch(rd.mch, L.mch),
     cx: mergeCx(rd.cx, L.cx),
@@ -5241,11 +5278,50 @@ function replaceD(o) {
   if (D.duo && D.duo.url) { DUO = Object.assign(DUO, D.duo); localStorage.setItem(DUO_KEY, JSON.stringify(DUO)); }
   srt(); wInit(); CL.h = dh(); saveLocal();
 }
-function applyRemote(rd, why) {
-  if (!(rd.ss || []).length && D.ss.length) { CL.dirty = true; return; }
-  pushAutoBk(why || 'Antes de sincronizar');
-  replaceD(rd); chk(); toast('☁️ ' + why);
-  if (V !== 't') { R(); onOpen(); }
+function applyMergedRemote(rd, sourceLabel) {
+  const localHash = dh();
+  const remoteHash = dhObj(rd);
+  const rn = (rd.ss || []).length;
+  const ln = D.ss.length;
+
+  // Remoto vazio e local com dados -> nunca apaga local, apenas envia para o remoto
+  if (!rn && !(rd.races || []).length && (ln || (D.races || []).length)) {
+    return { localChanged: false, remoteNeedsPush: true };
+  }
+  // Local vazio e remoto com dados -> recebe diretamente
+  if (!ln && !(D.races || []).length && (rn || (rd.races || []).length)) {
+    replaceD(rd);
+    chk();
+    toast('☁️ Dados recebidos (' + sourceLabel + ')');
+    if (V !== 't') { R(); onOpen(); }
+    return { localChanged: true, remoteNeedsPush: false };
+  }
+  // Exatamente iguais -> nada a alterar
+  if (localHash === remoteHash) {
+    return { localChanged: false, remoteNeedsPush: false };
+  }
+
+  // SEMPRE merge bidirecional quando ambos têm dados e diferem (nunca sobrescreve cegamente!)
+  const localSnap = JSON.parse(JSON.stringify(D));
+  const merged = smartMergeObjects(rd, localSnap);
+  const mergedHash = dhObj(merged);
+  const localChanged = mergedHash !== localHash;
+  const remoteNeedsPush = mergedHash !== remoteHash;
+
+  if (localChanged) {
+    pushAutoBk('Antes de sincronizar (' + sourceLabel + ')');
+    const prevN = D.ss.length;
+    replaceD(merged);
+    chk();
+    D.ts = Math.max(+D.ts || 0, +rd.ts || 0, Date.now());
+    CL.h = dh();
+    saveLocal();
+    const diff = D.ss.length - prevN;
+    if (diff > 0) toast(`☁️ +${diff} ${diff === 1 ? 'treino sincronizado' : 'treinos sincronizados'} (${sourceLabel})`);
+    else toast('☁️ Dados sincronizados sem perdas (' + sourceLabel + ')');
+    if (V !== 't') { R(); onOpen(); }
+  }
+  return { localChanged, remoteNeedsPush };
 }
 
 const EXP = 'Sessão Google expirada: toca em Reconectar.';
@@ -5262,33 +5338,26 @@ async function gFind() {
   const f = (await r.json()).files || [];
   return f[0] || null;
 }
-async function cloudPull() {
+async function cloudPullInner() {
   const f = await gFind(), lk = P.gLinkedPrefix + (CL.email || 'g');
-  if (!f) { CL.dirty = D.ss.length > 0; lss(lk, '1'); return; }
+  if (!f) { CL.dirty = D.ss.length > 0; CL.gCount = 0; lss(lk, '1'); return; }
   CL.fid = f.id;
   const rd = await (await gapi(GA + 'drive/v3/files/' + f.id + '?alt=media')).json();
   CL.mt = f.modifiedTime;
-  const rt = +rd.ts || 0, lt = +D.ts || 0, first = !lsg(lk), b = +lsg(P.gBaseKey) || 0, rn = (rd.ss || []).length;
-  const localUnique = hasUnsyncedLocalData(rd, D);
-  const merge = () => {
-    const L = JSON.parse(JSON.stringify(D));
-    pushAutoBk('Antes de fundir (Google)');
-    replaceD(smartMergeObjects(rd, L));
-    D.ts = Date.now(); saveLocal(); CL.dirty = true;
-    if (typeof fbCloudPush === 'function') fbCloudPush();
-    toast('☁️ Treinos deste dispositivo e da conta Google fundidos sem perdas');
-  };
-  if (!rn && D.ss.length) CL.dirty = true;
-  else if (localUnique && rn) merge();
-  else if (first && D.ss.length && rn) merge();
-  else if (first) applyRemote(rd, 'Dados recebidos da conta Google');
-  else if (rt > b && lt > b && rt !== lt && D.ss.length && rn) merge();
-  else if (rt > lt) applyRemote(rd, 'Dados atualizados a partir da conta Google');
-  else if (rt < lt) CL.dirty = true;
-  if (!CL.dirty) lss(P.gBaseKey, String(D.ts || 0));
+  CL.gCount = (rd && Array.isArray(rd.ss)) ? rd.ss.length : 0;
+  const res = applyMergedRemote(rd || {}, 'Google Drive');
+  if (res.remoteNeedsPush) {
+    D.ts = Math.max(+D.ts || 0, Date.now());
+    saveLocal();
+    CL.dirty = true;
+  } else {
+    CL.dirty = false;
+    lss(P.gBaseKey, String(D.ts || 0));
+  }
+  if (res.localChanged && typeof fbCloudPush === 'function') fbCloudPush();
   lss(lk, '1');
 }
-async function doPush() {
+async function doPushInner() {
   if (!CL.dirty || !CL.tok || !CL.ready) return;
   CL.dirty = false; setSt('sync');
   try {
@@ -5305,10 +5374,13 @@ async function doPush() {
       });
     }
     const j = await r.json();
-    CL.fid = j.id; CL.mt = j.modifiedTime; lss(P.gBaseKey, String(D.ts || 0)); setSt('ok');
+    CL.fid = j.id; CL.mt = j.modifiedTime; CL.gCount = D.ss.length;
+    lss(P.gBaseKey, String(D.ts || 0)); setSt('ok');
   } catch (e) { CL.dirty = true; if (CL.st !== 'expired') setSt('err', e.message); }
 }
-function cloudPush() { if (!CL || !CL.tok) return; CL.dirty = true; if (!CL.ready) return; clearTimeout(CL.t); CL.t = setTimeout(doPush, 1500); }
+const cloudPull = () => runSyncTask(cloudPullInner);
+const doPush = () => runSyncTask(doPushInner);
+function cloudPush() { if (!CL || !CL.tok) return; CL.dirty = true; if (!CL.ready) return; clearTimeout(CL.t); CL.t = setTimeout(() => doPush(), 1200); }
 async function cloudPoll() {
   if (!CL.ready || !CL.tok || document.hidden) return;
   try {
@@ -5382,7 +5454,7 @@ async function gOut() {
   try { await doPush(); } catch (e) {}
   try { if (CL.tok && window.google) google.accounts.oauth2.revoke(CL.tok, () => {}); } catch (e) {}
   clearInterval(CL.pl); clearTimeout(CL.rt);
-  CL.tok = ''; CL.ready = false; CL.email = ''; CL.fid = ''; CL.exp = 0;
+  CL.tok = ''; CL.ready = false; CL.email = ''; CL.fid = ''; CL.exp = 0; CL.gCount = null;
   try { localStorage.removeItem(P.gTokKey); localStorage.removeItem(P.gAccKey); } catch (e) {}
   setSt('local'); toast('Sessão Google terminada.');
 }
@@ -5391,6 +5463,26 @@ async function syncNow() { if (!CL.tok) return gLogin(); await startSync(); }
 
 function cloudInit() {
   if (DUO.url && fbSyncEnabled()) fbCloudPull(false);
+  clearInterval(CL.fbPl);
+  CL.fbPl = setInterval(() => {
+    if (!document.hidden && DUO.url && fbSyncEnabled()) {
+      if (CL.fbDirty || !CL.fbReady) fbCloudPull(false);
+    }
+  }, 45000);
+  window.addEventListener('online', () => {
+    if (DUO.url && fbSyncEnabled()) fbCloudPull(false);
+    if (CL.tok) startSync();
+  });
+  window.addEventListener('pagehide', () => flushFbKeepalive());
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) {
+      flushFbKeepalive();
+    } else {
+      if (DUO.url && fbSyncEnabled()) fbCloudPull(false);
+      if (CL.tok && Date.now() <= CL.exp - 180000) cloudPoll();
+      else if (lsg(P.gAccKey)) gSilentRefresh();
+    }
+  });
   if (!okId) { setSt('off'); return; }
   const go = n => {
     if (window.google && google.accounts && google.accounts.oauth2) {
@@ -5423,13 +5515,6 @@ function cloudInit() {
     else setSt('err', 'Não foi possível carregar a biblioteca do Google.');
   };
   go(0);
-  document.addEventListener('visibilitychange', () => {
-    if (!document.hidden) {
-      if (DUO.url && fbSyncEnabled()) fbCloudPull(false);
-      if (CL.tok && Date.now() <= CL.exp - 180000) cloudPoll();
-      else if (lsg(P.gAccKey)) gSilentRefresh();
-    }
-  });
 }
 
 /* ===== SINCRONIZAÇÃO PERMANENTE AUTOMÁTICA VIA FIREBASE (NUNCA EXPIRA) ===== */
@@ -5450,7 +5535,20 @@ function fbBackupUrl() {
   return `${DUO.url}/rooms/${DUO.room}/backups/${encodeURIComponent(P.theme)}.json`;
 }
 
-async function doFbPush(force) {
+function flushFbKeepalive() {
+  const url = fbBackupUrl();
+  if (!url || !fbSyncEnabled() || !CL.fbReady || !CL.fbDirty) return;
+  try {
+    clearTimeout(CL.fbT);
+    const payload = Object.assign({ profile: P.theme, v: 9 }, D, { ts: D.ts || Date.now() });
+    const body = JSON.stringify(payload);
+    if (body.length < 60000) {
+      fetch(url, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body, keepalive: true }).catch(() => {});
+    }
+  } catch (e) {}
+}
+
+async function doFbPushInner(force) {
   const url = fbBackupUrl();
   if (!url || !fbSyncEnabled()) return;
   if (!force && !CL.fbReady) { CL.fbDirty = true; return; }
@@ -5468,6 +5566,7 @@ async function doFbPush(force) {
       CL.fbOk = true;
       CL.fbH = h;
       CL.fbLastTs = Date.now();
+      CL.fbCount = D.ss.length;
       lss(FB_BASE_KEY, String(payload.ts));
     } else {
       CL.fbDirty = true;
@@ -5477,26 +5576,46 @@ async function doFbPush(force) {
   renderTopbar();
   if (V === 'd') R();
 }
+const doFbPush = force => runSyncTask(() => doFbPushInner(force));
 
 function fbCloudPush() {
   if (!DUO.url || !fbSyncEnabled()) return;
   CL.fbDirty = true;
-  if (!CL.fbReady) return;
   clearTimeout(CL.fbT);
-  CL.fbT = setTimeout(() => doFbPush(false), 2200);
+  if (!CL.fbReady) {
+    CL.fbT = setTimeout(() => fbCloudPull(false), 1200);
+    return;
+  }
+  CL.fbT = setTimeout(() => doFbPush(false), 1200);
 }
 
-async function fbCloudPull(manual) {
+function flushCloudNow() {
+  clearTimeout(CL.fbT);
+  clearTimeout(CL.t);
+  const tasks = [];
+  if (DUO.url && fbSyncEnabled()) {
+    CL.fbDirty = true;
+    tasks.push(CL.fbReady ? doFbPush(true) : fbCloudPull(false));
+  }
+  if (CL.tok && CL.ready) {
+    CL.dirty = true;
+    tasks.push(doPush());
+  }
+  return Promise.all(tasks);
+}
+
+async function fbCloudPullInner(manual) {
   const url = fbBackupUrl();
   if (!url || !fbSyncEnabled()) return;
   CL.fbSyncing = true;
   try {
-    const res = await fetch(url);
+    const res = await fetch(url, { cache: 'no-store' });
     if (!res.ok) throw 0;
     const rd = await res.json();
     CL.fbReady = true;
     if (!rd || typeof rd !== 'object') {
-      if (D.ss.length || (D.races || []).length) await doFbPush(true);
+      CL.fbCount = 0;
+      if (D.ss.length || (D.races || []).length) await doFbPushInner(true);
       else { CL.fbOk = true; CL.fbH = dh(); }
       CL.fbSyncing = false;
       renderTopbar();
@@ -5504,33 +5623,23 @@ async function fbCloudPull(manual) {
       return;
     }
     if (rd.profile && rd.profile !== P.theme) { CL.fbSyncing = false; return; }
-    const rt = +rd.ts || 0, lt = +D.ts || 0, b = +lsg(FB_BASE_KEY) || 0;
-    const rn = (rd.ss || []).length;
-    const localUnique = hasUnsyncedLocalData(rd, D);
-    if (!rn && D.ss.length) {
-      await doFbPush(true);
-    } else if (!D.ss.length && rn) {
-      applyRemote(rd, 'Dados recebidos do Backup Permanente');
-      CL.fbOk = true; CL.fbH = dh(); lss(FB_BASE_KEY, String(D.ts || rt));
-    } else if ((localUnique && rn) || (rt > b && lt > b && rt !== lt && D.ss.length && rn)) {
-      const Lc = JSON.parse(JSON.stringify(D));
-      pushAutoBk('Antes de fundir (Firebase)');
-      replaceD(smartMergeObjects(rd, Lc));
-      D.ts = Date.now(); saveLocal();
-      await doFbPush(true);
-      if (V !== 't') R();
-      toast('⚡ Dados sincronizados e fundidos via Firebase sem perdas');
-    } else if (rt > lt) {
-      applyRemote(rd, 'Sincronizado automaticamente via Firebase');
-      CL.fbOk = true; CL.fbH = dh(); lss(FB_BASE_KEY, String(D.ts || rt));
-    } else if (lt > rt || CL.fbDirty) {
-      await doFbPush(true);
+    CL.fbCount = Array.isArray(rd.ss) ? rd.ss.length : 0;
+    const mRes = applyMergedRemote(rd, 'Firebase');
+    if (mRes.remoteNeedsPush || CL.fbDirty) {
+      D.ts = Math.max(+D.ts || 0, Date.now());
+      saveLocal();
+      await doFbPushInner(true);
     } else {
-      CL.fbOk = true; CL.fbH = dh();
-      lss(FB_BASE_KEY, String(Math.max(rt, lt)));
+      CL.fbOk = true;
+      CL.fbH = dh();
+      lss(FB_BASE_KEY, String(Math.max(+rd.ts || 0, +D.ts || 0)));
+    }
+    if (mRes.localChanged && CL.tok && CL.ready) {
+      CL.dirty = true;
+      cloudPush();
     }
     CL.fbLastTs = Date.now();
-    if (manual) toast('⚡ Backup Permanente Firebase sincronizado!');
+    if (manual) toast(`⚡ Sincronizado! Local: ${D.ss.length} · Firebase: ${CL.fbCount ?? D.ss.length} treinos`);
   } catch (e) {
     if (manual) toast('⚠️ Não foi possível sincronizar com o Firebase.');
   }
@@ -5538,6 +5647,7 @@ async function fbCloudPull(manual) {
   renderTopbar();
   if (V === 'd') R();
 }
+const fbCloudPull = manual => runSyncTask(() => fbCloudPullInner(manual));
 
 function cfgSave() {
   const u = (($('#cu') || {}).value || '').trim();
@@ -5620,15 +5730,19 @@ function restoreBk(idx) {
     const list = getBkList();
     const item = list[typeof idx === 'number' ? idx : 0];
     if (!item || !item.data) return toast('Backup não encontrado.');
-    const ok = confirm(`Restaurar backup de ${fmtBkTs(item.ts)} (${item.n} treinos)?
-Os dados atuais ficam guardados automaticamente noutra cópia antes de restaurar.`);
+    const ok = confirm(`Restaurar backup de ${fmtBkTs(item.ts)} (${item.n} treinos)?\nOs dados atuais ficam guardados automaticamente noutra cópia antes de restaurar.`);
     if (!ok) return;
     pushAutoBk('Antes de restaurar');
-    replaceD(item.data);
-    D.ts = Date.now();
+    const restored = JSON.parse(JSON.stringify(item.data));
+    const nowTs = Date.now();
+    restored.ssDel = {};
+    (restored.ss || []).forEach(s => { if (s) s._ts = Math.max(+s._ts || 0, nowTs); });
+    replaceD(restored);
+    D.ts = nowTs;
     save();
+    flushCloudNow();
     duoPushWorkout(null, null, S()).then(() => duoPoll(true));
-    toast(`↩ Backup de ${fmtBkTs(item.ts)} restaurado e Arena sincronizada!`);
+    toast(`↩ Backup de ${fmtBkTs(item.ts)} restaurado e sincronizado!`);
     R();
   } catch (e) { toast('Não foi possível restaurar.'); }
 }
@@ -5659,13 +5773,15 @@ const fl = i => { const r = new FileReader(); r.onload = () => imp(r.result); r.
 function imp(t) {
   t = t.trim();
   const n0 = D.ss.length;
+  const nowTs = Date.now();
   try {
     if (t[0] === '{') {
       const o = JSON.parse(t);
       if (!Array.isArray(o.ss)) throw 0;
       pushAutoBk('Antes de importar JSON');
       editIdx = -1; raceEditId = '';
-      D.ss = mergeSS(D.ss, o.ss, {});
+      const stamped = o.ss.map(s => Object.assign({}, s, { _ts: Math.max(+s._ts || 0, nowTs) }));
+      D.ss = mergeSS(D.ss, stamped, {});
       if (o.ssDel) D.ssDel = mergeDelMap(D.ssDel, o.ssDel);
       if (Array.isArray(o.races)) D.races = mergeRaces(D.races, o.races, D.racesDel);
       if (Array.isArray(o.racesDel)) D.racesDel = [...new Set([...(D.racesDel || []), ...o.racesDel])];
@@ -5676,6 +5792,7 @@ function imp(t) {
       if (o.px && !D.px) D.px = o.px;
       Object.entries(o.cx || {}).forEach(([k, v]) => D.cx[k] = [...new Set([...(D.cx[k] || []), ...v])]);
     } else {
+      pushAutoBk('Antes de importar CSV');
       const rows = t.split(/\r?\n/).filter(Boolean), dl = rows[0].includes(';') ? ';' : ',', g = {};
       rows.forEach(r => {
         const c = r.split(dl).map(x => x.trim());
@@ -5688,24 +5805,33 @@ function imp(t) {
         g[k] = g[k] || { d, day: dia, ex: {} };
         (g[k].ex[n] = g[k].ex[n] || []).push([w, rp]);
       });
-      Object.values(g).forEach(s => D.ss.push({ d: s.d, day: s.day, ex: Object.entries(s.ex).map(([n, x]) => ({ n, s: x })) }));
+      Object.values(g).forEach(s => D.ss.push({ d: s.d, day: s.day, _ts: nowTs, ex: Object.entries(s.ex).map(([n, x]) => ({ n, s: x })) }));
     }
   } catch (e) { return toast('Formato inválido: usa o JSON do backup ou o CSV data;dia;exercicio;peso;reps.'); }
-  srt(); const nw = chk(); save();
+  srt(); const nw = chk(); save(); flushCloudNow();
   toast(`Importação concluída: ${D.ss.length - n0} sessões novas.`);
   nb(nw); R(); onOpen();
 }
 
 async function forceRefreshApp() {
-  toast('🔄 A limpar cache e forçar atualização...');
+  toast('🔄 A guardar dados pendentes e atualizar...');
   try {
+    await Promise.race([flushCloudNow(), new Promise(r => setTimeout(r, 2500))]);
+  } catch (e) {}
+  try {
+    const dir = location.pathname.replace(/[^/]*$/, '');
+    const prefix = `gymrpg_${dir.replace(/[^a-z0-9]/gi, '_') || 'root'}_`;
     if ('caches' in window) {
       const ks = await caches.keys();
-      await Promise.all(ks.map(k => caches.delete(k)));
+      await Promise.all(ks.filter(k => k.startsWith(prefix) || k.startsWith('gymrpg-')).map(k => caches.delete(k)));
     }
     if ('serviceWorker' in navigator) {
       const regs = await navigator.serviceWorker.getRegistrations();
-      await Promise.all(regs.map(r => r.unregister().catch(() => {})));
+      const myRegs = regs.filter(r => {
+        const sc = new URL(r.scope).pathname;
+        return sc === dir && !sc.includes('onesignal');
+      });
+      await Promise.all(myRegs.map(r => r.unregister().catch(() => {})));
     }
   } catch (e) {}
   location.replace(location.pathname + '?v=' + Date.now());
@@ -5757,6 +5883,9 @@ function vDados() {
       <input type="checkbox" ${fbSyncEnabled() ? 'checked' : ''} onchange="toggleFbSync(this.checked)" style="accent-color:var(--accent);width:16px;height:16px">
       <span>Manter sincronização automática permanente ativa</span>
     </label>
+    <div class="subbox t-xxs t-dim num">
+      📊 Estado: <b>Local ${D.ss.length}</b> · <b>Firebase ${CL.fbCount != null ? CL.fbCount : '—'}</b> · <b>Google ${CL.gCount != null ? CL.gCount : '—'}</b> treinos${CL.fbLastTs ? ' · último sync ' + fmtBkTs(CL.fbLastTs) : ''}${CL.fbDirty ? ' · <span class="t-gold">⏳ pendente</span>' : ''}
+    </div>
     <div class="row row-wrap">
       <button class="b btn-sm" onclick="fbCloudPull(true)">🔄 Sincronizar Firebase agora</button>
     </div>` : `<div class="t-xs t-gold">Configura primeiro o link da Arena de Casal (Firebase) acima para ativar.</div>`}
@@ -5828,13 +5957,13 @@ function onOpen() {
     D.al = { d: s.lastD, x: a.xp }; showAL(a, ex);
   } else if (ex) toast(ex);
   if (pl && stg(s.lv)[0] !== stg(pl)[0]) face = 'video';
-  D.lv = s.lv; save();
+  D.lv = s.lv; if (dh() !== CL.h) save(); else saveLocal();
   if (V === 'h' && pl && pl !== s.lv) R();
 }
 
 function bkChk() {
   if (!D.ss.length) return;
-  if (!D.bk) { D.bk = Date.now(); save(); return; }
+  if (!D.bk) { D.bk = Date.now(); saveLocal(); return; }
   if (Date.now() - D.bk > 6048e5) setTimeout(() => toast('💾 Mais de 7 dias sem backup: Treino → Histórico → CSV/JSON.'), 900);
 }
 
@@ -5920,8 +6049,13 @@ function boot() {
     }
   } catch (e) {}
   srt();
-  chk();
-  save();
+  CL.h = dh();
+  const bootNw = chk();
+  if (bootNw.length || (bootNw.mch && bootNw.mch.length)) {
+    D.ts = Date.now();
+    CL.h = dh();
+  }
+  saveLocal();
   R();
   onOpen();
   bkChk();
