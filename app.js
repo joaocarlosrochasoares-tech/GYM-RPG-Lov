@@ -1,5 +1,5 @@
 /* ==========================================================================
-   GYM RPG v5.7 — Motor Partilhado (João & Midina)
+   GYM RPG v5.8 — Motor Partilhado (João & Midina)
    Lê toda a configuração específica a partir de window.PROFILE (config.js)
    ========================================================================== */
 'use strict';
@@ -18,7 +18,7 @@ const LG = P.legacyDays || {};
 const PL = P.plans;
 const RK2 = P.ranks;
 const EMB = 'embutido';
-const APP_VER = 'v5.7';
+const APP_VER = 'v5.8';
 
 const dn = v => {
   const q = nz(String(v || '')).replace(/\s/g, '');
@@ -86,6 +86,7 @@ const mk = n => {
 };
 const pn = s => { const x = parseFloat(String(s).replace(',', '.')); return isFinite(x) ? x : 0; };
 const fm = x => String(Math.round(x * 10) / 10).replace('.', ',');
+const fmKm = x => String(Math.round((+x || 0) * 100) / 100).replace('.', ',');
 const f2 = v => (+v).toFixed(2).replace('.', ',');
 const rm = (w, r) => r < 1 ? 0 : w / (1.0278 - 0.0278 * Math.min(r, 30));
 
@@ -98,6 +99,7 @@ const BW_PCT = {
 };
 const TIME_MIN_EX = new Set([
   'corrida', 'corrida continua', 'cooper', 'marcha',
+  'series 400m', 'sprints 100m', 'sprints 80m', 'corrida de 80 m',
   'cardio (20/30min)', 'esteira', 'passadeira', 'bicicleta', 'eliptica', 'escadas'
 ]);
 const isTimeMinEx = n => TIME_MIN_EX.has(nz(n));
@@ -172,10 +174,9 @@ function parseR(n, val) {
 
 function fmtMin(m) {
   const sec = Math.round((+m || 0) * 60);
-  if (sec <= 0) return '0 min';
+  if (sec <= 0) return '0:00';
   const z = v => String(v).padStart(2, '0');
   if (sec >= 3600) return `${Math.floor(sec / 3600)}:${z(Math.floor((sec % 3600) / 60))}:${z(sec % 60)}`;
-  if (sec % 60 === 0) return `${sec / 60} min`;
   return `${Math.floor(sec / 60)}:${z(sec % 60)}`;
 }
 
@@ -184,29 +185,57 @@ function fmtMinInput(m) {
   if (sec <= 0) return '';
   const z = v => String(v).padStart(2, '0');
   if (sec >= 3600) return `${Math.floor(sec / 3600)}:${z(Math.floor((sec % 3600) / 60))}:${z(sec % 60)}`;
-  if (sec % 60 === 0) return String(sec / 60);
   return `${Math.floor(sec / 60)}:${z(sec % 60)}`;
 }
 
+function cooperKm(w) {
+  const raw = +w || 0;
+  return raw > 50 ? Math.round((raw / 1000) * 1000) / 1000 : raw;
+}
+
+function normSeries400(w, r) {
+  const wv = +w || 0, rv = +r || 0;
+  if (wv >= 40 && rv > 0) {
+    const km = Math.round(rv * 0.4 * 1000) / 1000;
+    const mins = Math.round(((wv * rv) / 60) * 10000) / 10000;
+    return { km, mins, legacy: true, secPer400: wv, reps: rv };
+  }
+  const sec = rv * 60;
+  return { km: wv, mins: rv, legacy: false, secPer400: (wv > 0 && sec > 0) ? (sec * 0.4 / wv) : 0, reps: wv > 0 ? wv / 0.4 : 0 };
+}
+
+function normSprint(w, r) {
+  const wv = +w || 0, rv = +r || 0;
+  if (wv >= 5 && rv > 0) {
+    const km = Math.round(rv * 0.1 * 1000) / 1000;
+    const mins = Math.round(((wv * rv) / 60) * 10000) / 10000;
+    return { km, mins, legacy: true, secPerSprint: wv, reps: rv, secPer100: wv };
+  }
+  const sec = rv * 60;
+  return { km: wv, mins: rv, legacy: false, secPerSprint: sec, reps: wv > 0 ? wv / 0.1 : 0, secPer100: (wv > 0 && sec > 0) ? (sec * 0.1 / wv) : 0 };
+}
+
 const CD = {
-  'corrida': ['km', 'mm:ss (ex: 37:37)', (w, r) => `${fm(w)} km em ${fmtMin(r)}`],
+  'corrida': ['km', 'mm:ss (ex: 37:37)', (w, r) => `${fmKm(w)} km em ${fmtMin(r)}`],
   'saltar corda': ['mm:ss (ex: 5:30)', 'saltos', (w, r) => `${fmtMin(w)} · ${r} saltos`],
-  'series 400m': ['tempo por série (s)', 'séries', (w, r) => `${r} × 400 m a ${fm(w)} s`],
-  'corrida continua': ['km', 'mm:ss (ex: 37:37)', (w, r) => `${fm(w)} km em ${fmtMin(r)}`],
-  'sprints 100m': ['tempo (s)', 'sprints', (w, r) => `${r} × 100 m a ${fm(w)} s`],
+  'series 400m': ['km (ex: 0,4)', 'mm:ss (ex: 1:20)', (w, r) => { const d = normSeries400(w, r); return `${fmKm(d.km)} km em ${fmtMin(d.mins)}`; }],
+  'corrida continua': ['km', 'mm:ss (ex: 37:37)', (w, r) => `${fmKm(w)} km em ${fmtMin(r)}`],
+  'sprints 100m': ['km (ex: 0,1)', 'mm:ss (ex: 0:12)', (w, r) => { const d = normSprint(w, r); return `${fmKm(d.km)} km em ${fmtMin(d.mins)}`; }],
+  'sprints 80m': ['km (ex: 0,08)', 'mm:ss (ex: 0:11)', (w, r) => { const d = normSprint(w, r); return `${fmKm(d.km)} km em ${fmtMin(d.mins)}`; }],
+  'corrida de 80 m': ['km (ex: 0,08)', 'mm:ss (ex: 0:11)', (w, r) => { const d = normSprint(w, r); return `${fmKm(d.km)} km em ${fmtMin(d.mins)}`; }],
   'box jump': ['altura (cm)', 'saltos', (w, r) => `${r} × ${fm(w)} cm`],
   'salto comprimento': ['distância (m)', 'saltos', (w, r) => `${r} × ${fm(w)} m`],
-  'cooper': ['metros', 'mm:ss (ex: 12:00)', (w, r) => `${fm(w)} m em ${fmtMin(r)}`],
-  'marcha': ['km', 'mm:ss (ex: 1:45:00)', (w, r) => `${fm(w)} km em ${fmtMin(r)}`],
-  'cardio (20/30min)': ['km (ou nível)', 'mm:ss (ex: 25:00)', (w, r) => `${fmtMin(r)}${w ? ` · ${fm(w)} km` : ''}`],
+  'cooper': ['km (ex: 2,7)', 'mm:ss (ex: 12:00)', (w, r) => `${fmKm(cooperKm(w))} km em ${fmtMin(r)}`],
+  'marcha': ['km', 'mm:ss (ex: 1:45:00)', (w, r) => `${fmKm(w)} km em ${fmtMin(r)}`],
+  'cardio (20/30min)': ['km (ou nível)', 'mm:ss (ex: 25:00)', (w, r) => `${fmtMin(r)}${w ? ` · ${fmKm(w)} km` : ''}`],
   'prancha': ['lastro kg (opcional)', 'segundos', (w, r) => `${r} s${w ? ` +${fm(w)} kg` : ''}`],
   'prancha/abdu': ['lastro kg (opcional)', 'segundos', (w, r) => `${r} s${w ? ` +${fm(w)} kg` : ''}`],
   'barras': BW, 'tracao': BW, 'flexoes diamante': BW, 'abdominais 1min/1min': BW,
   'flexoes 2min/1min': BW, 'flexao': BW, 'crunch abdominal': BW, 'hiperextensao lombar': BW,
-  'esteira': ['km (opcional)', 'mm:ss (ex: 25:30)', (w, r) => w ? `${fm(w)} km em ${fmtMin(r)}` : `${fmtMin(r)}`],
-  'passadeira': ['km (opcional)', 'mm:ss (ex: 25:30)', (w, r) => w ? `${fm(w)} km em ${fmtMin(r)}` : `${fmtMin(r)}`],
-  'bicicleta': ['km (opcional)', 'mm:ss (ex: 30:00)', (w, r) => w ? `${fm(w)} km em ${fmtMin(r)}` : `${fmtMin(r)}`],
-  'eliptica': ['km (opcional)', 'mm:ss (ex: 20:00)', (w, r) => w ? `${fm(w)} km em ${fmtMin(r)}` : `${fmtMin(r)}`],
+  'esteira': ['km (opcional)', 'mm:ss (ex: 25:30)', (w, r) => w ? `${fmKm(w)} km em ${fmtMin(r)}` : `${fmtMin(r)}`],
+  'passadeira': ['km (opcional)', 'mm:ss (ex: 25:30)', (w, r) => w ? `${fmKm(w)} km em ${fmtMin(r)}` : `${fmtMin(r)}`],
+  'bicicleta': ['km (opcional)', 'mm:ss (ex: 30:00)', (w, r) => w ? `${fmKm(w)} km em ${fmtMin(r)}` : `${fmtMin(r)}`],
+  'eliptica': ['km (opcional)', 'mm:ss (ex: 20:00)', (w, r) => w ? `${fmKm(w)} km em ${fmtMin(r)}` : `${fmtMin(r)}`],
   'escadas': ['nível (opcional)', 'mm:ss (ex: 15:00)', (w, r) => w ? `${fmtMin(r)} (nv ${fm(w)})` : `${fmtMin(r)}`]
 };
 const cd = n => CD[nz(n)];
@@ -249,7 +278,7 @@ function volE(e, kg) {
   if (n === 'prancha' || n === 'prancha/abdu') return e.s.reduce((a, [w, r]) => a + (pKg * 0.65 + (+w || 0)) * ((+r || 0) / 6), 0);
   if (n === 'box jump') return e.s.reduce((a, [w, r]) => a + pKg * ((+w || 0) / 50) * (+r || 0), 0);
   if (n === 'salto comprimento') return e.s.reduce((a, [w, r]) => { const raw = +w || 0, cm = raw > 20 ? raw : raw * 100; return a + pKg * (cm / 125) * (+r || 0); }, 0);
-  if (n === 'sprints 100m') return e.s.reduce((a, [w, r]) => { const sec = +w || 0; return sec > 0 ? a + pKg * (100 / Math.max(9.5, sec)) * (+r || 0) : a; }, 0);
+  if (n === 'sprints 100m' || n === 'sprints 80m' || n === 'corrida de 80 m') return e.s.reduce((a, [w, r]) => { const d = normSprint(w, r); return (d.secPer100 > 0 && d.reps > 0) ? a + pKg * (100 / Math.max(9.5, d.secPer100)) * d.reps : a; }, 0);
   if (c && c !== BW) return 0;
   const pct = BW_PCT[n] ?? (c === BW ? 1 : 0);
   const bw = pct > 0 ? pKg * pct : 0;
@@ -309,8 +338,7 @@ function xpE(e, kg) {
 
   if (nm === 'cooper' || nm.includes('cooper')) {
     return (e.s || []).reduce((a, [d, t]) => {
-      const rawD = +d || 0, mins = +t || 0;
-      const distKm = rawD > 50 ? rawD / 1000 : rawD;
+      const distKm = cooperKm(d), mins = +t || 0;
       const base = runPaceXP(distKm, mins, kg, false, true);
       return a + (P.specialCardioXP && distKm > 0 ? base * 1.15 : base);
     }, 0);
@@ -346,11 +374,10 @@ function xpE(e, kg) {
     }
     if (nm === 'series 400m') {
       return e.s.reduce((a, [w, r]) => {
-        const sec = +w || 0, reps = Math.max(0, +r || 0);
-        if (!reps) return a;
-        const km = reps * 0.4;
-        const mins = sec > 0 ? (sec * reps) / 60 : km * 4.5;
-        return a + runPaceXP(km, mins, kg, false, true);
+        const d = normSeries400(w, r);
+        if (!(d.km > 0 || d.mins > 0)) return a;
+        const mins = d.mins > 0 ? d.mins : d.km * 4.5;
+        return a + runPaceXP(d.km, mins, kg, false, true);
       }, 0);
     }
     const m = MET[nm];
@@ -373,9 +400,9 @@ const PV = [
   { id: 'flexoes 2min/1min', n: 'Extensões de braços no solo / 2 min', u: 'reps', m: 50, t: 0, s: 'FLEXÕES 2MIN/1MIN (Dia1.2), melhor série' },
   { id: 'box jump', n: 'Impulsão vertical a pés juntos', u: 'cm', m: 45, t: 0, s: 'BOX JUMP (Dia 2.1), maior altura' },
   { id: 'salto comprimento', n: 'Impulsão horizontal', u: 'm', m: 2.1, t: 0, s: 'SALTO COMPRIMENTO (Dia 2.1), maior distância' },
-  { id: 'c80', n: 'Corrida de 80 m', u: 's', m: 11.5, t: 1, s: 'SPRINTS 100M (Dia 2.1): direto se <12,2s ou 80% dos 100m' },
-  { id: 'cooper', n: 'Teste de Cooper 12 min', u: 'm', m: 2700, t: 0, s: 'COOPER (Dia 3.1), distância convertida para 12 min ao mesmo ritmo' },
-  { id: 'marcha', n: 'Marcha 15 Km com 15 Kg', u: 'h:mm:ss', m: 7440, t: 1, s: 'MARCHA (Dia 4.1), tempo projetado para 15 km ao mesmo ritmo' }
+  { id: 'c80', n: 'Corrida de 0,08 km', u: 'mm:ss', m: 11.5, t: 1, s: 'SPRINTS 100M (Dia 2.1): tempo em mm:ss projetado para 0,08 km ao mesmo ritmo' },
+  { id: 'cooper', n: 'Teste de Cooper 12:00', u: 'km', m: 2.7, t: 0, s: 'COOPER (Dia 3.1), distância em km convertida para 12:00 ao mesmo ritmo' },
+  { id: 'marcha', n: 'Marcha 15 km com 15 kg', u: 'h:mm:ss', m: 7440, t: 1, s: 'MARCHA (Dia 4.1), tempo projetado para 15 km ao mesmo ritmo' }
 ];
 const PD = ['Dia1.2', 'Dia 2.1', 'Dia 3.1', 'Dia 4.1'];
 function PBU(pb, name, w, r, d) {
@@ -385,16 +412,34 @@ function PBU(pb, name, w, r, d) {
   if (n === 'barras' || n === 'abdominais 1min/1min' || n === 'flexoes 2min/1min') u(n, r, 1);
   else if (n === 'box jump') u(n, w, 1);
   else if (n === 'salto comprimento') u(n, w > 20 ? w / 100 : w, 1);
-  else if (n === 'sprints 100m' || n === 'corrida de 80 m' || n === 'sprints 80m') u('c80', w < 12.2 ? w : w * 0.8, 0, w < 12.2 ? `${fm(w)} s direto` : `${fm(w)} s aos 100 m`);
-  else if (n === 'cooper' && r > 0) u(n, w * 12 / r, 1, `${fm(w)} m em ${r} min`);
-  else if (n === 'marcha' && w > 0 && r > 0) u(n, r * 60 * 15 / w, 0, `${fm(w)} km em ${r} min`);
+  else if (n === 'sprints 100m' || n === 'corrida de 80 m' || n === 'sprints 80m') {
+    const d80 = normSprint(w, r);
+    if (d80.legacy) {
+      u('c80', w < 12.2 ? w : w * 0.8, 0, w < 12.2 ? `${ft(w, false)} (0,08 km)` : `${ft(w, false)} (0,1 km)`);
+    } else if (d80.km > 0 && d80.mins > 0) {
+      const sec = d80.mins * 60;
+      u('c80', sec * (0.08 / d80.km), 0, `${fmKm(d80.km)} km em ${fmtMin(d80.mins)}`);
+    }
+  }
+  else if (n === 'cooper' && r > 0) {
+    const cKm = cooperKm(w);
+    u(n, cKm * 12 / r, 1, `${fmKm(cKm)} km em ${fmtMin(r)}`);
+  }
+  else if (n === 'marcha' && w > 0 && r > 0) u(n, r * 60 * 15 / w, 0, `${fmKm(w)} km em ${fmtMin(r)}`);
 }
 const hu = x => /^h/i.test(x.u);
 const ft = (s, h) => {
-  const r = Math.round(s), z = n => String(n).padStart(2, '0');
-  return h || r >= 3600 ? `${Math.floor(r / 3600)}:${z(Math.floor(r % 3600 / 60))}:${z(r % 60)}` : r >= 60 ? `${Math.floor(r / 60)}:${z(r % 60)}` : fm(s) + ' s';
+  const z = n => String(n).padStart(2, '0');
+  if (!h && s < 59.95) {
+    const whole = Math.floor(s);
+    const dec = Math.round((s - whole) * 10);
+    const secStr = dec === 10 ? z(whole + 1) : (dec > 0 ? `${z(whole)},${dec}` : z(whole));
+    return `0:${secStr}`;
+  }
+  const r = Math.round(s);
+  return h || r >= 3600 ? `${Math.floor(r / 3600)}:${z(Math.floor(r % 3600 / 60))}:${z(r % 60)}` : `${Math.floor(r / 60)}:${z(r % 60)}`;
 };
-const nf = (x, v) => x.id === 'salto comprimento' ? v.toFixed(2).replace('.', ',') : x.u === 'm' ? Math.round(v).toLocaleString('pt-PT') : fm(v);
+const nf = (x, v) => (x.id === 'salto comprimento' || x.id === 'cooper') ? v.toFixed(2).replace('.', ',') : x.u === 'm' ? Math.round(v).toLocaleString('pt-PT') : fm(v);
 const fv = (x, v) => x.t ? ft(v, hu(x)) : nf(x, v) + ' ' + x.u;
 const tg = (x, p) => x.t ? x.m * 100 / p : x.m * p / 100;
 const pf = (x, v) => !v ? 0 : x.t ? x.m / v * 100 : v / x.m * 100;
@@ -501,18 +546,18 @@ function extractRunMetrics(exList) {
     let ek = 0;
     if (n === 'corrida' || n === 'corrida continua' || n === 'cooper' || n === 'marcha' || n === 'esteira' || n === 'passadeira' || n === 'cardio (20/30min)') {
       (e.s || []).forEach(([w, r]) => {
-        const rawW = +w || 0;
-        const k = n === 'cooper' ? (rawW > 50 ? rawW / 1000 : rawW) : rawW;
+        const k = n === 'cooper' ? cooperKm(w) : (+w || 0);
         if (k > 0) { ek += k; km += k; min += (+r || 0); }
       });
     } else if (n === 'series 400m') {
       (e.s || []).forEach(([w, r]) => {
-        const sec = +w || 0, reps = +r || 0;
-        if (reps > 0) {
-          const k = reps * 0.4;
-          ek += k; km += k;
-          if (sec > 0) min += (sec * reps) / 60;
-        }
+        const d = normSeries400(w, r);
+        if (d.km > 0) { ek += d.km; km += d.km; min += d.mins; }
+      });
+    } else if (n === 'sprints 100m' || n === 'sprints 80m' || n === 'corrida de 80 m') {
+      (e.s || []).forEach(([w, r]) => {
+        const d = normSprint(w, r);
+        if (d.km > 0) { ek += d.km; km += d.km; min += d.mins; }
       });
     }
     if (ek > 0 && !names.includes(e.n)) names.push(e.n);
@@ -1356,7 +1401,7 @@ function vRunKm() {
       <button type="button" class="subbox run-tile-btn" onclick="openRunsModal('y','${yr}','Total Ano (${yr})')">
         <div class="t-xxs upper t-dim">🏆 Total Ano (${yr})</div>
         <div class="t-xl fw-b t-soft mt1 num">${fm(yKm)} <span class="t-xs">km</span></div>
-        <div class="t-xs t-dim mt1">${yCnt} corridas · ${Math.round(yMin)} min <span class="t-acc">▾</span></div>
+        <div class="t-xs t-dim mt1">${yCnt} corridas · ${fmtMin(yMin)} <span class="t-acc">▾</span></div>
       </button>
     </div>` : `
     <div class="g2 tc">
@@ -1368,7 +1413,7 @@ function vRunKm() {
       <button type="button" class="subbox run-tile-btn" onclick="openRunsModal('all','','Total Histórico')">
         <div class="t-xxs upper t-dim">🌟 Total Histórico</div>
         <div class="t-xl fw-b t-soft mt1 num">${fm(aKm)} <span class="t-xs">km</span></div>
-        <div class="t-xs t-dim mt1">${aCnt} corridas · ${Math.round(aMin)} min totais <span class="t-acc">▾</span></div>
+        <div class="t-xs t-dim mt1">${aCnt} corridas · ${fmtMin(aMin)} totais <span class="t-acc">▾</span></div>
       </button>
     </div>`}
   </div>`;
@@ -1899,16 +1944,24 @@ function upd() {
     T += v; X += cxp;
 
     if (o) {
+      const nmL = nz(n);
       if (!car(n) || v > 0) {
-        const pct = BW_PCT[nz(n)];
+        const pct = BW_PCT[nmL];
         o.className = 't-xxs tr t-soft num';
-        o.textContent = `Vol. ${fx(v)} kg → ${fx(cxp)} XP` + (pct ? ` (${Math.round(pct * 100)}% corpo · ${fm(kg * pct)} kg)` : (cd(n) === BW ? ` (corpo ${fm(kg)} kg + lastro)` : ''));
+        let extra = pct ? ` (${Math.round(pct * 100)}% corpo · ${fm(kg * pct)} kg)` : (cd(n) === BW ? ` (corpo ${fm(kg)} kg + lastro)` : '');
+        if ((nmL === 'sprints 100m' || nmL === 'sprints 80m' || nmL === 'corrida de 80 m') && e.s[0]) {
+          const sp0 = normSprint(e.s[0][0], e.s[0][1]);
+          if (sp0.km > 0 && sp0.mins > 0) extra = ` · ${fmtPace(sp0.km, sp0.mins * 60)} · ${fm((sp0.km * 60) / sp0.mins)} km/h`;
+        }
+        o.textContent = `Vol. ${fx(v)} kg → ${fx(cxp)} XP${extra}`;
       } else if (cxp > 0) {
         const s0 = e.s[0];
-        const nmL = nz(n);
-        const is400 = nmL === 'series 400m';
-        const dist0 = s0 ? (is400 ? s0[1] * 0.4 : (nmL === 'cooper' && s0[0] > 50 ? s0[0] / 1000 : s0[0])) : 0;
-        const min0 = s0 ? (is400 ? (s0[0] > 0 ? (s0[0] * s0[1]) / 60 : 0) : s0[1]) : 0;
+        let dist0 = 0, min0 = 0;
+        if (s0) {
+          if (nmL === 'series 400m') { const d4 = normSeries400(s0[0], s0[1]); dist0 = d4.km; min0 = d4.mins; }
+          else if (nmL === 'cooper') { dist0 = cooperKm(s0[0]); min0 = s0[1]; }
+          else { dist0 = s0[0]; min0 = s0[1]; }
+        }
         const isRunLike = ['esteira', 'passadeira', 'corrida', 'corrida continua', 'marcha', 'cooper', 'cardio (20/30min)', 'series 400m'].includes(nmL);
         const paceTxt = (s0 && dist0 > 0 && min0 > 0 && isRunLike) ? ` · ${fmtPace(dist0, min0 * 60)}` : '';
         const spd = (s0 && dist0 > 0 && min0 > 0 && ['esteira', 'passadeira', 'bicicleta', 'eliptica', 'corrida', 'corrida continua', 'cooper', 'cardio (20/30min)', 'series 400m'].includes(nmL)) ? ` · ${fm((dist0 * 60) / min0)} km/h` : '';
@@ -2316,7 +2369,7 @@ function fin(opts) {
 /* Histórico */
 const WD = ['Dom', 'Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb'];
 const fmt = (e, z) => { const c = cd(e.n); return c ? c[2](z[0], z[1]) : `${fm(z[0])} kg × ${z[1]}`; };
-const csvT = () => 'data;dia;exercicio;peso;reps\n' + D.ss.flatMap(s => s.ex.flatMap(e => e.s.map(([w, r]) => [s.d, s.day, e.n, fm(w), r].join(';')))).join('\n');
+const csvT = () => 'data;dia;exercicio;peso;reps\n' + D.ss.flatMap(s => s.ex.flatMap(e => e.s.map(([w, r]) => [s.d, s.day, e.n, fmKm(w), isTimeMinEx(e.n) ? fmtMin(r) : r].join(';')))).join('\n');
 const jsonT = () => JSON.stringify({ v: 10, p: D.p, ss: D.ss, ssDel: D.ssDel || {}, whDel: D.whDel || {}, races: D.races || [], racesDel: D.racesDel || [], mch: D.mch || {}, cx: D.cx, pm: D.pm, px: D.px, wh: D.wh, duo: D.duo }, null, 1);
 
 function dlf(n, t, m) {
@@ -2341,7 +2394,17 @@ function hEdit(i) {
     const match = baseAndCustom.find(x => nz(x) === nz(e.n));
     const keyName = match || e.n;
     if (!match) tmpEx[day].push(keyName);
-    dr[keyName] = (e.s || []).map(([w, r]) => [w ? (isTimeWEx(keyName) ? fmtMinInput(w) : String(w).replace('.', ',')) : '', r ? (isTimeMinEx(keyName) ? fmtMinInput(r) : String(r)) : '']);
+    dr[keyName] = (e.s || []).map(([w, r]) => {
+      const kn = nz(keyName);
+      let wOut = w, rOut = r;
+      if (kn === 'cooper') { wOut = cooperKm(w); }
+      else if (kn === 'series 400m') { const d4 = normSeries400(w, r); wOut = d4.km; rOut = d4.mins; }
+      else if (kn === 'sprints 100m' || kn === 'sprints 80m' || kn === 'corrida de 80 m') { const ds = normSprint(w, r); wOut = ds.km; rOut = ds.mins; }
+      return [
+        wOut ? (isTimeWEx(keyName) ? fmtMinInput(wOut) : String(wOut).replace('.', ',')) : '',
+        rOut ? (isTimeMinEx(keyName) ? fmtMinInput(rOut) : String(rOut)) : ''
+      ];
+    });
     if (!dr[keyName].length) dr[keyName] = [['', '']];
   });
   draft[day] = dr;
@@ -2919,12 +2982,17 @@ function dc() {
         let v = 0;
         if (target === 'corrida' || target === 'corrida continua' || target === 'marcha') {
           v = e.s.reduce((a, [w]) => a + (+w || 0), 0);
-        } else if (target === 'cooper' || target === 'box jump') {
+        } else if (target === 'cooper') {
+          v = Math.max(...e.s.map(([w]) => cooperKm(w)));
+        } else if (target === 'box jump') {
           v = Math.max(...e.s.map(([w]) => +w || 0));
         } else if (target === 'salto comprimento') {
           v = Math.max(...e.s.map(([w]) => (+w > 20 ? +w / 100 : +w || 0)));
-        } else if (target === 'sprints 100m' || target === 'series 400m') {
-          const vals = e.s.map(([w]) => +w || 0).filter(x => x > 0);
+        } else if (target === 'sprints 100m' || target === 'sprints 80m' || target === 'corrida de 80 m') {
+          const vals = e.s.map(([w, r]) => normSprint(w, r).secPer100).filter(x => x > 0);
+          v = vals.length ? Math.min(...vals) : 0;
+        } else if (target === 'series 400m') {
+          const vals = e.s.map(([w, r]) => normSeries400(w, r).secPer400).filter(x => x > 0);
           v = vals.length ? Math.min(...vals) : 0;
         } else if (target === 'prancha' || target === 'prancha/abdu' || target === 'saltar corda') {
           v = Math.max(...e.s.map(([, r]) => +r || 0));
@@ -2934,7 +3002,7 @@ function dc() {
           v = e.s.reduce((a, [, r]) => a + (+r || 0), 0);
         }
         if (v > 0) {
-          const lowerBetter = (target === 'sprints 100m' || target === 'series 400m');
+          const lowerBetter = (target === 'sprints 100m' || target === 'sprints 80m' || target === 'corrida de 80 m' || target === 'series 400m');
           prev.p1 = prev.p1 == null ? +v.toFixed(2) : (lowerBetter ? Math.min(prev.p1, +v.toFixed(2)) : Math.max(prev.p1, +v.toFixed(2)));
         }
       }
@@ -2949,25 +3017,29 @@ function dc() {
   }
 
   let lbl1 = '1RM estimado (kg)', lbl2 = 'Carga máx. (kg)', unit = 'kg';
-  const lowerBetter = (target === 'sprints 100m' || target === 'series 400m');
+  const isSprintChart = (target === 'sprints 100m' || target === 'sprints 80m' || target === 'corrida de 80 m');
+  const is400Chart = (target === 'series 400m');
+  const lowerBetter = (isSprintChart || is400Chart);
   if (isBW) { lbl1 = 'Máx. reps/série'; lbl2 = 'Lastro (kg)'; unit = 'reps'; }
   else if (isCar) {
     lbl2 = '';
-    if (target === 'corrida' || target === 'corrida continua' || target === 'marcha') { lbl1 = 'Distância (km)'; unit = 'km'; }
-    else if (target === 'cooper') { lbl1 = 'Distância (m)'; unit = 'm'; }
+    if (target === 'corrida' || target === 'corrida continua' || target === 'marcha' || target === 'cooper') { lbl1 = 'Distância (km)'; unit = 'km'; }
     else if (target === 'box jump') { lbl1 = 'Altura (cm)'; unit = 'cm'; }
     else if (target === 'salto comprimento') { lbl1 = 'Distância (m)'; unit = 'm'; }
-    else if (lowerBetter || target === 'prancha' || target === 'prancha/abdu') { lbl1 = 'Tempo (s)'; unit = 's'; }
+    else if (isSprintChart) { lbl1 = 'Tempo / 0,1 km (mm:ss)'; unit = 'mm:ss'; }
+    else if (is400Chart) { lbl1 = 'Tempo / 0,4 km (mm:ss)'; unit = 'mm:ss'; }
+    else if (target === 'prancha' || target === 'prancha/abdu') { lbl1 = 'Tempo (s)'; unit = 's'; }
     else if (target === 'saltar corda') { lbl1 = 'Saltos'; unit = 'saltos'; }
     else if ((target === 'esteira' || target === 'passadeira') && ds.some(d => byDate[d].p1 < 25)) { lbl1 = 'Distância / Tempo'; unit = ''; }
-    else { lbl1 = 'Duração (min)'; unit = 'min'; }
+    else { lbl1 = 'Duração (mm:ss)'; unit = 'min:ss'; }
   }
 
   const vals1 = ds.map(d => byDate[d].p1);
   const bestVal = lowerBetter ? Math.min(...vals1) : Math.max(...vals1);
   const lastVal = vals1[vals1.length - 1];
+  const fmtChartVal = v => unit === 'mm:ss' ? ft(v, false) : unit === 'min:ss' ? fmtMin(v) : unit === 'km' ? `${fmKm(v)} km` : `${fm(v)}${unit ? ' ' + unit : ''}`;
   if (sub) {
-    sub.innerHTML = `${esc(lbl1)} · Melhor: <b class="t-acc num">${fm(bestVal)}${unit ? ' ' + unit : ''}</b> · Último: <b class="num">${fm(lastVal)}${unit ? ' ' + unit : ''}</b> (${ds.length} sessões)`;
+    sub.innerHTML = `${esc(lbl1)} · Melhor: <b class="t-acc num">${fmtChartVal(bestVal)}</b> · Último: <b class="num">${fmtChartVal(lastVal)}</b> (${ds.length} sessões)`;
   }
 
   const datasets = [{
@@ -2994,10 +3066,13 @@ function dc() {
     });
   }
 
+  const yAx = (unit === 'mm:ss' || unit === 'min:ss')
+    ? { ...ax, ticks: { ...ax.ticks, callback: v => unit === 'mm:ss' ? ft(v, false) : fmtMin(v) } }
+    : ax;
   ch = new Chart(cv, {
     type: 'line',
     data: { labels: ds.map(fd), datasets },
-    options: { responsive: true, maintainAspectRatio: false, scales: { x: ax, y: ax }, plugins: { legend: { labels: { color: '#e4e4e7' } } } }
+    options: { responsive: true, maintainAspectRatio: false, scales: { x: ax, y: yAx }, plugins: { legend: { labels: { color: '#e4e4e7' } } } }
   });
 }
 
@@ -3264,8 +3339,13 @@ function dlSugEx(e) {
   const h = Math.max(1, Math.ceil(N / 2)), sr = h === 1 ? 'série' : 'séries', mx = i => Math.max(...Z.map(z => +z[i] || 0));
   if (!c) { const rs = Z.map(z => +z[1] || 0).sort((a, b) => a - b); return `<b>${fm(rnd(mx(0) * 0.875))} kg</b> × ${rs[Math.floor(N / 2)]} reps · ${h} ${sr}`; }
   if (c === BW) { const w = mx(0); return `<b>${Math.max(1, Math.round(mx(1) * 0.85))} reps</b>${w ? ` + ${fm(rnd(w * 0.875))} kg` : ''} · ${h} ${sr}`; }
-  const w = +Z[0][0] || 0, r = +Z[0][1] || 0, ct = ['series 400m', 'sprints 100m', 'box jump', 'salto comprimento'].includes(n);
-  return `<b>${ct ? c[2](w, Math.max(1, Math.ceil(r / 2))) : c[2](w * 0.875, Math.round(r * 0.875))}</b> · ritmo leve`;
+  let w = +Z[0][0] || 0, r = +Z[0][1] || 0;
+  if (n === 'cooper') w = cooperKm(w);
+  else if (n === 'series 400m') { const d4 = normSeries400(w, r); w = d4.km; r = d4.mins; }
+  else if (n === 'sprints 100m' || n === 'sprints 80m' || n === 'corrida de 80 m') { const ds = normSprint(w, r); w = ds.km; r = ds.mins; }
+  const ct = ['box jump', 'salto comprimento'].includes(n);
+  const rLight = isTimeMinEx(n) ? (r * 0.875) : Math.round(r * 0.875);
+  return `<b>${ct ? c[2](w, Math.max(1, Math.ceil(r / 2))) : c[2](w * 0.875, rLight)}</b> · ritmo leve`;
 }
 function dlCard() {
   if (!dlAct()) return '';
@@ -4068,12 +4148,9 @@ function getMyWeekStats(s) {
   duelSS.forEach(x => (x.ex || []).forEach(e => {
     const n = nz(e.n);
     if (n === 'corrida' || n === 'corrida continua' || n === 'cooper' || n === 'marcha') {
-      (e.s || []).forEach(([w]) => {
-        const rawW = +w || 0;
-        wkKm += (n === 'cooper' ? (rawW > 50 ? rawW / 1000 : rawW) : rawW);
-      });
+      (e.s || []).forEach(([w]) => { wkKm += (n === 'cooper' ? cooperKm(w) : (+w || 0)); });
     } else if (n === 'series 400m') {
-      (e.s || []).forEach(([, r]) => { wkKm += ((+r || 0) * 0.4); });
+      (e.s || []).forEach(([w, r]) => { wkKm += normSeries400(w, r).km; });
     } else if (n === 'saltar corda') {
       wkCardioEq += xpE(e, swt(x)) * 10;
     } else if (['esteira', 'passadeira', 'bicicleta', 'eliptica', 'escadas', 'cardio (20/30min)'].includes(n)) {
@@ -4142,7 +4219,7 @@ function sendPartnerPush(title, body) {
 
 function fmtEvDet(vol, km, min, withIcon) {
   const v = +vol || 0, k = +km || 0, m = +min || 0;
-  const kmTxt = k > 0 ? `${withIcon ? '🏃 ' : ''}${fm(k)} km${m > 0 ? ` (${m} min)` : ''}` : '';
+  const kmTxt = k > 0 ? `${withIcon ? '🏃 ' : ''}${fmKm(k)} km${m > 0 ? ` (${fmtMin(m)})` : ''}` : '';
   if (v > 0 && k > 0) return `${fx(v)} kg · ${kmTxt}`;
   if (k > 0) return kmTxt;
   return `${fx(v)} kg`;
@@ -5832,7 +5909,7 @@ function vBkHistHtml() {
 
 const out = t => { $('#io').value = t; $('#io').select(); };
 const xj = () => out(JSON.stringify({ v: 10, p: D.p, ss: D.ss, ssDel: D.ssDel || {}, whDel: D.whDel || {}, races: D.races || [], racesDel: D.racesDel || [], mch: D.mch || {}, cx: D.cx, pm: D.pm, px: D.px, wh: D.wh, duo: D.duo }));
-const xc = () => out('data;dia;exercicio;peso;reps\n' + D.ss.flatMap(s => s.ex.flatMap(e => e.s.map(([w, r]) => [s.d, s.day, e.n, fm(w), r].join(';')))).join('\n'));
+const xc = () => out('data;dia;exercicio;peso;reps\n' + D.ss.flatMap(s => s.ex.flatMap(e => e.s.map(([w, r]) => [s.d, s.day, e.n, fmKm(w), isTimeMinEx(e.n) ? fmtMin(r) : r].join(';')))).join('\n'));
 const cp = () => { const t = $('#io'); t.select(); try { navigator.clipboard.writeText(t.value).catch(() => document.execCommand('copy')); } catch (e) { document.execCommand('copy'); } toast('Copiado'); };
 const fl = i => { const r = new FileReader(); r.onload = () => imp(r.result); r.readAsText(i.files[0]); };
 
