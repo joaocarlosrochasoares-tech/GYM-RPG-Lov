@@ -1,5 +1,5 @@
 /* ==========================================================================
-   GYM RPG v4.0 — Configuração de Perfil: MIDINA
+   GYM RPG v6.0 — Configuração de Perfil: MIDINA
    Guarda este ficheiro como "config.js" no repositório GYM-RPG-Lov
    ========================================================================== */
 
@@ -48,7 +48,7 @@ window.PROFILE = {
   missionForceDays: ['Dia1', 'Dia2', 'Dia3', 'Dia4', 'Dia5', 'Corrida Fim de Semana'],
   missionBonusDays: ['Dia5'],
   missionLabels: [
-    '3 treinos na semana (Dia1–5)',
+    '3 treinos na semana (Dia1–5 / Corrida)',
     '1 recorde pessoal',
     'Dia5 (Glúteo/Pernas) feito'
   ],

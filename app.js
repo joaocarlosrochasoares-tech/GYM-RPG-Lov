@@ -1,5 +1,5 @@
 /* ==========================================================================
-   GYM RPG v5.10 — Motor Partilhado (João & Midina)
+   GYM RPG v6.0 — Motor Partilhado (João & Midina)
    Lê toda a configuração específica a partir de window.PROFILE (config.js)
    ========================================================================== */
 'use strict';
@@ -18,7 +18,7 @@ const LG = P.legacyDays || {};
 const PL = P.plans;
 const RK2 = P.ranks;
 const EMB = 'embutido';
-const APP_VER = 'v5.10';
+const APP_VER = 'v6.0';
 
 const dn = v => {
   const q = nz(String(v || '')).replace(/\s/g, '');
@@ -581,19 +581,20 @@ function S() {
 
   D.ss.forEach(s => {
     let v = 0, n = 0;
+    const sKg = swt(s);
     s.ex.forEach(e => {
       const k = mk(e.n), c = cd(e.n);
+      v += volE(e, sKg);
       e.s.forEach(([w, r]) => {
         n++;
         if (c) return;
-        v += w * r;
         if (k) {
           const o = rm(w, r);
           b[k] = Math.max(b[k], o);
           h[k][s.d] = Math.max(h[k][s.d] || 0, o);
         }
         if (k && r <= maxReps) {
-          const kg = swt(s) || defKg, o2 = rm(w, r);
+          const kg = sKg || defKg, o2 = rm(w, r);
           if (o2 <= 6 * kg) Z[k][s.d] = Math.max(Z[k][s.d] || 0, o2 / kg);
         }
       });
@@ -1374,8 +1375,9 @@ function vRunKm() {
     if (r.d.slice(0, 4) === yr) { yKm += sk; yMin += sm; yCnt++; }
     if (r.d.slice(0, 7) === ym) { mKm += sk; mMin += sm; mCnt++; }
   });
-  const pace = (k, m) => k > 0 && m > 0 ? `${Math.floor(m / k)}'${String(Math.round(((m / k) % 1) * 60)).padStart(2, '0')}"/km` : '—';
+  const pace = (k, m) => fmtPace(k, m * 60);
   const mesNome = MES[mIdx] || 'Mês';
+  const step = runMode === 'y' ? 12 : 1;
 
   return `<div class="c">
     <div class="row-between mb2 row-wrap">
@@ -1385,9 +1387,9 @@ function vRunKm() {
         <button class="btn-xs ${runMode === 'y' ? 'b' : 'g'}" onclick="runMode='y';R()">Anos</button>
       </div>
       <div class="row">
-        <button class="g btn-xs btn-sq" onclick="runOff--;R()">◀</button>
+        <button class="g btn-xs btn-sq" onclick="runOff-=${step};R()">◀</button>
         <span class="t-xs fw-b tc" style="min-width:74px">${runMode === 'm' ? mesNome.slice(0, 3) + ' ' + yr : yr}${runOff === 0 ? ' · atual' : ''}</span>
-        <button class="g btn-xs btn-sq" ${runOff >= 0 ? 'disabled' : ''} onclick="runOff++;R()">▶</button>
+        <button class="g btn-xs btn-sq" ${runOff >= 0 ? 'disabled' : ''} onclick="runOff=Math.min(0,runOff+${step});R()">▶</button>
         ${runOff !== 0 ? `<button class="b btn-xs" onclick="runOff=0;R()">Hoje</button>` : ''}
       </div>
     </div>
@@ -1477,6 +1479,26 @@ function getAge() {
   return a + ' anos';
 }
 
+function vHeroMissionsCompact(s) {
+  const q = s.qw || { f: new Set(), p: 0, d: 0 };
+  const items = [
+    [P.missionLabels[0], q.f.size >= 3, q.f.size + '/3', 150],
+    [P.missionLabels[1], !!q.p, (q.p ? 1 : 0) + '/1', 150],
+    [P.missionLabels[2], !!q.d, (q.d ? 1 : 0) + '/1', 100]
+  ];
+  const doneCnt = items.filter(x => x[1]).length;
+  return `<div class="c col-sm">
+    <div class="row-between">
+      <b class="t-acc">🎯 Missões da Semana</b>
+      <span class="chip ${doneCnt === 3 ? 'chip-ok' : ''}" onclick="V='p';subP='ach';R();scrollTo(0,0)">${doneCnt}/3</span>
+    </div>
+    ${items.map(([n, ok, p, x]) => `<div class="hero-miss-row ${ok ? 'done' : ''}">
+      <span class="trunc">${ok ? '✅' : '⬜'} ${esc(n)}</span>
+      <span class="t-xxs ${ok ? 't-acc fw-b' : 't-dim'} num shrink0">${p} · +${x} XP</span>
+    </div>`).join('')}
+  </div>`;
+}
+
 function vHero() {
   const s = S(), p = D.p, ne = RK2.find(x => x[0] > s.lv), mx = s.lv >= XM;
   const cur = CXP(s.lv), nx = mx ? cur : CXP(s.lv + 1);
@@ -1490,30 +1512,32 @@ function vHero() {
   const vidCls = `hero-layer av ${P.avatarFilterBlue ? 'av-blue' : ''}`;
 
   return `${dlBanner()}${raceDayBanner(s)}
-  <div class="c c-hi tc">
-    <div class="row-between">
-      <div class="tl">
-        <div class="t-xxs upper t-dim">Nível</div>
-        <div class="hero-lv num">${s.lv}</div>
-      </div>
-      <div class="tr">
-        <div class="t-xxs upper t-dim">Rank · Fase ${fase(s.lv)}/10</div>
-        <div class="fw-b hud-font t-sm">${s.t}</div>
-        ${D.p.title ? `<div class="hero-title-badge">👑 ${esc(D.p.title)}</div>` : ''}
-        <div><button class="g btn-xs mt1" onclick="pe=!pe;R()">${inf}</button></div>
-      </div>
-    </div>
-
-    ${pe || !curKg ? `<div class="subbox mt2 tl">
+  <div class="c c-hi hud-frame hero-card tc">
+    ${pe || !curKg ? `<div class="subbox mb2 tl">
       <div class="g3 t-xs">
         <label>Peso (kg)<input id="kg" class="i i-sm mt1" inputmode="decimal" value="${curKg ? fm(curKg) : ''}"></label>
         <label>Altura (cm)<input id="cm" class="i i-sm mt1" inputmode="decimal" value="${p.cm ? fm(p.cm) : ''}"></label>
         <label>Nascimento<input id="dob" type="date" class="i i-sm mt1" value="${p.dob || ''}"></label>
       </div>
-      <button class="b btn-sm btn-full mt2" onclick="sp()">Guardar perfil</button>
+      <div class="row mt2">
+        <button class="b btn-sm f1" onclick="sp()">Guardar perfil</button>
+        ${curKg ? `<button class="g btn-sm" onclick="pe=0;R()">Fechar</button>` : ''}
+      </div>
     </div>` : ''}
 
     <div id="heroBox" class="hero-box" style="--aura-glow:rgba(${mCol},.52);--aura-bot:rgba(${mCol},.32)">
+      <div class="hero-hud-top">
+        <div class="hero-hud-pill tl">
+          <div class="t-xxs upper t-dim">Nível</div>
+          <div class="hero-lv-hud num">${s.lv}</div>
+        </div>
+        <div class="hero-hud-pill tr">
+          <div class="t-xxs upper t-dim">Fase ${fase(s.lv)}/10</div>
+          <div class="hero-rank-hud">${esc(s.t)}</div>
+          ${D.p.title ? `<div class="hero-title-badge">👑 ${esc(D.p.title)}</div>` : ''}
+        </div>
+      </div>
+      <button type="button" class="hero-prof-btn" onclick="pe=!pe;R()" title="Editar perfil">${inf}</button>
       <img id="iF" alt="Avatar de frente" class="${imgCls}">
       <img id="iB" alt="Avatar de costas" class="${imgCls}" style="opacity:0">
       <video id="iV" class="${vidCls}" muted loop playsinline autoplay preload="auto" disablepictureinpicture style="opacity:0;transform:${P.videoTransform}"></video>
@@ -1529,7 +1553,7 @@ function vHero() {
       <button id="btnS" onclick="toggleScan()">🧬 FADIGA</button>
     </div>
 
-    <div class="mt3 tl">
+    <div class="mt2 tl">
       <div class="row-between t-xs"><span class="t-dim">${mx ? 'Nível máximo' : `Nível ${s.lv} → ${s.lv + 1}`}</span><span class="num">${mx ? '' : `${fx(s.xp - cur)} / ${fx(nx - cur)} XP`}</span></div>
       <div class="bar-track"><div class="bar-fill" style="width:${pc}%"></div></div>
 
@@ -1549,7 +1573,9 @@ function vHero() {
     </div>`).join('')}
   </div>
 
-  ${vRunKm()}`;
+  ${vRunKm()}
+  ${vHeroMissionsCompact(s)}
+  ${vAlmostThere(s, 1)}`;
 }
 
 function sp() {
@@ -1853,7 +1879,7 @@ function vLog() {
 
     h += `<div class="c">
       <div class="row-between row-wrap">
-        <b class="t-acc hud-font">${esc(n)}${k ? ' ★' : ''}</b>
+        <button type="button" class="ex-chart-btn" onclick="openExChart('${jsEsc(n)}')" title="Ver gráfico de evolução deste exercício">${esc(n)}${k ? ' ★' : ''} <span class="ex-chart-ico">📈</span></button>
         <div class="row">
           <span class="t-xxs t-mut">${l || 'Sem registo anterior'}</span>
           ${isCustom ? `<button class="g btn-xs btn-sq btn-danger" onclick="delx(${i - baseLen})" title="Remover">✕</button>` : ''}
@@ -2027,6 +2053,34 @@ function delx(idx) {
   }
 }
 
+function openExChart(name) {
+  exChart = name || '__MAIN__';
+  V = 'p';
+  subP = 'ev';
+  R();
+  scrollTo(0, 0);
+}
+
+function getPartnerLastWorkoutTs() {
+  if (!DUO || !DUO.url) return 0;
+  const me = DUO.me || P.defaultName;
+  let best = (DUO.peer && +DUO.peer.lastWorkoutTs) || 0;
+  (DUO.feed || []).forEach(e => {
+    if (e && e.who !== me && (e.type === 'workout' || e.type === 'race') && +e.ts > best) {
+      best = +e.ts;
+    }
+  });
+  return best;
+}
+
+function getCoupleComboRemainingHrs() {
+  const ts = getPartnerLastWorkoutTs();
+  if (!ts) return 0;
+  const remMs = 86400000 - (Date.now() - ts);
+  if (remMs <= 0 || remMs > 86400000) return 0;
+  return Math.max(1, Math.ceil(remMs / 3600000));
+}
+
 function checkCoupleCombo(dateStr) {
   if (!DUO || !DUO.url) return false;
   const now = Date.now(), me = DUO.me || P.defaultName;
@@ -2039,6 +2093,14 @@ function checkCoupleCombo(dateStr) {
   return false;
 }
 
+function getActiveBossTier(wk) {
+  const curTr = (DUO.trophies || []).find(t => t && +t.wk === +wk);
+  if (curTr && +curTr.tier > 0) return Math.max(1, +curTr.tier);
+  const raw = Math.max(1, +DUO.bossTier || 1);
+  if (+DUO.lastBossUpWk === +wk) return Math.max(1, raw - 1);
+  return raw;
+}
+
 function getBossSnapshot(s) {
   if (!DUO || !DUO.url) return null;
   const my = getMyWeekStats(s), p = DUO.peer;
@@ -2048,7 +2110,7 @@ function getBossSnapshot(s) {
   const duoRaceBonus = bothRaced ? 500 : 0;
   const bossIdx = Math.abs(my.wk) % BOSSES.length;
   const [name, baseHP] = BOSSES[bossIdx];
-  const tier = Math.max(1, +DUO.bossTier || 1);
+  const tier = getActiveBossTier(my.wk);
   const maxHP = Math.round(baseHP * Math.pow(1.25, tier - 1));
   const dmgTotal = my.wkXP + pXP + duoRaceBonus;
   const hp = Math.max(0, maxHP - dmgTotal);
@@ -2102,9 +2164,23 @@ function playVictoryFanfare(big) {
   } catch (e) {}
 }
 
+function animateCountUp(el, target, prefix, suffix, dur) {
+  if (!el) return;
+  const endVal = Math.max(0, Math.round(+target || 0));
+  if (!endVal) { el.textContent = `${prefix}0${suffix}`; return; }
+  const t0 = performance.now(), ms = dur || 620;
+  const step = now => {
+    const p = Math.min(1, (now - t0) / ms);
+    const eased = 1 - Math.pow(1 - p, 3);
+    el.textContent = `${prefix}${fx(Math.round(endVal * eased))}${suffix}`;
+    if (p < 1) requestAnimationFrame(step);
+  };
+  requestAnimationFrame(step);
+}
+
 function showVictoryModal(info) {
   const {
-    kind, title, sub, stat1Lbl, stat1Val, xpGain, xpNote,
+    kind, title, sub, stat1Lbl, stat1Val, stat1Cmp, xpGain, xpNote,
     s0, s1, bossBefore, bossAfter, bossDmg, comboDmg, duoRaceTriggered,
     tugBefore, tugAfter,
     prs, nwAch, nwMch
@@ -2127,7 +2203,7 @@ function showVictoryModal(info) {
         <div class="f1" style="min-width:0">
           <div class="row-between">
             <b class="t-xs trunc">${esc(bossAfter.name)}</b>
-            <span class="vic-dmg-badge num">−${fx(bossDmg)} HP</span>
+            <span id="vicDmgNum" class="vic-dmg-badge num">−0 HP</span>
           </div>
           <div class="t-xxs t-dim">Tier ${bossAfter.tier} · Ataque direto ao Boss${bossMult() > 1 ? ` · ×${fm(bossMult())} equilíbrio` : ''}</div>
           <div class="ar-hp-track mt1" style="height:14px">
@@ -2221,7 +2297,8 @@ function showVictoryModal(info) {
   o.id = 'vicModal';
   o.className = 'modal-bg';
   o.setAttribute('role', 'dialog');
-  o.innerHTML = `<div class="c vic-box">
+  const cmpHtml = stat1Cmp ? `<div class="vic-delta ${stat1Cmp.cls || 'vic-delta-eq'}">${esc(stat1Cmp.txt)}</div>` : '';
+  o.innerHTML = `<div class="c hud-frame vic-box">
     <div class="row-between">
       <div>
         <div class="t-xxs upper t-acc fw-b">${kind === 'race' ? '🏅 Prova Oficial Concluída' : '⚔️ Treino Concluído'}</div>
@@ -2235,10 +2312,11 @@ function showVictoryModal(info) {
       <div class="subbox">
         <div class="t-xxs upper t-dim">${esc(stat1Lbl)}</div>
         <div class="t-lg fw-b hud-font num mt1">${esc(stat1Val)}</div>
+        ${cmpHtml}
       </div>
       <div class="subbox">
         <div class="t-xxs upper t-dim">XP Ganho</div>
-        <div class="t-lg fw-b t-acc hud-font num mt1">+${fx(xpGain)} XP</div>
+        <div id="vicXpNum" class="t-lg fw-b t-acc hud-font num mt1">+0 XP</div>
         ${xpNote ? `<div class="t-xxs t-gold">${esc(xpNote)}</div>` : ''}
       </div>
     </div>
@@ -2263,9 +2341,13 @@ function showVictoryModal(info) {
 
   const old = $('#vicModal'); if (old) old.remove();
   document.body.append(o);
-  playVictoryFanfare(lvUp || (prs && prs.length) || (nwAch && nwAch.length) || comboDmg > 0 || overtook);
+  const bigEvent = lvUp || (prs && prs.length) || (nwAch && nwAch.length) || comboDmg > 0 || overtook || (bossBefore && bossAfter && bossBefore.hp > 0 && bossAfter.hp === 0);
+  playVictoryFanfare(bigEvent);
+  if (typeof bgBurst === 'function') bgBurst(bigEvent ? 26 : 12, bigEvent ? '#ffd166' : P.accentHex);
 
   requestAnimationFrame(() => setTimeout(() => {
+    animateCountUp($('#vicXpNum'), xpGain, '+', ' XP', 620);
+    if (bossDmg > 0) animateCountUp($('#vicDmgNum'), bossDmg, '−', ' HP', 640);
     const xf = $('#vicXpFill');
     if (xf) xf.style.width = newPc.toFixed(1) + '%';
     const bfEl = $('#vicBossFill');
@@ -2275,7 +2357,7 @@ function showVictoryModal(info) {
       tfEl.style.width = tugEndPct + '%';
       tlEl.style.left = tugEndPct + '%';
     }
-  }, 160));
+  }, 140));
 }
 
 function openDraftGuardModal(otherDrafts, incompleteEx) {
@@ -2350,10 +2432,36 @@ function finSaveAllDrafts() {
   toast(`💾 ${daysToSave.length} treinos guardados com sucesso!`);
 }
 
+function computePrevSessionCmp(saveDay, dVal, curVol, curEx, prevList) {
+  const prev = (prevList || []).filter(x => x && x.day === saveDay && x.d <= dVal).pop();
+  if (!prev) return null;
+  const shortDay = saveDay.includes('Corrida') ? 'última Corrida' : `último ${saveDay}`;
+  if (curVol > 0) {
+    const prevVol = (prev.ex || []).reduce((a, e) => a + volE(e, swt(prev)), 0);
+    if (prevVol > 0) {
+      const pct = Math.round(((curVol - prevVol) / prevVol) * 100);
+      if (pct > 0) return { txt: `▲ +${pct}% vs ${shortDay}`, cls: 'vic-delta-up' };
+      if (pct < 0) return { txt: `▼ ${pct}% vs ${shortDay}`, cls: 'vic-delta-down' };
+      return { txt: `= Igual ao ${shortDay}`, cls: 'vic-delta-eq' };
+    }
+  }
+  const curRun = extractRunMetrics(curEx).km;
+  const prevRun = extractRunMetrics(prev.ex).km;
+  if (curRun > 0 && prevRun > 0) {
+    const dk = Math.round((curRun - prevRun) * 100) / 100;
+    if (dk > 0) return { txt: `▲ +${fmKm(dk)} km vs ${shortDay}`, cls: 'vic-delta-up' };
+    if (dk < 0) return { txt: `▼ −${fmKm(Math.abs(dk))} km vs ${shortDay}`, cls: 'vic-delta-down' };
+    return { txt: `= Igual à ${shortDay}`, cls: 'vic-delta-eq' };
+  }
+  return null;
+}
+
 function commitWorkoutSession(saveDay, dVal, ex, isEdit, oldS, silentModal) {
   const s0 = S();
-  const bossBefore = !isEdit ? getBossSnapshot(s0) : null;
-  const tugBefore = !isEdit ? getTugSnapshot(s0) : null;
+  const isCurWeek = wkn(dnum(dVal)) === wkn(dnum(td()));
+  const prevSameDaySnap = !isEdit ? D.ss.slice() : null;
+  const bossBefore = (!isEdit && isCurWeek) ? getBossSnapshot(s0) : null;
+  const tugBefore = (!isEdit && isCurWeek) ? getTugSnapshot(s0) : null;
   const nowTs = Date.now();
   const ns = {
     _id: (isEdit && oldS && oldS._id) ? oldS._id : ('s_' + nowTs + '_' + Math.random().toString(36).slice(2, 6)),
@@ -2380,9 +2488,9 @@ function commitWorkoutSession(saveDay, dVal, ex, isEdit, oldS, silentModal) {
   let s1 = S(), g = s1.sx.get(ns);
   if (!g) { save(); R(); return toast('Esse treino já estava registado.'); }
 
-  // Combo de Casal (+10% de dano extra no Boss se o parceiro treinou nas últimas 24h / hoje)
+  // Combo de Casal (+10% de dano extra no Boss se o parceiro treinou nas últimas 24h / hoje, só na semana atual)
   let comboDmg = 0;
-  if (!isEdit && checkCoupleCombo(dVal)) {
+  if (!isEdit && isCurWeek && checkCoupleCombo(dVal)) {
     comboDmg = Math.max(1, Math.round(g.x * 0.10));
     ns.comboDmg = comboDmg;
     invS();
@@ -2393,8 +2501,8 @@ function commitWorkoutSession(saveDay, dVal, ex, isEdit, oldS, silentModal) {
   const nw = chk();
   s1 = S();
   g = s1.sx.get(ns);
-  const bossAfter = !isEdit ? getBossSnapshot(s1) : null;
-  const tugAfter = !isEdit ? getTugSnapshot(s1) : null;
+  const bossAfter = (!isEdit && isCurWeek) ? getBossSnapshot(s1) : null;
+  const tugAfter = (!isEdit && isCurWeek) ? getTugSnapshot(s1) : null;
 
   if (typeof bgPulse === 'function') bgPulse();
   if (typeof heroPulse === 'function') heroPulse();
@@ -2418,18 +2526,26 @@ function commitWorkoutSession(saveDay, dVal, ex, isEdit, oldS, silentModal) {
     const notes = [];
     if (g.m > 1) notes.push('🔥 Streak +5%');
     if (g.pr) notes.push('🏅 PR +5%');
+    const rmRun = extractRunMetrics(ns.ex);
+    const isCardioOnly = !(g.v > 0) && rmRun.km > 0;
+    const stat1Lbl = isCardioOnly ? 'Distância · Tempo' : 'Volume Total';
+    const stat1Val = isCardioOnly
+      ? `${fmKm(rmRun.km)} km${rmRun.min > 0 ? ' · ' + fmtMin(rmRun.min) : ''}`
+      : `${fx(g.v)} kg`;
+    const stat1Cmp = computePrevSessionCmp(saveDay, dVal, g.v, ns.ex, prevSameDaySnap);
     showVictoryModal({
       kind: 'workout',
       title: saveDay,
       sub: fd(dVal),
-      stat1Lbl: 'Volume Total',
-      stat1Val: `${fx(g.v)} kg`,
+      stat1Lbl,
+      stat1Val,
+      stat1Cmp,
       xpGain: g.x,
       xpNote: notes.join(' · '),
       s0, s1,
       bossBefore, bossAfter,
-      bossDmg: Math.round((g.x + comboDmg) * bm),
-      comboDmg: Math.round(comboDmg * bm),
+      bossDmg: isCurWeek ? Math.round((g.x + comboDmg) * bm) : 0,
+      comboDmg: isCurWeek ? Math.round(comboDmg * bm) : 0,
       duoRaceTriggered: false,
       tugBefore, tugAfter,
       prs: g.prLifts || [],
@@ -2540,7 +2656,7 @@ function hDel(i, b) {
   else if (editIdx > i) editIdx--;
   D.ss.splice(i, 1); hdi = -1; invS(); D.lv = S().lv; save();
   flushCloudNow();
-  duoPushWorkout(null, null, S()).then(() => duoPoll(true));
+  duoDeleteWorkoutEvent(rem).then(() => duoPushWorkout(null, null, S())).then(() => duoPoll(true));
   toast('Treino apagado e Arena sincronizada'); R();
 }
 
@@ -3533,6 +3649,22 @@ function initAppBg() {
   requestAnimationFrame(renderAppBg);
 }
 function bgPulse(x, y) { BG.pulses.push({ x: x ?? BG.w / 2, y: y ?? BG.h / 2, r: 6, a: 0.5 }); }
+function bgBurst(count, col) {
+  const cx = BG.w / 2, cy = BG.h * 0.42;
+  bgPulse(cx, cy);
+  const n = Math.min(36, Math.max(6, +count || 16));
+  for (let i = 0; i < n; i++) {
+    const ang = (Math.PI * 2 * i) / n + (Math.random() - 0.5) * 0.35;
+    const spd = 2.2 + Math.random() * 4.2;
+    BG.pts.push({
+      x: cx, y: cy,
+      vx: Math.cos(ang) * spd, vy: Math.sin(ang) * spd - 0.8,
+      r: 1.4 + Math.random() * 2.2,
+      life: 28 + Math.floor(Math.random() * 18),
+      c: col || P.accentHex
+    });
+  }
+}
 function syncBgMode() {
   try { const s = S(); BG.mode = s.gl > ATR_DIAS ? 'atrophy' : dlAct() ? 'deload' : s.mult ? 'streak' : 'normal'; } catch (e) {}
   if (typeof syncHeroMode === 'function') syncHeroMode();
@@ -3592,7 +3724,7 @@ function renderAppBg(ts) {
       }
     }
     ctx.beginPath(); ctx.arc(p.x, p.y, p.r, 0, Math.PI * 2);
-    ctx.fillStyle = (mode === 'streak' && i % 3 === 0) ? pal.spark : pal.main;
+    ctx.fillStyle = p.c || ((mode === 'streak' && i % 3 === 0) ? pal.spark : pal.main);
     ctx.fill();
   }
 }
@@ -3723,7 +3855,7 @@ const DEFAULT_LOOT_POOL = [
   { id: 'def_4', name: 'Jantar fora', rarity: 'epico', by: 'Casal' }
 ];
 
-let DUO = { url: '', room: 'joao-midina', me: P.defaultName, lastTs: 0, seenTs: 0, peer: null, feed: [], stake: '', claims: {}, hist: {}, bossTier: 1, trophies: [], lootPool: null, tugVoid: {} };
+let DUO = { url: '', room: 'joao-midina', me: P.defaultName, lastTs: 0, seenTs: 0, peer: null, feed: [], stake: '', claims: {}, hist: {}, bossTier: 1, lastBossUpWk: 0, trophies: [], lootPool: null, tugVoid: {} };
 try { DUO = Object.assign(DUO, JSON.parse(localStorage.getItem(DUO_KEY) || '{}')); } catch (e) {}
 if (!DUO.seenTs) DUO.seenTs = DUO.lastTs || Date.now();
 
@@ -4188,7 +4320,7 @@ function hasArenaAlert() {
     const peerActive = p && p.wk === my.wk;
     const pRel = peerActive ? (+p.rel || 0) : 0, pXP = peerActive ? (+p.wkXP || 0) : 0;
     const [, baseHP] = BOSSES[Math.abs(my.wk) % BOSSES.length];
-    const tier = Math.max(1, +DUO.bossTier || 1);
+    const tier = getActiveBossTier(my.wk);
     const bossMaxHP = Math.round(baseHP * Math.pow(1.25, tier - 1));
     const bothRaced = my.wkHasRace && peerActive && !!p.wkHasRace;
     const bossDead = (my.wkXP + pXP + (bothRaced ? 500 : 0)) >= bossMaxHP;
@@ -4364,6 +4496,27 @@ async function duoUpdateEditedWorkout(ns, g, s1, oldS) {
   } catch (e) {}
 }
 
+async function duoDeleteWorkoutEvent(rem) {
+  if (!DUO.url || !rem) return;
+  try {
+    const base = `${DUO.url}/rooms/${DUO.room}`;
+    let evList = Array.isArray(DUO.feed) ? DUO.feed.slice() : [];
+    if (!evList.length) {
+      const r = await fetch(`${base}/events.json`);
+      if (r.ok) evList = Object.values((await r.json()) || {});
+    }
+    const match = evList.find(e =>
+      e && e.who === DUO.me && e.type === 'workout' && (
+        (rem._evTs && +e.ts === +rem._evTs) ||
+        (e.d === rem.d && e.day === rem.day)
+      )
+    );
+    if (!match || !match.ts) return;
+    await fetch(`${base}/events/${match.ts}.json`, { method: 'DELETE' });
+    DUO.feed = (DUO.feed || []).filter(e => !(e && +e.ts === +match.ts));
+  } catch (e) {}
+}
+
 async function duoPushWorkout(ns, g, s1, customEv, isRaceActivity) {
   if (!DUO.url) return;
   const st = getMyWeekStats(s1);
@@ -4431,7 +4584,7 @@ async function duoClaimBoss(wk) {
   const bIdx = Math.abs(wk) % BOSSES.length;
   const [rawName] = BOSSES[bIdx];
   let revealedLoot = null;
-  let defeatedTier = Math.max(1, +DUO.bossTier || 1);
+  let defeatedTier = getActiveBossTier(wk);
   let isFirstOpener = false;
 
   try {
@@ -4496,6 +4649,7 @@ async function duoClaimBoss(wk) {
         await fetch(`${base}/meta/bossTier.json`, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(nextTier) });
         await fetch(`${base}/meta/lastBossUpWk.json`, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(wk) });
         DUO.bossTier = nextTier;
+        DUO.lastBossUpWk = wk;
       }
       DUO.trophies = [trophyObj].concat((DUO.trophies || []).filter(t => +t.wk !== +wk));
       localStorage.setItem(DUO_KEY, JSON.stringify(DUO));
@@ -4668,11 +4822,13 @@ function updateArenaDOM() {
   const pXP = peerActive ? (+p.wkXP || 0) : 0;
   const bossIdx = Math.abs(my.wk) % BOSSES.length;
   const [, baseHP] = BOSSES[bossIdx];
-  const tier = Math.max(1, +DUO.bossTier || 1);
+  const tier = getActiveBossTier(my.wk);
   const bossMaxHP = Math.round(baseHP * Math.pow(1.25, tier - 1));
   const bothRaced = my.wkHasRace && peerActive && !!p.wkHasRace;
   const dmgTotal = my.wkXP + pXP + (bothRaced ? 500 : 0);
   const bossHP = Math.max(0, bossMaxHP - dmgTotal);
+  const isEnraged = bossHP > 0 && (bossHP / bossMaxHP) < 0.25;
+  const comboHrs = getCoupleComboRemainingHrs();
   const dow = new Date().getDay(), weekEnded = (dow === 6 || dow === 0);
   const tugVoided = isWeekVoided(my.wk);
   const totRel = my.rel + pRel;
@@ -4680,10 +4836,24 @@ function updateArenaDOM() {
   const pct = (weekEnded || tugVoided) ? 50 : myPct;
   const leader = tugVoided ? 'Empate' : (my.rel > pRel ? DUO.me : pRel > my.rel ? (p ? p.name : 'Parceiro') : 'Empate');
 
+  const stageEl = $('#arBossStage');
+  if (stageEl) stageEl.classList.toggle('ar-boss-enrage', isEnraged);
+  _bossEnraged = isEnraged;
+
   const hpFill = $('#arHpFill'), hpTxt = $('#arHpTxt'), dmgSplit = $('#arDmgSplit');
   if (hpFill) hpFill.style.width = Math.min(100, (bossHP / bossMaxHP) * 100) + '%';
   if (hpTxt) hpTxt.textContent = `${fx(bossHP)} / ${fx(bossMaxHP)} HP`;
   if (dmgSplit) dmgSplit.innerHTML = `<span>⚔️ ${esc(DUO.me)}: ${fx(my.wkXP)} dano</span><span>⚔️ ${esc(p ? p.name : 'Parceiro')}: ${fx(pXP)} dano</span>`;
+  const enrageEl = $('#arEnragePill');
+  if (enrageEl) {
+    enrageEl.classList.toggle('hidden', !isEnraged);
+    if (isEnraged) enrageEl.textContent = `🔥 FASE FINAL (FÚRIA) — Faltam só ${fx(bossHP)} HP para o golpe final!`;
+  }
+  const comboEl = $('#arComboLivePill');
+  if (comboEl) {
+    comboEl.classList.toggle('hidden', !(comboHrs > 0 && bossHP > 0));
+    if (comboHrs > 0) comboEl.textContent = `⚡ Combo de Casal ativo (próximas ${comboHrs}h) · +10% dano crítico no Boss!`;
+  }
   const duoRaceEl = $('#arDuoRacePill');
   if (duoRaceEl) duoRaceEl.classList.toggle('hidden', !bothRaced);
 
@@ -4713,6 +4883,8 @@ function updateArenaDOM() {
     const wins = getCupWins(my, p, weekEnded);
     annualEl.innerHTML = `<span>🏆 Taça Anual</span><b class="t-gold num">${esc(DUO.me)} ${wins.myWins} – ${wins.peerWins} ${esc(p ? p.name : 'Parceiro')}</b>${my.wk < CUP_START_WK ? '<span class="t-xxs t-mut">(começa próx. seg.)</span>' : ''}`;
   }
+  const prevWkEl = $('#tugPrevWk');
+  if (prevWkEl) prevWkEl.innerHTML = renderPrevWeekTugHTML(my.wk, p ? p.name : '');
 
   const [minP, maxP] = P.tugBounds;
   const visualPos = tugVoided ? 50 : Math.max(minP, Math.min(maxP, pct));
@@ -4771,27 +4943,32 @@ async function duoPoll(force) {
     const peerKey = Object.keys(players).find(k => k !== DUO.me);
     const prevPeerTs = DUO.peer ? DUO.peer.ts : 0;
     const prevStake = DUO.stake;
-    const prevTier = DUO.bossTier;
+    const curWkNow = wkn(dnum(td()));
+    const prevActiveTier = getActiveBossTier(curWkNow);
     const prevTrophySig = JSON.stringify(DUO.trophies || []);
     const prevVoidSig = JSON.stringify(DUO.tugVoid || {});
     if (peerKey) DUO.peer = players[peerKey];
 
-    // Auto-alinhamento da Arena: se o config.js, a versão ou um sync alteraram o esforço/dano local vs Firebase, publica automaticamente
+    // Auto-alinhamento seguro da Arena: nunca publica zeros antes do backup Firebase carregar
     try {
-      const sNow = S(), myNow = getMyWeekStats(sNow), remMe = players[DUO.me];
-      const nowMs = Date.now();
-      const myDiff = !remMe ||
-        +remMe.wk !== myNow.wk ||
-        Math.abs((+remMe.rel || 0) - myNow.rel) > 0.05 ||
-        (+remMe.wkXP || 0) !== myNow.wkXP ||
-        (+remMe.wkTrades || 0) !== myNow.wkTrades ||
-        (+remMe.lv || 0) !== sNow.lv ||
-        (+remMe.stk || 0) !== sNow.stk ||
-        !!remMe.wkHasRace !== !!myNow.wkHasRace ||
-        String(remMe.title || '') !== String(D.p.title || '');
-      if (myDiff && (!DUO._lastAutoPush || (nowMs - DUO._lastAutoPush) > 10000)) {
-        DUO._lastAutoPush = nowMs;
-        duoPushWorkout(null, null, sNow);
+      const hasLocalData = D.ss.length > 0 || (D.races && D.races.length > 0);
+      const syncReady = !fbSyncEnabled() || CL.fbReady;
+      if (hasLocalData && syncReady) {
+        const sNow = S(), myNow = getMyWeekStats(sNow), remMe = players[DUO.me];
+        const nowMs = Date.now();
+        const myDiff = !remMe ||
+          +remMe.wk !== myNow.wk ||
+          Math.abs((+remMe.rel || 0) - myNow.rel) > 0.05 ||
+          (+remMe.wkXP || 0) !== myNow.wkXP ||
+          (+remMe.wkTrades || 0) !== myNow.wkTrades ||
+          (+remMe.lv || 0) !== sNow.lv ||
+          (+remMe.stk || 0) !== sNow.stk ||
+          !!remMe.wkHasRace !== !!myNow.wkHasRace ||
+          String(remMe.title || '') !== String(D.p.title || '');
+        if (myDiff && (!DUO._lastAutoPush || (nowMs - DUO._lastAutoPush) > 10000)) {
+          DUO._lastAutoPush = nowMs;
+          duoPushWorkout(null, null, sNow);
+        }
       }
     } catch (e) {}
 
@@ -4799,7 +4976,9 @@ async function duoPoll(force) {
     DUO.hist = data.history || {};
     DUO.tugVoid = data.tugVoid || {};
     DUO.bossTier = Math.max(1, +(data.meta && data.meta.bossTier) || 1);
+    DUO.lastBossUpWk = +(data.meta && data.meta.lastBossUpWk) || 0;
     DUO.trophies = Object.values(data.trophies || {}).sort((a, b) => b.wk - a.wk);
+    const nextActiveTier = getActiveBossTier(curWkNow);
 
     // Sincroniza o Saco de Recompensas (se ainda não existir na sala, grava os 4 base)
     if (data.meta && data.meta.lootPool) {
@@ -4875,7 +5054,7 @@ async function duoPoll(force) {
 
     const trophyChanged = JSON.stringify(DUO.trophies || []) !== prevTrophySig;
     const voidChanged = JSON.stringify(DUO.tugVoid || {}) !== prevVoidSig;
-    if (trophyChanged || voidChanged || DUO.bossTier !== prevTier) {
+    if (trophyChanged || voidChanged || nextActiveTier !== prevActiveTier) {
       localStorage.setItem(DUO_KEY, JSON.stringify(DUO));
       const nwDuo = chk();
       if (nwDuo.length) { save(); nb(nwDuo); }
@@ -4883,8 +5062,8 @@ async function duoPoll(force) {
     if (V === 'a') {
       DUO.seenTs = Date.now();
       localStorage.setItem(DUO_KEY, JSON.stringify(DUO));
-      if (!typingBet && (hasNewEv || trophyChanged || voidChanged || (DUO.peer && DUO.peer.ts !== prevPeerTs) || DUO.stake !== prevStake)) {
-        if (DUO.bossTier !== prevTier) R();
+      if (!typingBet && (hasNewEv || trophyChanged || voidChanged || nextActiveTier !== prevActiveTier || (DUO.peer && DUO.peer.ts !== prevPeerTs) || DUO.stake !== prevStake)) {
+        if (nextActiveTier !== prevActiveTier) R();
         else if (!updateArenaDOM()) R();
       }
     }
@@ -5032,7 +5211,7 @@ const TIER_STYLES = [
   { name: 'COLOSSO',    col: '#eab308', glow: 'rgba(234,179,8,.60)',  sparks: 55, speed: 1.85 },
   { name: 'APEX',       col: '#f43f5e', glow: 'rgba(244,63,94,.75)',  sparks: 70, speed: 2.35 }
 ];
-let _bossAnimId = null;
+let _bossAnimId = null, _bossEnraged = false;
 const _mediaCache = {};
 
 const getTierStyle = tier => TIER_STYLES[Math.max(0, Math.min(TIER_STYLES.length - 1, (tier || 1) - 1))];
@@ -5138,14 +5317,16 @@ function loadFighterMedia(vidId, imgId, basePath, fallbackPhoto, mirror) {
 }
 
 function stopBossCanvas() { if (_bossAnimId) { cancelAnimationFrame(_bossAnimId); _bossAnimId = null; } }
-function startBossCanvas(tier) {
+function startBossCanvas(tier, enraged) {
   stopBossCanvas();
+  _bossEnraged = !!enraged;
   const cv = $('#arBossCanvas'); if (!cv) return;
   const ctx = cv.getContext('2d'), st = getTierStyle(tier);
   cv.width = cv.clientWidth || 320; cv.height = cv.clientHeight || 400;
-  const pts = Array.from({ length: st.sparks }, () => ({
+  const sparkCount = st.sparks + (_bossEnraged ? 24 : 0);
+  const pts = Array.from({ length: sparkCount }, () => ({
     x: Math.random() * cv.width, y: Math.random() * cv.height,
-    r: 1 + Math.random() * (tier >= 4 ? 2.3 : 1.7),
+    r: 1 + Math.random() * (tier >= 4 || _bossEnraged ? 2.4 : 1.7),
     vy: (0.4 + Math.random() * 1.1) * st.speed,
     vx: (Math.random() - 0.5) * 0.65 * st.speed,
     a: 0.25 + Math.random() * 0.7
@@ -5154,13 +5335,15 @@ function startBossCanvas(tier) {
     _bossAnimId = requestAnimationFrame(tick);
     if (document.hidden || V !== 'a') return;
     ctx.clearRect(0, 0, cv.width, cv.height);
-    ctx.fillStyle = st.col;
-    for (const p of pts) {
-      p.y -= p.vy; p.x += p.vx;
+    const mult = _bossEnraged ? 1.65 : 1;
+    for (let i = 0; i < pts.length; i++) {
+      const p = pts[i];
+      p.y -= p.vy * mult; p.x += p.vx * mult;
       if (p.y < -6) { p.y = cv.height + 6; p.x = Math.random() * cv.width; }
       if (p.x < -6) p.x = cv.width + 6;
       if (p.x > cv.width + 6) p.x = -6;
-      ctx.globalAlpha = p.a;
+      ctx.fillStyle = (_bossEnraged && i % 2 === 0) ? '#ff5533' : st.col;
+      ctx.globalAlpha = _bossEnraged ? Math.min(1, p.a + 0.15) : p.a;
       ctx.beginPath(); ctx.arc(p.x, p.y, p.r, 0, Math.PI * 2); ctx.fill();
     }
     ctx.globalAlpha = 1;
@@ -5172,10 +5355,34 @@ function preloadArenaMedia() {
   if (!DUO || !DUO.url) return;
   const wk = wkn(dnum(td()));
   const bossNum = (Math.abs(wk) % BOSSES.length) + 1;
-  const tier = Math.min(5, Math.max(1, +DUO.bossTier || 1));
+  const tier = Math.min(5, getActiveBossTier(wk));
   ['media/tug_joao.mp4', 'media/tug_midina.mp4', `media/boss_${bossNum}_t${tier}.mp4`].forEach(src => {
     fetch(src, { cache: 'force-cache' }).catch(() => {});
   });
+}
+
+function renderPrevWeekTugHTML(curWk, peerName) {
+  const prevWk = curWk - 1;
+  const me = DUO.me || P.defaultName;
+  const outro = peerName || (P.isMidina ? 'João' : 'Midina');
+  if (isWeekVoided(prevWk)) {
+    return `<div class="tug-prev-row"><span>📅 Semana passada</span><span class="t-mut">🤒 Anulada por acordo mútuo</span></div>`;
+  }
+  const obj = DUO.hist && DUO.hist[prevWk];
+  if (!obj) return '';
+  const rm = obj[me] ? (+obj[me].rel || 0) : 0;
+  const rp = obj[outro] ? (+obj[outro].rel || 0) : 0;
+  const tot = rm + rp;
+  if (!(tot > 0)) return '';
+  const myP = Math.min(92, Math.max(8, Math.round((rm / tot) * 100)));
+  const rvP = 100 - myP;
+  if (Math.abs(rm - rp) < 0.05) {
+    return `<div class="tug-prev-row"><span>📅 Semana passada</span><b class="t-gold">🤝 Empate (50% – 50%)</b></div>`;
+  }
+  const won = rm > rp;
+  const winName = won ? me : outro;
+  const score = won ? `${myP}% – ${rvP}%` : `${rvP}% – ${myP}%`;
+  return `<div class="tug-prev-row"><span>📅 Semana passada</span><span class="num"><b class="${won ? 't-acc' : 't-soft'}">🏅 ${esc(winName)} venceu</b> (${score})</span></div>`;
 }
 
 function vArena() {
@@ -5191,12 +5398,14 @@ function vArena() {
   const pRel = peerActive ? (+p.rel || 0) : 0, pXP = peerActive ? (+p.wkXP || 0) : 0;
   const bossIdx = Math.abs(my.wk) % BOSSES.length;
   const [rawBossName, baseHP] = BOSSES[bossIdx];
-  const tier = Math.max(1, +DUO.bossTier || 1);
+  const tier = getActiveBossTier(my.wk);
   const bossMaxHP = Math.round(baseHP * Math.pow(1.25, tier - 1));
   const bothRaced = my.wkHasRace && peerActive && !!p.wkHasRace;
   const dmgTotal = my.wkXP + pXP + (bothRaced ? 500 : 0);
   const bossHP = Math.max(0, bossMaxHP - dmgTotal);
   const bossDead = bossHP === 0;
+  const isEnraged = bossHP > 0 && (bossHP / bossMaxHP) < 0.25;
+  const comboHrs = getCoupleComboRemainingHrs();
   const claimed = !!(DUO.claims && DUO.claims[my.wk + '|' + DUO.me]);
   const dow = new Date().getDay(), weekEnded = (dow === 6 || dow === 0);
   const tugVoided = isWeekVoided(my.wk);
@@ -5207,7 +5416,7 @@ function vArena() {
   const wins = getCupWins(my, p, weekEnded);
 
   return `<div class="ar-wrap">
-    <div id="arBossStage" class="ar-boss-stage">
+    <div id="arBossStage" class="ar-boss-stage ${isEnraged ? 'ar-boss-enrage' : ''}">
       <video id="arBossVid" class="ar-boss-media" autoplay loop muted playsinline style="display:none"></video>
       <img id="arBossImg" class="ar-boss-media" alt="${esc(rawBossName)}">
       <canvas id="arBossCanvas" class="ar-boss-canvas"></canvas>
@@ -5227,6 +5436,8 @@ function vArena() {
           <span>⚔️ ${esc(DUO.me)}: ${fx(my.wkXP)} dano</span>
           <span>⚔️ ${esc(p ? p.name : 'Parceiro')}: ${fx(pXP)} dano</span>
         </div>
+        <div id="arEnragePill" class="ar-enrage-pill ${isEnraged ? '' : 'hidden'}">🔥 FASE FINAL (FÚRIA) — Faltam só ${fx(bossHP)} HP para o golpe final!</div>
+        <div id="arComboLivePill" class="ar-combo-live-pill ${comboHrs > 0 && !bossDead ? '' : 'hidden'}">⚡ Combo de Casal ativo (próximas ${comboHrs}h) · +10% dano crítico no Boss!</div>
         <div id="arDuoRacePill" class="ar-duo-race-pill ${bothRaced ? '' : 'hidden'}">🔥 Bónus Dupla em Prova Oficial: +500 dano extra!</div>
         <div id="arBossLootSlot">${renderBossLootSlotHTML(my.wk, bossDead, claimed)}</div>
       </div>
@@ -5245,6 +5456,7 @@ function vArena() {
         <b class="t-gold num">${esc(DUO.me)} ${wins.myWins} – ${wins.peerWins} ${esc(p ? p.name : 'Parceiro')}</b>
         ${my.wk < CUP_START_WK ? '<span class="t-xxs t-mut">(começa próx. seg.)</span>' : ''}
       </div>
+      <div id="tugPrevWk">${renderPrevWeekTugHTML(my.wk, p ? p.name : '')}</div>
       <div id="tugWinnerSlot">${(weekEnded && !tugVoided) ? `<div class="tug-winner-banner">
         ${leader === 'Empate' ? '🤝 A semana terminou empatada!' : `🏆 ${esc(leader)} venceu o Cabo de Guerra desta semana!`}
         <div class="t-xxs t-dim mt1">Cabo de Guerra a zeros no fim de semana · recomeça Segunda-feira</div>
@@ -5298,17 +5510,24 @@ function mountArena() {
   const peerActive = p && p.wk === my.wk;
   const pRel = peerActive ? (+p.rel || 0) : 0;
   const bossIdx = Math.abs(my.wk) % BOSSES.length;
-  const tier = Math.max(1, +DUO.bossTier || 1);
+  const [, baseHP] = BOSSES[bossIdx];
+  const tier = getActiveBossTier(my.wk);
+  const bossMaxHP = Math.round(baseHP * Math.pow(1.25, tier - 1));
+  const pXP = peerActive ? (+p.wkXP || 0) : 0;
+  const bothRaced = my.wkHasRace && peerActive && !!p.wkHasRace;
+  const bossHP = Math.max(0, bossMaxHP - (my.wkXP + pXP + (bothRaced ? 500 : 0)));
+  const isEnraged = bossHP > 0 && (bossHP / bossMaxHP) < 0.25;
   const st = getTierStyle(tier);
   const stage = $('#arBossStage');
   if (stage) {
     stage.style.setProperty('--tier-col', st.col);
     stage.style.setProperty('--tier-glow', st.glow);
+    stage.classList.toggle('ar-boss-enrage', isEnraged);
     const tierEl = $('#arBossTier');
     if (tierEl) tierEl.textContent = `TIER ${tier} · ${st.name}`;
   }
   loadBossMedia(bossIdx + 1, tier);
-  startBossCanvas(tier);
+  startBossCanvas(tier, isEnraged);
 
   const arena = $('#tugArena');
   if (arena) {
@@ -6364,7 +6583,10 @@ function R() {
   if (V === 'p' && subP === 'ev') dc();
 }
 
+let _booted = false;
 function boot() {
+  if (_booted) return;
+  _booted = true;
   initAppBg();
   initHeroAura();
   wInit();
@@ -6413,3 +6635,6 @@ function boot() {
     }
   });
 }
+
+if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', boot);
+else boot();
