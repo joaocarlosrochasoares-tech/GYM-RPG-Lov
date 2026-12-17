@@ -1,5 +1,5 @@
 /* ==========================================================================
-   GYM RPG v6.1 — Motor Partilhado (João & Midina)
+   GYM RPG v7.0 — Motor Partilhado (João & Midina)
    Lê toda a configuração específica a partir de window.PROFILE (config.js)
    ========================================================================== */
 'use strict';
@@ -18,7 +18,7 @@ const LG = P.legacyDays || {};
 const PL = P.plans;
 const RK2 = P.ranks;
 const EMB = 'embutido';
-const APP_VER = 'v6.1';
+const APP_VER = 'v7.0';
 
 const dn = v => {
   const q = nz(String(v || '')).replace(/\s/g, '');
@@ -256,13 +256,27 @@ function toast(t) {
 
 function srt() {
   D.ss.sort((a, b) => a.d < b.d ? -1 : a.d > b.d ? 1 : 0);
-  const z = new Set();
-  D.ss = D.ss.filter(s => { const k = JSON.stringify(s); return z.has(k) ? 0 : z.add(k); });
+  const byId = new Set(), byDay = new Map();
+  D.ss = D.ss.filter(s => {
+    if (!s) return false;
+    if (s._id) {
+      if (byId.has(s._id)) return false;
+      byId.add(s._id);
+      return true;
+    }
+    const dk = s.d + '|' + s.day;
+    const prev = byDay.get(dk);
+    if (!prev) { byDay.set(dk, [s]); return true; }
+    const sig = JSON.stringify(s);
+    if (prev.some(p => JSON.stringify(p) === sig)) return false;
+    prev.push(s);
+    return true;
+  });
   invS();
 }
 
 /* ===== CÁLCULO DE VOLUME, XP E NÍVEL ===== */
-const XP_DIV = 10, ATR_DIAS = 7, STK_META = 4, STK_GAP = 3, STK_MULT = 1.05;
+const XP_DIV = 10, ATR_DIAS = 7, STK_META = 4, STK_GAP = 3, STK_MULT = 1.05, STK_SHIELD_STEP = 20, STK_SHIELD_MAX = 2, STK_SHIELD_GAP = 5;
 const DAY = 864e5;
 const dnum = d => Math.round(Date.parse(d) / DAY);
 const wkn = n => Math.floor((n + 3) / 7);
@@ -610,6 +624,7 @@ function S() {
   D.ss.forEach(s => (byD[s.d] = byD[s.d] || []).push(s));
   const sx = new Map(), LOG = [];
   let xp = +D.px || 0, prov = 0, rec = 0, last = null, cn = 0;
+  let shields = 0, shieldsUsed = 0;
   let maxSingleDmg = 0, doublePR = false, phoenix = false, comebackStart = null;
   const dlEnds = dlWin().map(([, e]) => e);
   const curYM = td().slice(0, 7);
@@ -630,8 +645,19 @@ function S() {
         const g0 = eg(last, n), a = atrof(g0);
         if (a) LOG.push({ ...a, d });
         if (n - last >= 7 || dlEnds.some(e => e >= last && e < n)) comebackStart = n;
-        cn = g0 > STK_GAP ? 1 : cn + 1;
+        if (g0 <= STK_GAP) {
+          cn = cn + 1;
+        } else if (g0 <= STK_SHIELD_GAP && shields > 0) {
+          shields--;
+          shieldsUsed++;
+          cn = cn + 1;
+        } else {
+          cn = 1;
+        }
       } else cn = 1;
+      if (cn > 0 && cn % STK_SHIELD_STEP === 0) {
+        shields = Math.min(STK_SHIELD_MAX, shields + 1);
+      }
       st = cn >= STK_META ? cn : 0;
     }
     const m = st >= 1 ? STK_MULT : 1;
@@ -649,15 +675,16 @@ function S() {
       if (prCount >= 2) doublePR = true;
       if (pr && comebackStart != null && ok && (n - comebackStart) <= 14) phoenix = true;
       const g = Math.round(s.ex.reduce((a, e) => a + xpE(e, swt(s)), 0) * (pr ? 1.05 : 1) * m);
+      const prCrit = pr ? Math.max(1, Math.round(g * 0.10)) : 0;
       xp += g;
-      const sessionDmg = Math.round((g + (+s.comboDmg || 0)) * bossMult());
+      const sessionDmg = Math.round((g + prCrit + (+s.comboDmg || 0)) * bossMult());
       if (sessionDmg > maxSingleDmg) maxSingleDmg = sessionDmg;
       if (rec > 0) { const q = Math.min(rec, g * 0.5); xp += q; rec -= q; }
       const qk = wkn(n), Q = QW[qk] = QW[qk] || { f: new Set(), p: 0, d: 0 };
       if ((P.missionForceDays || []).includes(s.day)) Q.f.add(s.day);
       if (pr) Q.p = 1;
       if ((P.missionBonusDays || []).includes(s.day)) Q.d = 1;
-      sx.set(s, { v, b: v / XP_DIV, m, x: g, st, pr, prCount, prLifts });
+      sx.set(s, { v, b: v / XP_DIV, m, x: g, prCrit, st, pr, prCount, prLifts });
       if (P.hasProvas) s.ex.forEach(e => e.s.forEach(([w2, r]) => PBU(pb, e.n, w2, r, s.day)));
 
       const ym = (s.d || '').slice(0, 7);
@@ -713,7 +740,10 @@ function S() {
   xp += achXP + mchXP;
 
   const T = dnum(td()), gl = last == null ? null : eg(last, T), atr = last == null ? null : atrof(gl);
-  const alive = last != null && gl <= STK_GAP, stk = alive && cn >= STK_META ? cn : 0, wkc = alive ? cn : 0;
+  const shieldProtecting = last != null && gl > STK_GAP && gl <= STK_SHIELD_GAP && shields > 0;
+  const alive = last != null && (gl <= STK_GAP || shieldProtecting);
+  const stk = alive && cn >= STK_META ? cn : 0, wkc = alive ? cn : 0;
+  const nextShieldDays = shields >= STK_SHIELD_MAX ? 0 : (STK_SHIELD_STEP - (wkc % STK_SHIELD_STEP));
   const xpd = Math.max(0, Math.round(xp)), fi = [];
   for (const k in Z) {
     const a = Object.entries(Z[k]).map(([d, v]) => [T - dnum(d), v]).filter(x => isFinite(x[0])).sort((p, q) => p[0] - q[0]);
@@ -738,7 +768,7 @@ function S() {
 
   _sCache = {
     b, h, pb, xpd, fs, qw: QW[wkn(T)], vol, mv, ms, xp, lv, sx, LOG, atr, gl, last,
-    lastD: last == null ? null : dstr(last), stk, wkc, mult: stk >= 1, n: D.ss.length,
+    lastD: last == null ? null : dstr(last), stk, wkc, shields, shieldsUsed, shieldProtecting, nextShieldDays, mult: stk >= 1, n: D.ss.length,
     wk: run(f(W, 3)), mo: run(f(M, 4)),
     yr: ds.length ? Math.floor((Math.max(...ds) - Math.min(...ds)) / 315576e5) : 0,
     full: Object.values(Y).some(x => x.size >= 5), t: rank(lv),
@@ -1433,7 +1463,16 @@ function vStk(s) {
   }).join('');
   const falta = Math.max(0, STK_META - s.wkc);
   const l1 = s.last == null ? 'Ainda sem treinos registados.' : `Sequência: <b>${s.wkc}/${STK_META}</b> dias de treino · ` + (falta ? `falta${falta > 1 ? 'm' : ''} ${falta} para ativar o bónus` : 'streak ativo ✔');
-  const l2 = s.last == null ? '' : `Último treino: ${quando(s.gl)} · ` + (s.gl <= STK_GAP ? `treina até ${fd(dstr(s.last + STK_GAP))} para manteres o streak` : `streak reiniciado (${s.gl} dias sem treinar)`);
+  const l2 = s.last == null ? '' : `Último treino: ${quando(s.gl)} · ` + (
+    s.gl <= STK_GAP
+      ? `treina até ${fd(dstr(s.last + STK_GAP))} para manteres o streak`
+      : s.shieldProtecting
+        ? `<span class="t-gold fw-b">🛡️ Escudo a proteger o streak! Treina até ${fd(dstr(s.last + STK_SHIELD_GAP))}</span>`
+        : `streak reiniciado (${s.gl} dias sem treinar)`
+  );
+  const shieldTxt = s.shields >= STK_SHIELD_MAX
+    ? `🛡️ Escudos de Streak: <b>${s.shields}/${STK_SHIELD_MAX}</b> (máximo · estende margem até ${STK_SHIELD_GAP} dias)`
+    : `🛡️ Escudos de Streak: <b>${s.shields}/${STK_SHIELD_MAX}</b> · próximo em ${s.nextShieldDays}d de streak`;
   let l3 = '';
   if (s.gl != null && s.gl > ATR_DIAS) l3 = `<div class="t-xs mt2 t-red">⚠️ Em atrofia: −${fx(s.atr ? s.atr.xp : 0)} XP até agora (−0,5%/dia além de ${ATR_DIAS} dias)</div>`;
   else if (s.gl != null && s.gl >= ATR_DIAS - 2) l3 = `<div class="t-xs mt2 t-gold">⏳ A atrofia começa daqui a ${ATR_DIAS + 1 - s.gl} dia${ATR_DIAS + 1 - s.gl > 1 ? 's' : ''} sem treino</div>`;
@@ -1447,11 +1486,15 @@ function vStk(s) {
           <div class="t-lg fw-b hud-font ${on ? 't-acc' : ''}">Streak: ${s.stk} ${s.stk === 1 ? 'dia' : 'dias'}</div>
         </div>
       </div>
-      ${on ? `<span class="chip chip-ok">+5% XP ATIVO</span>` : `<span class="chip">Bónus +5% inativo</span>`}
+      <div class="row" style="gap:5px">
+        ${s.shields > 0 ? `<span class="chip chip-warn" title="Protege o streak até 5 dias num imprevisto">🛡️ ${s.shields}/${STK_SHIELD_MAX}</span>` : ''}
+        ${on ? `<span class="chip chip-ok">+5% XP</span>` : `<span class="chip">Inativo</span>`}
+      </div>
     </div>
     <div class="stk-pips">${pips}</div>
     <div class="t-xs t-dim mt2">${l1}</div>
     ${l2 ? `<div class="t-xs t-dim mt1">${l2}</div>` : ''}
+    <div class="t-xxs t-mut mt1">${shieldTxt}</div>
     ${l3}
   </div>`;
 }
@@ -1507,7 +1550,9 @@ function vHero() {
   const pr = ne ? Math.min(100, Math.max(0, (s.xp - r0) / (r1 - r0) * 100)) : 100;
   const curKg = getLatestWeight(), ageTxt = getAge();
   const inf = curKg ? `${fm(curKg)} kg${ageTxt ? ' · ' + ageTxt : ''} · ${fm(p.cm)} cm ✎` : 'Definir perfil ✎';
-  const mCol = BG.mode === 'atrophy' ? '255,77,109' : BG.mode === 'deload' ? '255,209,102' : BG.mode === 'streak' ? '255,204,51' : P.accentRgb;
+  const activeSkin = getActiveAuraSkin();
+  const unlockedSkins = getUnlockedAuraSkins();
+  const mCol = BG.mode === 'atrophy' ? '255,77,109' : BG.mode === 'deload' ? '255,209,102' : activeSkin ? activeSkin.rgb : BG.mode === 'streak' ? '255,204,51' : P.accentRgb;
   const imgCls = `hero-layer av ${P.avatarCover ? 'av-cover' : ''} ${P.avatarFilterBlue ? 'av-blue' : ''}`;
   const vidCls = `hero-layer av ${P.avatarFilterBlue ? 'av-blue' : ''}`;
 
@@ -1537,10 +1582,11 @@ function vHero() {
           ${D.p.title ? `<div class="hero-title-badge">👑 ${esc(D.p.title)}</div>` : ''}
         </div>
       </div>
+      ${unlockedSkins.length ? `<button type="button" class="hero-aura-btn" onclick="openAuraModal()" title="Auras dos Bosses">${activeSkin ? activeSkin.ico : '✨'} Aura</button>` : ''}
       <button type="button" class="hero-prof-btn" onclick="pe=!pe;R()" title="Editar perfil">${inf}</button>
       <img id="iF" alt="Avatar de frente" class="${imgCls}">
       <img id="iB" alt="Avatar de costas" class="${imgCls}" style="opacity:0">
-      <video id="iV" class="${vidCls}" muted loop playsinline autoplay preload="auto" disablepictureinpicture style="opacity:0;transform:${P.videoTransform}"></video>
+      <video id="iV" class="${vidCls}" muted loop playsinline autoplay preload="metadata" disablepictureinpicture style="opacity:0;transform:${P.videoTransform}"></video>
       <canvas id="heroAuraCv" class="hero-layer"></canvas>
       <svg id="scanSvg" viewBox="0 0 200 300" class="hero-layer hidden"></svg>
       <div id="scanHud" class="hidden"></div>
@@ -2010,7 +2056,7 @@ function upd() {
   </div>`;
 }
 
-const sv = (i, j, c, v) => { draft[day][EX(day)[i]][j][c] = v; upd(); sd(); };
+const sv = (i, j, c, v) => { draft[day][EX(day)[i]][j][c] = v; upd(); sd(); pingTrainingPresence(false); };
 const as = i => { draft[day][EX(day)[i]].push(['', '']); sd(); R(); };
 function delSet(i, j) {
   const name = EX(day)[i], arr = draft[day] && draft[day][name];
@@ -2115,6 +2161,27 @@ function getActiveBossTier(wk) {
   return raw;
 }
 
+function getBossDaysLeft() {
+  const dow = new Date().getDay();
+  return dow === 0 ? 1 : (8 - dow);
+}
+
+function getBossMaxHP(wk, tier) {
+  const [, baseHP] = BOSSES[Math.abs(wk) % BOSSES.length];
+  let maxHP = Math.round(baseHP * Math.pow(1.25, Math.max(1, tier) - 1));
+  const weakPct = Math.min(10, Math.max(0, +(DUO.overkillWeak && DUO.overkillWeak[wk - 1]) || 0));
+  if (weakPct > 0) maxHP = Math.round(maxHP * (1 - weakPct / 100));
+  return { maxHP, weakPct };
+}
+
+function getOverkillInfo(dmgTotal, maxHP) {
+  const dmg = Math.max(0, Math.round(dmgTotal - maxHP));
+  const pct = maxHP > 0 ? Math.min(100, Math.round((dmg / (maxHP * 0.5)) * 100)) : 0;
+  const lootBonus = Math.min(20, Math.round(pct * 0.20));
+  const weakNext = Math.min(10, Math.floor(pct / 10));
+  return { dmg, pct, lootBonus, weakNext };
+}
+
 function getBossSnapshot(s) {
   if (!DUO || !DUO.url) return null;
   const my = getMyWeekStats(s), p = DUO.peer;
@@ -2123,12 +2190,13 @@ function getBossSnapshot(s) {
   const bothRaced = my.wkHasRace && peerActive && !!p.wkHasRace;
   const duoRaceBonus = bothRaced ? 500 : 0;
   const bossIdx = Math.abs(my.wk) % BOSSES.length;
-  const [name, baseHP] = BOSSES[bossIdx];
+  const [name] = BOSSES[bossIdx];
   const tier = getActiveBossTier(my.wk);
-  const maxHP = Math.round(baseHP * Math.pow(1.25, tier - 1));
+  const { maxHP, weakPct } = getBossMaxHP(my.wk, tier);
   const dmgTotal = my.wkXP + pXP + duoRaceBonus;
   const hp = Math.max(0, maxHP - dmgTotal);
-  return { name, bossNum: bossIdx + 1, tier, maxHP, hp, bothRaced, duoRaceBonus, myWk: my.wk };
+  const ok = getOverkillInfo(dmgTotal, maxHP);
+  return { name, bossNum: bossIdx + 1, tier, maxHP, weakPct, hp, overkill: ok, bothRaced, duoRaceBonus, myWk: my.wk };
 }
 
 function getTugSnapshot(s) {
@@ -2192,10 +2260,50 @@ function animateCountUp(el, target, prefix, suffix, dur) {
   requestAnimationFrame(step);
 }
 
+let _pendingAwaken = null;
+
+function closeVicModal(goArena) {
+  const el = $('#vicModal');
+  if (el) el.remove();
+  if (goArena) {
+    _pendingAwaken = null;
+    V = 'a'; R(); scrollTo(0, 0);
+    return;
+  }
+  if (_pendingAwaken) {
+    const aw = _pendingAwaken;
+    _pendingAwaken = null;
+    showPhaseAwakenModal(aw);
+  }
+}
+
+function showPhaseAwakenModal(aw) {
+  if (!aw) return;
+  const old = $('#awakenModal'); if (old) old.remove();
+  const o = document.createElement('div');
+  o.id = 'awakenModal';
+  o.className = 'modal-bg';
+  o.setAttribute('role', 'dialog');
+  o.innerHTML = `<div class="c c-hi hud-frame modal-box awaken-box">
+    <div class="t-xxs upper t-gold fw-b">⚡ DESPERTAR DE FASE ⚡</div>
+    <div class="awaken-phase hud-font mt1">FASE ${aw.newFase} / 10</div>
+    <div class="awaken-avatar-wrap mt2">
+      <img src="${asrc('frente', aw.lv)}" alt="Nova Fase" class="awaken-avatar-img">
+    </div>
+    <div class="t-lg fw-b t-acc hud-font mt2">${esc(aw.newRank)}</div>
+    <div class="t-xs t-dim mt1">Nível ${aw.lv} alcançado · Evoluíste de Fase ${aw.oldFase} para Fase ${aw.newFase}!</div>
+    <div class="subbox mt2 t-xs t-gold">✨ Nova forma do Avatar e Aura evoluída desbloqueadas!</div>
+    <button class="b btn-full mt3" onclick="document.getElementById('awakenModal').remove();V='h';face='video';R();scrollTo(0,0)">🔥 Ver Novo Avatar</button>
+  </div>`;
+  document.body.append(o);
+  playLootFanfare();
+  if (typeof bgBurst === 'function') bgBurst(32, '#ffd166');
+}
+
 function showVictoryModal(info) {
   const {
     kind, title, sub, stat1Lbl, stat1Val, stat1Cmp, xpGain, xpNote,
-    s0, s1, bossBefore, bossAfter, bossDmg, comboDmg, duoRaceTriggered,
+    s0, s1, bossBefore, bossAfter, bossDmg, critDmg, comboDmg, duoRaceTriggered,
     tugBefore, tugAfter,
     prs, nwAch, nwMch
   } = info;
@@ -2226,6 +2334,7 @@ function showVictoryModal(info) {
           </div>
         </div>
       </div>
+      ${critDmg > 0 ? `<div class="vic-combo-banner vic-crit-banner">💥 GOLPE CRÍTICO (PR)! +${fx(critDmg)} dano extra (+10%) no Boss!</div>` : ''}
       ${comboDmg > 0 ? `<div class="vic-combo-banner">⚡ COMBO DE CASAL! +${fx(comboDmg)} dano crítico (+10%) por treinarem juntos!</div>` : ''}
       ${duoRaceTriggered ? `<div class="vic-combo-banner" style="border-color:rgba(244,114,182,0.55);color:#f9a8d4;background:rgba(244,114,182,0.14)">🔥 BÓNUS DUPLA EM PROVA! +500 dano extra no Boss!</div>` : ''}
       ${killedNow ? `<div class="vic-combo-banner" style="border-color:var(--accent);color:var(--accent);background:rgba(var(--accent-rgb),0.14)">💀 BOSS DERROTADO! Vai à Arena abrir o Baú Mistério!</div>` : ''}
@@ -2348,14 +2457,17 @@ function showVictoryModal(info) {
     ${extrasHtml}
 
     <div class="row mt3">
-      ${bossAfter && bossAfter.hp === 0 ? `<button class="b btn-sm f1" onclick="document.getElementById('vicModal').remove();V='a';R();scrollTo(0,0)">🎁 Ir para a Arena</button>` : ''}
-      <button class="${bossAfter && bossAfter.hp === 0 ? 'g' : 'b'} btn-sm f1" onclick="document.getElementById('vicModal').remove()">Continuar</button>
+      ${bossAfter && bossAfter.hp === 0 ? `<button class="b btn-sm f1" onclick="closeVicModal(true)">🎁 Ir para a Arena</button>` : ''}
+      <button class="${bossAfter && bossAfter.hp === 0 ? 'g' : 'b'} btn-sm f1" onclick="closeVicModal(false)">${rankUp ? '⚡ Ver Despertar de Fase!' : 'Continuar'}</button>
     </div>
   </div>`;
 
+  if (rankUp) {
+    _pendingAwaken = { oldFase: fase(s0.lv), newFase: fase(s1.lv), oldRank: s0.t, newRank: s1.t, lv: s1.lv };
+  }
   const old = $('#vicModal'); if (old) old.remove();
   document.body.append(o);
-  const bigEvent = lvUp || (prs && prs.length) || (nwAch && nwAch.length) || comboDmg > 0 || overtook || (bossBefore && bossAfter && bossBefore.hp > 0 && bossAfter.hp === 0);
+  const bigEvent = lvUp || (prs && prs.length) || (nwAch && nwAch.length) || critDmg > 0 || comboDmg > 0 || overtook || (bossBefore && bossAfter && bossBefore.hp > 0 && bossAfter.hp === 0);
   playVictoryFanfare(bigEvent);
   if (typeof bgBurst === 'function') bgBurst(bigEvent ? 26 : 12, bigEvent ? '#ffd166' : P.accentHex);
 
@@ -2520,9 +2632,11 @@ function commitWorkoutSession(saveDay, dVal, ex, isEdit, oldS, silentModal) {
 
   if (typeof bgPulse === 'function') bgPulse();
   if (typeof heroPulse === 'function') heroPulse();
-  if (stg(s1.lv)[0] > stg(s0.lv)[0]) face = 'video';
+  const awakened = stg(s1.lv)[0] > stg(s0.lv)[0];
+  if (awakened) face = 'video';
   D.lv = s1.lv; save();
   flushCloudNow();
+  clearTrainingPresence();
 
   if (isEdit) {
     duoUpdateEditedWorkout(ns, g, s1, oldS).then(() => duoPoll(true));
@@ -2531,15 +2645,19 @@ function commitWorkoutSession(saveDay, dVal, ex, isEdit, oldS, silentModal) {
     R();
   } else {
     duoPushWorkout(ns, g, s1);
+    if (awakened && DUO.url) {
+      sendPartnerPush('⚡ DESPERTAR DE FASE!', `🔥 ${DUO.me} despertou para a Fase ${fase(s1.lv)}/10 (${s1.t} · Nível ${s1.lv})!`);
+    }
     R();
     if (silentModal) {
       nb(nw);
       return;
     }
     const bm = bossMult();
+    const critDmg = isCurWeek ? Math.round((g.prCrit || 0) * bm) : 0;
     const notes = [];
     if (g.m > 1) notes.push('🔥 Streak +5%');
-    if (g.pr) notes.push('🏅 PR +5%');
+    if (g.pr) notes.push('🏅 PR +5% · 💥 Crítico +10%');
     const rmRun = extractRunMetrics(ns.ex);
     const isCardioOnly = !(g.v > 0) && rmRun.km > 0;
     const stat1Lbl = isCardioOnly ? 'Distância · Tempo' : 'Volume Total';
@@ -2558,7 +2676,8 @@ function commitWorkoutSession(saveDay, dVal, ex, isEdit, oldS, silentModal) {
       xpNote: notes.join(' · '),
       s0, s1,
       bossBefore, bossAfter,
-      bossDmg: isCurWeek ? Math.round((g.x + comboDmg) * bm) : 0,
+      bossDmg: isCurWeek ? Math.round((g.x + (g.prCrit || 0) + comboDmg) * bm) : 0,
+      critDmg,
       comboDmg: isCurWeek ? Math.round(comboDmg * bm) : 0,
       duoRaceTriggered: false,
       tugBefore, tugAfter,
@@ -2855,7 +2974,11 @@ function finalizeCompletedRace(rObj, s0, bossBefore, wasAlreadyCompleted) {
 
   if (typeof bgPulse === 'function') bgPulse();
   if (typeof heroPulse === 'function') heroPulse();
-  if (stg(s1.lv)[0] > stg(s0.lv)[0]) face = 'video';
+  const rAwakened = stg(s1.lv)[0] > stg(s0.lv)[0];
+  if (rAwakened) {
+    face = 'video';
+    if (DUO.url) sendPartnerPush('⚡ DESPERTAR DE FASE!', `🔥 ${DUO.me} despertou para a Fase ${fase(s1.lv)}/10 (${s1.t} · Nível ${s1.lv})!`);
+  }
   D.lv = s1.lv;
   save();
   flushCloudNow();
@@ -3164,10 +3287,34 @@ function vG0() {
   </div>`;
 }
 
+let _chartJsProm = null;
+function ensureChartJs() {
+  if (window.Chart) return Promise.resolve(true);
+  if (_chartJsProm) return _chartJsProm;
+  _chartJsProm = new Promise(resolve => {
+    const s = document.createElement('script');
+    s.src = 'https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.js';
+    s.async = true;
+    s.onload = () => resolve(true);
+    s.onerror = () => { _chartJsProm = null; resolve(false); };
+    document.head.appendChild(s);
+  });
+  return _chartJsProm;
+}
+
 function dc() {
   const cv = $('#cv'), sub = $('#exChartSub');
   if (!cv) return;
-  if (!window.Chart) { cv.outerHTML = '<p class="t-mut t-xs">Não foi possível carregar o Chart.js.</p>'; return; }
+  if (!window.Chart) {
+    if (sub) sub.textContent = '⏳ A carregar gráfico…';
+    ensureChartJs().then(ok => {
+      if (V === 'p' && subP === 'ev' && $('#cv')) {
+        if (ok) dc();
+        else $('#cv').outerHTML = '<p class="t-mut t-xs">Não foi possível carregar o gráfico (offline).</p>';
+      }
+    });
+    return;
+  }
   const ax = { ticks: { color: '#a1a1aa', maxTicksLimit: 6 }, grid: { color: 'rgba(255,255,255,.08)' } };
   const cutoff = rng ? Date.now() - rng * 864e5 : 0;
 
@@ -3645,36 +3792,121 @@ function rvChk() {
 }
 
 /* ===== MOTOR DE FUNDO & AURA (Pausa em 2.º plano + Zero shadowBlur) ===== */
-const BG = { cv: null, ctx: null, w: 0, h: 0, pts: [], pulses: [], ptr: { x: -999, y: -999 }, gridY: 0, mode: 'normal', lastFrame: 0 };
+const BOSS_AURA_SKINS = [
+  { id: 'hydra',     bossIdx: 0, ico: '🐍', name: 'Esmeralda Venenosa', cols: ['#10b981', '#34d399', '#6ee7b7'], rgb: '16, 185, 129',  bolt: '#a7f3d0' },
+  { id: 'golem',     bossIdx: 1, ico: '🪨', name: 'Forja de Obsidiana', cols: ['#f97316', '#fb923c', '#fdba74'], rgb: '249, 115, 22',  bolt: '#fde047' },
+  { id: 'titan',     bossIdx: 2, ico: '⚡', name: 'Raios do Abismo',    cols: ['#a855f7', '#e879f9', '#c084fc'], rgb: '168, 85, 247',  bolt: '#f0abfc' },
+  { id: 'leviathan', bossIdx: 3, ico: '🌊', name: 'Maré Elétrica',      cols: ['#06b6d4', '#22d3ee', '#67e8f9'], rgb: '6, 182, 212',   bolt: '#cffafe' },
+  { id: 'fenrir',    bossIdx: 4, ico: '🔥', name: 'Chama Fenrir',       cols: ['#ef4444', '#f97316', '#facc15'], rgb: '239, 68, 68',   bolt: '#fef08a' },
+  { id: 'colosso',   bossIdx: 5, ico: '👑', name: 'Ouro Colosso',       cols: ['#eab308', '#facc15', '#fef08a'], rgb: '234, 179, 8',   bolt: '#ffffff' }
+];
+
+function getUnlockedAuraSkins() {
+  const trophies = (typeof DUO !== 'undefined' && Array.isArray(DUO.trophies)) ? DUO.trophies : [];
+  return BOSS_AURA_SKINS.filter(sk => trophies.some(t => {
+    if (!t || (+t.tier || 1) < 3) return false;
+    if (t.bossIdx != null && +t.bossIdx === sk.bossIdx) return true;
+    const rawName = (BOSSES[sk.bossIdx] && BOSSES[sk.bossIdx][0]) || '';
+    const clean = nz(rawName.replace(/^[^\s]+\s+/, ''));
+    return clean && nz(t.boss).includes(clean);
+  }));
+}
+
+function getActiveAuraSkin() {
+  const id = D && D.p && D.p.auraSkin;
+  if (!id) return null;
+  return getUnlockedAuraSkins().find(x => x.id === id) || null;
+}
+
+function equipAuraSkin(id) {
+  if (!id || D.p.auraSkin === id) {
+    delete D.p.auraSkin;
+    toast('✨ Aura padrão do perfil ativada');
+  } else {
+    const sk = getUnlockedAuraSkins().find(x => x.id === id);
+    if (!sk) return toast('Derrota esse Boss em Tier 3+ para desbloquear esta Aura!');
+    D.p.auraSkin = sk.id;
+    toast(`${sk.ico} Aura equipada: ${sk.name}`);
+  }
+  HA.pts = []; HA.baseKey = '';
+  save();
+  R();
+  if ($('#auraModal')) openAuraModal();
+}
+
+function openAuraModal() {
+  const old = $('#auraModal'); if (old) old.remove();
+  const unlocked = new Set(getUnlockedAuraSkins().map(x => x.id));
+  const curId = (D.p && D.p.auraSkin) || '';
+  const o = document.createElement('div');
+  o.id = 'auraModal';
+  o.className = 'modal-bg';
+  o.setAttribute('role', 'dialog');
+  o.innerHTML = `<div class="c c-hi modal-box tl col" style="max-width:410px">
+    <div class="row-between">
+      <div>
+        <div class="t-xxs upper t-gold fw-b">✨ Cosméticos de Boss (Tier 3+)</div>
+        <div class="t-lg fw-b hud-font">Auras do Avatar (${unlocked.size}/${BOSS_AURA_SKINS.length})</div>
+      </div>
+      <button class="g btn-xs btn-sq" onclick="document.getElementById('auraModal').remove()">✕</button>
+    </div>
+    <p class="t-xs t-dim">Derrotar qualquer Boss em <b>Tier 3 ou superior</b> desbloqueia a sua Aura rara para equipar no teu Avatar.</p>
+    <div class="col-sm" style="max-height:52vh;overflow-y:auto">
+      <button type="button" class="aura-opt ${!curId ? 'on' : ''}" onclick="equipAuraSkin('')">
+        <span class="aura-swatch" style="background:${P.accentHex}"></span>
+        <span class="f1 tl"><b class="t-xs">✨ Aura Padrão (Fase ${fase(S().lv)}/10)</b><div class="t-xxs t-dim">Evolui automaticamente com o teu Rank</div></span>
+        <span class="t-xxs fw-b ${!curId ? 't-acc' : 't-mut'}">${!curId ? 'Equipada' : 'Usar'}</span>
+      </button>
+      ${BOSS_AURA_SKINS.map(sk => {
+        const ok = unlocked.has(sk.id);
+        const eq = ok && curId === sk.id;
+        const bName = (BOSSES[sk.bossIdx] && BOSSES[sk.bossIdx][0]) || 'Boss';
+        return `<button type="button" class="aura-opt ${eq ? 'on' : ''} ${ok ? '' : 'locked'}" ${ok ? `onclick="equipAuraSkin('${sk.id}')"` : 'disabled'}>
+          <span class="aura-swatch" style="background:linear-gradient(135deg,${sk.cols[0]},${sk.cols[2]})"></span>
+          <span class="f1 tl">
+            <b class="t-xs">${sk.ico} ${esc(sk.name)}</b>
+            <div class="t-xxs t-dim">${ok ? `Desbloqueada · ${esc(bName)}` : `🔒 Derrota ${esc(bName)} em Tier 3+`}</div>
+          </span>
+          <span class="t-xxs fw-b ${eq ? 't-gold' : ok ? 't-acc' : 't-mut'}">${eq ? '👑 Equipada' : ok ? 'Equipar' : '🔒'}</span>
+        </button>`;
+      }).join('')}
+    </div>
+    <button class="b btn-sm btn-full mt1" onclick="document.getElementById('auraModal').remove()">Fechar</button>
+  </div>`;
+  document.body.append(o);
+}
+
+const BG = { cv: null, ctx: null, w: 0, h: 0, pts: [], pulses: [], ptr: { x: -999, y: -999 }, gridY: 0, mode: 'normal', lastFrame: 0, grad: null, gradKey: '' };
 function initAppBg() {
   BG.cv = $('#appBg'); if (!BG.cv) return;
-  BG.ctx = BG.cv.getContext('2d');
-  const resize = () => { BG.w = BG.cv.width = window.innerWidth; BG.h = BG.cv.height = window.innerHeight; };
+  BG.ctx = BG.cv.getContext('2d', { alpha: false });
+  const resize = () => { BG.w = BG.cv.width = window.innerWidth; BG.h = BG.cv.height = window.innerHeight; BG.gradKey = ''; };
   resize(); addEventListener('resize', resize);
   addEventListener('pointermove', e => { BG.ptr.x = e.clientX; BG.ptr.y = e.clientY; }, { passive: true });
   addEventListener('pointerdown', e => {
     BG.ptr.x = e.clientX; BG.ptr.y = e.clientY;
     bgPulse(e.clientX, e.clientY);
-    for (let i = 0; i < 5; i++) BG.pts.push({ x: e.clientX, y: e.clientY, vx: (Math.random() - 0.5) * 3.5, vy: (Math.random() - 0.5) * 3.5, r: Math.random() * 2 + 1, life: 30 });
+    for (let i = 0; i < 4; i++) BG.pts.push({ x: e.clientX, y: e.clientY, vx: (Math.random() - 0.5) * 3.2, vy: (Math.random() - 0.5) * 3.2, r: Math.random() * 2 + 1, life: 26 });
   }, { passive: true });
   addEventListener('pointerleave', () => { BG.ptr.x = -999; BG.ptr.y = -999; });
-  const count = Math.min(42, Math.floor((window.innerWidth * window.innerHeight) / 22000));
-  for (let i = 0; i < count; i++) BG.pts.push({ x: Math.random() * BG.w, y: Math.random() * BG.h, vx: (Math.random() - 0.5) * 0.4, vy: -(Math.random() * 0.5 + 0.2), r: Math.random() * 2 + 0.9 });
+  const isMob = window.innerWidth < 640;
+  const count = Math.min(isMob ? 20 : 34, Math.floor((window.innerWidth * window.innerHeight) / 28000));
+  for (let i = 0; i < count; i++) BG.pts.push({ x: Math.random() * BG.w, y: Math.random() * BG.h, vx: (Math.random() - 0.5) * 0.38, vy: -(Math.random() * 0.45 + 0.18), r: Math.random() * 1.9 + 0.9 });
   requestAnimationFrame(renderAppBg);
 }
-function bgPulse(x, y) { BG.pulses.push({ x: x ?? BG.w / 2, y: y ?? BG.h / 2, r: 6, a: 0.5 }); }
+function bgPulse(x, y) { BG.pulses.push({ x: x ?? BG.w / 2, y: y ?? BG.h / 2, r: 6, a: 0.48 }); }
 function bgBurst(count, col) {
   const cx = BG.w / 2, cy = BG.h * 0.42;
   bgPulse(cx, cy);
-  const n = Math.min(36, Math.max(6, +count || 16));
+  const n = Math.min(28, Math.max(6, +count || 16));
   for (let i = 0; i < n; i++) {
     const ang = (Math.PI * 2 * i) / n + (Math.random() - 0.5) * 0.35;
-    const spd = 2.2 + Math.random() * 4.2;
+    const spd = 2.2 + Math.random() * 4.0;
     BG.pts.push({
       x: cx, y: cy,
       vx: Math.cos(ang) * spd, vy: Math.sin(ang) * spd - 0.8,
-      r: 1.4 + Math.random() * 2.2,
-      life: 28 + Math.floor(Math.random() * 18),
+      r: 1.4 + Math.random() * 2.1,
+      life: 24 + Math.floor(Math.random() * 14),
       c: col || P.accentHex
     });
   }
@@ -3686,55 +3918,61 @@ function syncBgMode() {
 function renderAppBg(ts) {
   requestAnimationFrame(renderAppBg);
   if (document.hidden) return;
-  if (ts - BG.lastFrame < 32) return; // ~30 FPS poupa bateria e GPU
+  if (ts - BG.lastFrame < 45) return; // ~22 FPS leve e fluido
   BG.lastFrame = ts;
 
   const { ctx, w, h, pts, pulses, ptr, mode } = BG;
-  if (!ctx) return;
+  if (!ctx || !w || !h) return;
   const isMid = P.theme === 'midina';
   const pal = mode === 'atrophy' ? { main: '#ff4d6d', sec: '255,77,109', bg1: '#1f070c', bg2: '#080204' }
             : mode === 'deload'  ? { main: '#ffd166', sec: '255,209,102', bg1: '#1c1808', bg2: '#080703' }
             : mode === 'streak'  ? { main: P.accentHex, sec: P.accentRgb, spark: '#ffcc33', bg1: isMid ? '#0b1e36' : '#0b2e1b', bg2: isMid ? '#030914' : '#030e08' }
             :                      { main: P.accentHex, sec: P.accentRgb, bg1: isMid ? '#08182b' : '#092316', bg2: isMid ? '#030812' : '#030d08' };
 
-  const grad = ctx.createRadialGradient(w * 0.5, 0, 10, w * 0.5, h * 0.5, Math.max(w, h));
-  grad.addColorStop(0, pal.bg1); grad.addColorStop(1, pal.bg2);
-  ctx.fillStyle = grad; ctx.fillRect(0, 0, w, h);
+  const gKey = `${w}x${h}_${mode}_${isMid ? 1 : 0}`;
+  if (BG.gradKey !== gKey) {
+    const grad = ctx.createRadialGradient(w * 0.5, 0, 10, w * 0.5, h * 0.5, Math.max(w, h));
+    grad.addColorStop(0, pal.bg1); grad.addColorStop(1, pal.bg2);
+    BG.grad = grad; BG.gradKey = gKey;
+  }
+  ctx.fillStyle = BG.grad; ctx.fillRect(0, 0, w, h);
 
-  BG.gridY = (BG.gridY + (mode === 'streak' ? 0.55 : 0.28)) % 44;
-  ctx.strokeStyle = `rgba(${pal.sec},0.035)`; ctx.lineWidth = 1; ctx.beginPath();
-  for (let x = 0; x < w; x += 44) { ctx.moveTo(x, 0); ctx.lineTo(x, h); }
-  for (let y = BG.gridY; y < h; y += 44) { ctx.moveTo(0, y); ctx.lineTo(w, y); }
+  BG.gridY = (BG.gridY + (mode === 'streak' ? 0.5 : 0.25)) % 48;
+  ctx.strokeStyle = `rgba(${pal.sec},0.032)`; ctx.lineWidth = 1; ctx.beginPath();
+  for (let x = 0; x < w; x += 48) { ctx.moveTo(x, 0); ctx.lineTo(x, h); }
+  for (let y = BG.gridY; y < h; y += 48) { ctx.moveTo(0, y); ctx.lineTo(w, y); }
   ctx.stroke();
 
-  if (ptr.x > 0) {
-    const spot = ctx.createRadialGradient(ptr.x, ptr.y, 4, ptr.x, ptr.y, 190);
-    spot.addColorStop(0, `rgba(${pal.sec},0.11)`); spot.addColorStop(1, 'transparent');
+  if (ptr.x > 0 && w >= 640) {
+    const spot = ctx.createRadialGradient(ptr.x, ptr.y, 4, ptr.x, ptr.y, 175);
+    spot.addColorStop(0, `rgba(${pal.sec},0.10)`); spot.addColorStop(1, 'transparent');
     ctx.fillStyle = spot; ctx.fillRect(0, 0, w, h);
   }
   for (let i = pulses.length - 1; i >= 0; i--) {
-    const p = pulses[i]; p.r += 5.5; p.a *= 0.91;
-    if (p.a < 0.02) { pulses.splice(i, 1); continue; }
+    const p = pulses[i]; p.r += 6; p.a *= 0.89;
+    if (p.a < 0.025) { pulses.splice(i, 1); continue; }
     ctx.beginPath(); ctx.arc(p.x, p.y, p.r, 0, Math.PI * 2);
     ctx.strokeStyle = `rgba(${pal.sec},${p.a})`; ctx.lineWidth = 2; ctx.stroke();
   }
+  const doLines = w >= 640 && pts.length <= 42;
+  const maxD2 = 7400;
   for (let i = pts.length - 1; i >= 0; i--) {
     const p = pts[i];
     p.x += p.vx;
-    p.y += p.life ? p.vy : (mode === 'atrophy' ? Math.abs(p.vy) * 0.9 : p.vy * (mode === 'streak' ? 1.8 : mode === 'deload' ? 0.6 : 1.1));
-    const dx = p.x - ptr.x, dy = p.y - ptr.y, d = Math.hypot(dx, dy);
-    if (d < 95 && d > 0) { p.x += (dx / d) * 1.8; p.y += (dy / d) * 1.8; }
+    p.y += p.life ? p.vy : (mode === 'atrophy' ? Math.abs(p.vy) * 0.9 : p.vy * (mode === 'streak' ? 1.7 : mode === 'deload' ? 0.6 : 1.05));
     if (p.life != null) { p.life--; if (p.life <= 0) { pts.splice(i, 1); continue; } }
     else {
       if (p.y < -10) { p.y = h + 10; p.x = Math.random() * w; }
       if (p.y > h + 10) { p.y = -10; p.x = Math.random() * w; }
       if (p.x < -10) p.x = w + 10; if (p.x > w + 10) p.x = -10;
     }
-    for (let j = i - 1; j >= 0; j--) {
-      const p2 = pts[j], dist = Math.hypot(p.x - p2.x, p.y - p2.y);
-      if (dist < 88) {
-        ctx.beginPath(); ctx.moveTo(p.x, p.y); ctx.lineTo(p2.x, p2.y);
-        ctx.strokeStyle = `rgba(${pal.sec},${(1 - dist / 88) * 0.14})`; ctx.stroke();
+    if (doLines) {
+      for (let j = i - 1; j >= 0; j--) {
+        const p2 = pts[j], dx = p.x - p2.x, dy = p.y - p2.y, d2 = dx * dx + dy * dy;
+        if (d2 < maxD2) {
+          ctx.beginPath(); ctx.moveTo(p.x, p.y); ctx.lineTo(p2.x, p2.y);
+          ctx.strokeStyle = `rgba(${pal.sec},${(1 - d2 / maxD2) * 0.12})`; ctx.stroke();
+        }
       }
     }
     ctx.beginPath(); ctx.arc(p.x, p.y, p.r, 0, Math.PI * 2);
@@ -3743,35 +3981,51 @@ function renderAppBg(ts) {
   }
 }
 
-const HA = { cv: null, ctx: null, w: 340, h: 510, pts: [], pulses: [], ptr: { x: -999, y: -999, down: false }, gridOff: 0, mode: 'normal', tick: 0, running: false, lastFrame: 0 };
+const HA = { cv: null, ctx: null, w: 340, h: 510, pts: [], pulses: [], ptr: { x: -999, y: -999, down: false }, gridOff: 0, mode: 'normal', phase: 1, skinId: '', baseG: null, baseKey: '', tick: 0, running: false, lastFrame: 0 };
 function mkHeroPt(w, h, mode, x, y, burst) {
   const isStr = mode === 'streak', isAtr = mode === 'atrophy', isDl = mode === 'deload';
+  const skin = (!isAtr && !isDl) ? getActiveAuraSkin() : null;
+  const ph = HA.phase || 1;
   const cols = isAtr ? ['#ff4d6d', '#ff8fa3', '#c9184a']
              : isDl  ? ['#ffd166', '#ffb703', P.accentHex]
+             : skin  ? skin.cols
              : isStr ? [P.accentHex, '#ffcc33', '#ff9a3c', P.accentSoft]
+             : ph >= 7 ? [P.accentHex, '#ffd166', P.accentSoft, '#ffffff']
              :         [P.accentHex, P.accent2, P.accentSoft];
-  const isEdge = !burst && Math.random() < 0.72;
-  const px = x ?? (isEdge ? (Math.random() < 0.5 ? Math.random() * 70 : w - Math.random() * 70) : Math.random() * w);
+  const isEdge = !burst && Math.random() < 0.74;
+  const px = x ?? (isEdge ? (Math.random() < 0.5 ? Math.random() * 68 : w - Math.random() * 68) : Math.random() * w);
+  const phSpd = 0.85 + Math.min(0.75, (ph - 1) * 0.08);
   return {
     x: px, y: y ?? Math.random() * h,
-    r: burst ? (Math.random() * 2.5 + 1) : (Math.random() * (isStr ? 3 : 2.2) + 1),
-    vx: burst ? (Math.random() - 0.5) * 4.2 : (Math.random() - 0.5) * (isAtr ? 1.1 : 0.4),
-    vy: burst ? (Math.random() - 0.5) * 4.2 : isAtr ? (Math.random() * 1.3 + 0.45) : -(Math.random() * (isStr ? 2.1 : isDl ? 0.38 : 0.85) + 0.3),
-    a: Math.random() * 0.7 + 0.25,
+    r: burst ? (Math.random() * 2.4 + 1) : (Math.random() * (isStr || ph >= 7 ? 2.8 : 2.1) + 0.9),
+    vx: burst ? (Math.random() - 0.5) * 4.0 : (Math.random() - 0.5) * (isAtr ? 1.0 : 0.38),
+    vy: burst ? (Math.random() - 0.5) * 4.0 : isAtr ? (Math.random() * 1.2 + 0.4) : -(Math.random() * (isStr ? 1.9 : isDl ? 0.35 : 0.82) * phSpd + 0.28),
+    a: Math.random() * 0.68 + 0.25,
     c: cols[Math.floor(Math.random() * cols.length)],
     phase: Math.random() * Math.PI * 2,
-    life: burst ? 34 : null
+    life: burst ? 30 : null
   };
 }
-function syncHeroMode() { try { const s = S(); const next = s.gl > ATR_DIAS ? 'atrophy' : dlAct() ? 'deload' : s.mult ? 'streak' : 'normal'; if (HA.mode !== next) { HA.mode = next; HA.pts = []; } } catch (e) {} }
-function heroPulse(x, y) { HA.pulses.push({ x: x ?? HA.w / 2, y: y ?? HA.h / 2, r: 6, a: 0.75 }); }
+function syncHeroMode() {
+  try {
+    const s = S();
+    const next = s.gl > ATR_DIAS ? 'atrophy' : dlAct() ? 'deload' : s.mult ? 'streak' : 'normal';
+    const nextPh = fase(s.lv);
+    const sk = getActiveAuraSkin();
+    const nextSk = sk ? sk.id : '';
+    if (HA.mode !== next || HA.phase !== nextPh || HA.skinId !== nextSk) {
+      HA.mode = next; HA.phase = nextPh; HA.skinId = nextSk; HA.pts = []; HA.baseKey = '';
+    }
+  } catch (e) {}
+}
+function heroPulse(x, y) { HA.pulses.push({ x: x ?? HA.w / 2, y: y ?? HA.h / 2, r: 6, a: 0.72 }); }
 function bindHeroCanvas() {
   const cv = $('#heroAuraCv'); if (!cv || HA.cv === cv) return;
   HA.cv = cv; HA.ctx = cv.getContext('2d');
-  cv.width = HA.w; cv.height = HA.h; HA.pts = [];
+  cv.width = HA.w; cv.height = HA.h; HA.pts = []; HA.baseKey = '';
   const getPos = e => { const r = cv.getBoundingClientRect(); return { x: (e.clientX - r.left) / r.width * HA.w, y: (e.clientY - r.top) / r.height * HA.h }; };
   cv.addEventListener('pointermove', e => { const p = getPos(e); HA.ptr.x = p.x; HA.ptr.y = p.y; }, { passive: true });
-  cv.addEventListener('pointerdown', e => { const p = getPos(e); HA.ptr.x = p.x; HA.ptr.y = p.y; HA.ptr.down = true; heroPulse(p.x, p.y); for (let i = 0; i < 8; i++) HA.pts.push(mkHeroPt(HA.w, HA.h, HA.mode, p.x, p.y, true)); }, { passive: true });
+  cv.addEventListener('pointerdown', e => { const p = getPos(e); HA.ptr.x = p.x; HA.ptr.y = p.y; HA.ptr.down = true; heroPulse(p.x, p.y); for (let i = 0; i < 6; i++) HA.pts.push(mkHeroPt(HA.w, HA.h, HA.mode, p.x, p.y, true)); }, { passive: true });
   cv.addEventListener('pointerup', () => { HA.ptr.down = false; });
   cv.addEventListener('pointerleave', () => { HA.ptr.x = -999; HA.ptr.y = -999; HA.ptr.down = false; });
 }
@@ -3779,7 +4033,7 @@ function initHeroAura() { if (HA.running) return; HA.running = true; requestAnim
 function renderHeroAura(ts) {
   requestAnimationFrame(renderHeroAura);
   if (document.hidden || V !== 'h') return;
-  if (ts - HA.lastFrame < 32) return;
+  if (ts - HA.lastFrame < 42) return; // ~24 FPS suave
   HA.lastFrame = ts;
   HA.tick++;
   bindHeroCanvas();
@@ -3787,59 +4041,82 @@ function renderHeroAura(ts) {
   if (!ctx) return;
 
   ctx.clearRect(0, 0, w, h);
-  const pal = mode === 'atrophy' ? { sec: '255,77,109' }
-            : mode === 'deload'  ? { sec: '255,209,102' }
-            :                      { sec: P.accentRgb };
-  const target = mode === 'streak' ? 42 : mode === 'deload' ? 18 : mode === 'atrophy' ? 32 : 26;
+  const ph = HA.phase || 1;
+  const skin = (mode !== 'atrophy' && mode !== 'deload') ? getActiveAuraSkin() : null;
+  const secRgb = mode === 'atrophy' ? '255,77,109'
+               : mode === 'deload'  ? '255,209,102'
+               : skin               ? skin.rgb
+               :                      P.accentRgb;
+
+  // Evolução da Aura por Fase (1-3 subtil, 4-6 intermédia, 7-10 épica)
+  const baseTarget = ph >= 7 ? 32 : ph >= 4 ? 26 : 19;
+  const target = mode === 'streak' ? Math.min(36, baseTarget + 6) : mode === 'deload' ? 16 : baseTarget;
   while (pts.length < target) pts.push(mkHeroPt(w, h, mode));
 
-  const spd = mode === 'streak' ? 0.72 : mode === 'deload' ? 0.15 : mode === 'atrophy' ? 0.3 : 0.35;
+  const spd = mode === 'streak' ? 0.68 : mode === 'deload' ? 0.15 : (0.3 + ph * 0.03);
   HA.gridOff = (HA.gridOff + spd) % 36;
   const hz = h * 0.68;
-  ctx.strokeStyle = `rgba(${pal.sec},${mode === 'streak' ? 0.18 : 0.12})`; ctx.lineWidth = 1; ctx.beginPath();
-  for (let i = -6; i <= 6; i++) { ctx.moveTo(w / 2 + i * 18, hz); ctx.lineTo(w / 2 + i * 85, h); }
-  for (let j = 0; j < 7; j++) { const t = ((j * 36 + HA.gridOff) / 252) ** 1.6, y = hz + t * (h - hz); if (y <= h) { ctx.moveTo(0, y); ctx.lineTo(w, y); } }
+  ctx.strokeStyle = `rgba(${secRgb},${mode === 'streak' || ph >= 7 ? 0.18 : 0.11})`; ctx.lineWidth = 1; ctx.beginPath();
+  for (let i = -5; i <= 5; i++) { ctx.moveTo(w / 2 + i * 20, hz); ctx.lineTo(w / 2 + i * 88, h); }
+  for (let j = 0; j < 6; j++) { const t = ((j * 36 + HA.gridOff) / 216) ** 1.6, y = hz + t * (h - hz); if (y <= h) { ctx.moveTo(0, y); ctx.lineTo(w, y); } }
   ctx.stroke();
 
-  const baseG = ctx.createRadialGradient(w / 2, h * 0.92, 6, w / 2, h * 0.9, w * 0.55);
-  baseG.addColorStop(0, `rgba(${pal.sec},0.48)`);
-  if (mode === 'streak') baseG.addColorStop(0.45, 'rgba(255,204,51,0.22)');
-  baseG.addColorStop(1, 'transparent');
-  ctx.fillStyle = baseG; ctx.fillRect(0, 0, w, h);
+  const bKey = `${mode}_${ph}_${secRgb}`;
+  if (HA.baseKey !== bKey) {
+    const baseG = ctx.createRadialGradient(w / 2, h * 0.92, 6, w / 2, h * 0.9, w * (ph >= 7 ? 0.62 : 0.54));
+    baseG.addColorStop(0, `rgba(${secRgb},${ph >= 7 ? 0.58 : ph >= 4 ? 0.48 : 0.38})`);
+    if (mode === 'streak' || ph >= 7) baseG.addColorStop(0.45, 'rgba(255,204,51,0.22)');
+    baseG.addColorStop(1, 'transparent');
+    HA.baseG = baseG; HA.baseKey = bKey;
+  }
+  ctx.fillStyle = HA.baseG; ctx.fillRect(0, 0, w, h);
 
+  // Anéis concêntricos escalam com a Fase (1 anel fases 1-3, 2 anéis fases 4-6, 3 anéis fases 7-10)
+  const rings = ph >= 7 ? 3 : ph >= 4 ? 2 : 1;
   ctx.save(); ctx.translate(w / 2, h * 0.9); ctx.scale(1, 0.25);
-  for (let r = 0; r < 2; r++) {
-    ctx.beginPath(); ctx.arc(0, 0, 68 + r * 34 + Math.sin(HA.tick * 0.05 + r) * 5, 0, Math.PI * 2);
-    ctx.strokeStyle = r === 1 && mode === 'streak' ? 'rgba(255,204,51,0.5)' : `rgba(${pal.sec},0.42)`;
-    ctx.lineWidth = 2.2; ctx.stroke();
+  for (let r = 0; r < rings; r++) {
+    ctx.beginPath(); ctx.arc(0, 0, 62 + r * 30 + Math.sin(HA.tick * 0.055 + r) * 5, 0, Math.PI * 2);
+    ctx.strokeStyle = (r === rings - 1 && (mode === 'streak' || ph >= 7)) ? 'rgba(255,204,51,0.55)' : `rgba(${secRgb},${0.45 - r * 0.08})`;
+    ctx.lineWidth = r === 0 ? 2.2 : 1.7; ctx.stroke();
   }
   ctx.restore();
 
-  if (ptr.x > 0) {
-    const spot = ctx.createRadialGradient(ptr.x, ptr.y, 2, ptr.x, ptr.y, 105);
-    spot.addColorStop(0, `rgba(${pal.sec},0.25)`); spot.addColorStop(1, 'transparent');
-    ctx.fillStyle = spot; ctx.fillRect(0, 0, w, h);
+  // Relâmpagos/arcos de energia subtis nas fases 7+ ou com Skin de Boss equipada
+  if ((ph >= 7 || skin) && mode !== 'deload' && (HA.tick % 18) < 3) {
+    const side = (HA.tick % 36 < 18) ? 26 : (w - 26);
+    const y0 = 110 + (HA.tick * 17) % 200;
+    ctx.strokeStyle = skin ? skin.bolt : '#fde047';
+    ctx.globalAlpha = 0.52;
+    ctx.lineWidth = 1.6;
+    ctx.beginPath();
+    ctx.moveTo(side, y0);
+    ctx.lineTo(side + (side < w / 2 ? 12 : -12), y0 + 26);
+    ctx.lineTo(side + (side < w / 2 ? -6 : 6), y0 + 52);
+    ctx.lineTo(side + (side < w / 2 ? 10 : -10), y0 + 78);
+    ctx.stroke();
+    ctx.globalAlpha = 1;
   }
+
   for (let i = pulses.length - 1; i >= 0; i--) {
-    const p = pulses[i]; p.r += 3.8; p.a *= 0.92;
-    if (p.a < 0.02) { pulses.splice(i, 1); continue; }
+    const p = pulses[i]; p.r += 4; p.a *= 0.91;
+    if (p.a < 0.025) { pulses.splice(i, 1); continue; }
     ctx.beginPath(); ctx.arc(p.x, p.y, p.r, 0, Math.PI * 2);
-    ctx.strokeStyle = mode === 'streak' && i % 2 === 0 ? `rgba(255,204,51,${p.a})` : `rgba(${pal.sec},${p.a})`;
+    ctx.strokeStyle = mode === 'streak' && i % 2 === 0 ? `rgba(255,204,51,${p.a})` : `rgba(${secRgb},${p.a})`;
     ctx.lineWidth = 2; ctx.stroke();
   }
   for (let i = pts.length - 1; i >= 0; i--) {
-    const p = pts[i], glitch = mode === 'atrophy' ? (Math.random() - 0.5) * 2.2 : Math.sin(HA.tick * 0.04 + p.phase) * 0.35;
+    const p = pts[i], glitch = mode === 'atrophy' ? (Math.random() - 0.5) * 2.0 : Math.sin(HA.tick * 0.04 + p.phase) * 0.35;
     p.x += p.vx + glitch; p.y += p.vy;
-    const dx = p.x - ptr.x, dy = p.y - ptr.y, d = Math.hypot(dx, dy);
-    if (d < 85 && d > 1) { const dir = ptr.down ? -1.3 : 1.9; p.x += (dx / d) * dir; p.y += (dy / d) * dir; }
-    if (p.life != null) { p.life--; p.a *= 0.93; if (p.life <= 0) { pts.splice(i, 1); continue; } }
+    const dx = p.x - ptr.x, dy = p.y - ptr.y, d2 = dx * dx + dy * dy;
+    if (d2 < 6400 && d2 > 1) { const d = Math.sqrt(d2), dir = ptr.down ? -1.3 : 1.8; p.x += (dx / d) * dir; p.y += (dy / d) * dir; }
+    if (p.life != null) { p.life--; p.a *= 0.92; if (p.life <= 0) { pts.splice(i, 1); continue; } }
     else {
       if (p.y < -15) { p.y = h + 10; p.x = Math.random() * w; }
       if (p.y > h + 15) { p.y = -10; p.x = Math.random() * w; }
       if (p.x < -10) p.x = w + 10; if (p.x > w + 10) p.x = -10;
     }
     ctx.beginPath();
-    if (mode === 'streak' && !p.life) ctx.ellipse(p.x, p.y, p.r * 0.85, p.r * 2.2, 0, 0, Math.PI * 2);
+    if ((mode === 'streak' || ph >= 7) && !p.life) ctx.ellipse(p.x, p.y, p.r * 0.85, p.r * 2.1, 0, 0, Math.PI * 2);
     else ctx.arc(p.x, p.y, p.r, 0, Math.PI * 2);
     ctx.fillStyle = p.c; ctx.globalAlpha = p.a; ctx.fill();
   }
@@ -3869,7 +4146,7 @@ const DEFAULT_LOOT_POOL = [
   { id: 'def_4', name: 'Jantar fora', rarity: 'epico', by: 'Casal' }
 ];
 
-let DUO = { url: '', room: 'joao-midina', me: P.defaultName, lastTs: 0, seenTs: 0, peer: null, feed: [], stake: '', claims: {}, hist: {}, bossTier: 1, lastBossUpWk: 0, trophies: [], lootPool: null, tugVoid: {} };
+let DUO = { url: '', room: 'joao-midina', me: P.defaultName, lastTs: 0, seenTs: 0, peer: null, feed: [], stake: '', claims: {}, hist: {}, bossTier: 1, lastBossUpWk: 0, lastBossEscWk: 0, overkillWeak: {}, seasonRewards: {}, presence: {}, trophies: [], lootPool: null, tugVoid: {} };
 try { DUO = Object.assign(DUO, JSON.parse(localStorage.getItem(DUO_KEY) || '{}')); } catch (e) {}
 if (!DUO.seenTs) DUO.seenTs = DUO.lastTs || Date.now();
 
@@ -3898,7 +4175,7 @@ function lootPoolToMap(list) {
   return m;
 }
 
-function rollBossLoot(poolList, tier) {
+function rollBossLoot(poolList, tier, overkillBonus) {
   const items = normalizeLootPool(poolList);
   const full = items.length ? items : DEFAULT_LOOT_POOL.slice();
 
@@ -3913,7 +4190,7 @@ function rollBossLoot(poolList, tier) {
   let candidates = full.filter(x => !recentNames.has(nz(x.name)));
   if (!candidates.length) candidates = full;
 
-  // Probabilidades por raridade ajustadas ao Tier do Boss
+  // Probabilidades por raridade ajustadas ao Tier do Boss + bónus de Overkill
   const tIdx = Math.max(1, Math.min(5, +tier || 1));
   const weightsByTier = {
     1: { comum: 55, raro: 30, epico: 15 },
@@ -3922,7 +4199,14 @@ function rollBossLoot(poolList, tier) {
     4: { comum: 25, raro: 40, epico: 35 },
     5: { comum: 18, raro: 40, epico: 42 }
   };
-  const wMap = weightsByTier[tIdx] || weightsByTier[1];
+  const baseW = weightsByTier[tIdx] || weightsByTier[1];
+  const okB = Math.min(20, Math.max(0, +overkillBonus || 0));
+  const shift = Math.min(Math.max(0, baseW.comum - 8), okB);
+  const wMap = {
+    comum: baseW.comum - shift,
+    raro: baseW.raro + Math.round(shift * 0.55),
+    epico: baseW.epico + Math.round(shift * 0.45)
+  };
 
   const buckets = { comum: [], raro: [], epico: [] };
   candidates.forEach(x => { (buckets[x.rarity] || buckets.comum).push(x); });
@@ -4327,15 +4611,250 @@ function getCupWins(my, p, weekEnded) {
   return { myWins, peerWins };
 }
 
+function getSeasonInfo(wk) {
+  const midDate = dstr(wk * 7 - 1); // quarta-feira da semana
+  const yr = +midDate.slice(0, 4) || 2026;
+  const mo = +midDate.slice(5, 7) || 1;
+  const q = Math.floor((mo - 1) / 3) + 1;
+  const names = ['', 'Inverno', 'Primavera', 'Verão', 'Outono'];
+  const icos = ['', '❄️', '🌸', '☀️', '🍂'];
+  return { key: `${yr}-Q${q}`, year: yr, q, name: names[q], ico: icos[q], label: `${icos[q]} ${names[q]} ${yr}` };
+}
+
+function getSeasonWeeksLeft(curWk) {
+  const curS = getSeasonInfo(curWk).key;
+  let left = 0;
+  for (let w = curWk; w <= curWk + 16; w++) {
+    if (getSeasonInfo(w).key === curS) left++;
+    else break;
+  }
+  return left;
+}
+
+function getCoupleWeekStreak(my, p) {
+  const me = DUO.me || P.defaultName;
+  const outro = (p && p.name) ? p.name : (P.isMidina ? 'João' : 'Midina');
+  const metEntry = e => {
+    if (!e) return false;
+    if (e.trades != null) return (+e.trades || 0) >= 3;
+    return (+e.xp || 0) >= 400 || (+e.rel || 0) >= 50;
+  };
+  let streak = 0;
+  for (let w = my.wk - 1; w >= Math.max(CUP_START_WK - 20, my.wk - 60); w--) {
+    if (isWeekVoided(w)) continue;
+    const obj = DUO.hist && DUO.hist[w];
+    if (!obj) break;
+    if (metEntry(obj[me]) && metEntry(obj[outro])) streak++;
+    else break;
+  }
+  const peerActive = p && p.wk === my.wk;
+  const myCnt = my.wkAllTrades != null ? my.wkAllTrades : my.wkTrades;
+  const peerCnt = peerActive ? (p.wkAllTrades != null ? +p.wkAllTrades : (+p.wkTrades || 0)) : 0;
+  if (myCnt >= 3 && peerCnt >= 3) streak++;
+  return { streak, myCnt, peerCnt };
+}
+
+async function saveSeasonReward(seasonKey) {
+  if (!DUO.url) return;
+  const inp = $('#seasonRewInp_' + seasonKey);
+  const txt = (inp?.value || '').trim();
+  if (!txt) return toast('Escreve a recompensa / atividade escolhida!');
+  DUO.seasonRewards = DUO.seasonRewards || {};
+  DUO.seasonRewards[seasonKey] = { text: txt, by: DUO.me || P.defaultName, ts: Date.now() };
+  localStorage.setItem(DUO_KEY, JSON.stringify(DUO));
+  try {
+    await fetch(`${DUO.url}/rooms/${DUO.room}/meta/seasonRewards/${encodeURIComponent(seasonKey)}.json`, {
+      method: 'PUT', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(DUO.seasonRewards[seasonKey])
+    });
+    sendPartnerPush('🏆 Prémio de Temporada!', `🎉 ${DUO.me} definiu o prémio da temporada: "${txt}"`);
+  } catch (e) {}
+  toast('🏆 Prémio da temporada guardado!');
+  openCupHistoryModal();
+}
+
+function openCupHistoryModal() {
+  const old = $('#cupModal'); if (old) old.remove();
+  const s = S(), my = getMyWeekStats(s), p = DUO.peer;
+  const me = DUO.me || P.defaultName;
+  const outro = (p && p.name) ? p.name : (P.isMidina ? 'João' : 'Midina');
+  const dow = new Date().getDay(), weekEnded = (dow === 6 || dow === 0);
+  const wins = getCupWins(my, p, weekEnded);
+  const coupleStk = getCoupleWeekStreak(my, p);
+  const curSeason = getSeasonInfo(my.wk);
+  const wksLeft = getSeasonWeeksLeft(my.wk);
+
+  // Recolhe histórico semanal (>= CUP_START_WK) agrupado também por temporada
+  const weekRows = [];
+  const seasons = {};
+  seasons[curSeason.key] = { info: curSeason, myW: 0, peerW: 0, ties: 0, isCurrent: true };
+
+  const allWks = new Set(Object.keys(DUO.hist || {}).map(Number).concat(Object.keys(DUO.tugVoid || {}).map(Number)));
+  [...allWks].filter(w => isFinite(w) && w >= CUP_START_WK && (w < my.wk || (w === my.wk && weekEnded))).sort((a, b) => b - a).forEach(w => {
+    const sInfo = getSeasonInfo(w);
+    if (!seasons[sInfo.key]) seasons[sInfo.key] = { info: sInfo, myW: 0, peerW: 0, ties: 0, isCurrent: sInfo.key === curSeason.key };
+    const voided = isWeekVoided(w);
+    const obj = (DUO.hist && DUO.hist[w]) || {};
+    const rm = obj[me] ? (+obj[me].rel || 0) : 0;
+    const rp = obj[outro] ? (+obj[outro].rel || 0) : 0;
+    const tot = rm + rp;
+    if (!voided && !(tot > 0)) return;
+    const myPct = tot > 0 ? Math.min(92, Math.max(8, Math.round((rm / tot) * 100))) : 50;
+    let res = 'tie';
+    if (voided) res = 'void';
+    else if (rm > rp) { res = 'me'; seasons[sInfo.key].myW++; }
+    else if (rp > rm) { res = 'peer'; seasons[sInfo.key].peerW++; }
+    else seasons[sInfo.key].ties++;
+    weekRows.push({ w, d0: fd(dstr(w * 7 - 3)), d1: fd(dstr(w * 7 + 1)), rm, rp, myPct, res, sInfo });
+  });
+
+  const meCol = P.isMidina ? '#38bdf8' : '#39ff88';
+  const rvCol = P.isMidina ? '#39ff88' : '#38bdf8';
+  const seasonList = Object.values(seasons).sort((a, b) => a.info.key < b.info.key ? 1 : -1);
+  const curSObj = seasons[curSeason.key];
+  const curRew = DUO.seasonRewards && DUO.seasonRewards[curSeason.key];
+
+  const o = document.createElement('div');
+  o.id = 'cupModal';
+  o.className = 'modal-bg';
+  o.setAttribute('role', 'dialog');
+  o.innerHTML = `<div class="c c-hi modal-box tl col" style="max-width:430px;max-height:88vh;overflow-y:auto">
+    <div class="row-between">
+      <div>
+        <div class="t-xxs upper t-gold fw-b">🏆 Taça &amp; Temporadas Trimestrais</div>
+        <div class="t-lg fw-b hud-font">${esc(me)} ${wins.myWins} – ${wins.peerWins} ${esc(outro)}</div>
+      </div>
+      <button class="g btn-xs btn-sq" onclick="document.getElementById('cupModal').remove()">✕</button>
+    </div>
+
+    <div class="subbox col-sm">
+      <div class="row-between">
+        <b class="t-xs t-acc">💞 Streak de Casal Semanal</b>
+        <span class="chip ${coupleStk.streak > 0 ? 'chip-ok' : ''}">${coupleStk.streak} ${coupleStk.streak === 1 ? 'semana' : 'semanas'}</span>
+      </div>
+      <div class="t-xxs t-dim">Meta semanal: 3+ treinos cada · Esta semana: <b class="t-soft">${esc(me)} ${coupleStk.myCnt}/3</b> · <b class="t-soft">${esc(outro)} ${coupleStk.peerCnt}/3</b></div>
+    </div>
+
+    <div class="subbox col-sm" style="border-color:rgba(255,209,102,0.4)">
+      <div class="row-between">
+        <b class="t-xs t-gold">${curSeason.label} (Atual)</b>
+        <span class="t-xxs t-dim">⏳ ${wksLeft} sem. restantes</span>
+      </div>
+      <div class="row-between mt1">
+        <span class="t-sm fw-b hud-font num"><span style="color:${meCol}">${esc(me)} ${curSObj.myW}</span> – <span style="color:${rvCol}">${curSObj.peerW} ${esc(outro)}</span></span>
+        <span class="t-xxs t-mut">Vencedor escolhe prémio</span>
+      </div>
+      ${curRew ? `<div class="t-xs t-soft mt1">🎁 Prémio em jogo: <b>${esc(curRew.text)}</b></div>` : ''}
+      <div class="row mt1">
+        <input id="seasonRewInp_${curSeason.key}" class="i i-sm f1" placeholder="Prémio / atividade à escolha do vencedor..." value="${curRew ? esc(curRew.text) : ''}">
+        <button class="b btn-xs shrink0" onclick="saveSeasonReward('${curSeason.key}')">Guardar</button>
+      </div>
+    </div>
+
+    ${seasonList.filter(x => !x.isCurrent && (x.myW + x.peerW > 0)).length ? `<div class="col-sm">
+      <div class="t-xxs upper t-dim fw-b">🏅 Temporadas Anteriores</div>
+      ${seasonList.filter(x => !x.isCurrent && (x.myW + x.peerW > 0)).map(x => {
+        const wName = x.myW > x.peerW ? me : x.peerW > x.myW ? outro : 'Empate';
+        const rew = DUO.seasonRewards && DUO.seasonRewards[x.info.key];
+        const canEdit = (wName === me || wName === 'Empate');
+        return `<div class="subbox col-sm">
+          <div class="row-between t-xs">
+            <b>${x.info.label}</b>
+            <b class="t-gold">${wName === 'Empate' ? '🤝 Empate' : `🏆 ${esc(wName)}`} (${x.myW}–${x.peerW})</b>
+          </div>
+          ${rew ? `<div class="t-xxs t-soft">🎁 Escolha do vencedor: <b>${esc(rew.text)}</b></div>` : (canEdit ? `<div class="row mt1"><input id="seasonRewInp_${x.info.key}" class="i i-sm f1" placeholder="Escolhe o teu prémio de campeão..."><button class="b btn-xs shrink0" onclick="saveSeasonReward('${x.info.key}')">Escolher</button></div>` : `<div class="t-xxs t-mut">À espera da escolha de ${esc(wName)}</div>`)}
+        </div>`;
+      }).join('')}
+    </div>` : ''}
+
+    <div class="col-sm">
+      <div class="t-xxs upper t-dim fw-b">📊 Histórico Semana a Semana (${weekRows.length})</div>
+      <div class="run-list-wrap" style="max-height:34vh">
+        ${weekRows.length ? weekRows.map(r => {
+          const badge = r.res === 'void' ? '<span class="t-xxs t-mut">🤒 Anulada</span>'
+            : r.res === 'me' ? `<span class="t-xxs fw-b t-acc">🏅 ${esc(me)}</span>`
+            : r.res === 'peer' ? `<span class="t-xxs fw-b t-soft">🏅 ${esc(outro)}</span>`
+            : '<span class="t-xxs t-gold">🤝 Empate</span>';
+          return `<div class="cup-wk-row">
+            <div class="row-between t-xxs">
+              <span class="t-dim">${r.d0} – ${r.d1} · ${r.sInfo.ico}</span>
+              ${badge}
+            </div>
+            ${r.res !== 'void' ? `<div class="cup-mini-bar mt1" style="--cm-l:${meCol};--cm-r:${rvCol}">
+              <div class="cup-mini-fill" style="width:${r.myPct}%"></div>
+              <span class="cup-mini-txt num">${r.myPct}% · ${fm(r.rm)}× vs ${fm(r.rp)}× · ${100 - r.myPct}%</span>
+            </div>` : ''}
+          </div>`;
+        }).join('') : `<div class="subbox t-xs t-mut tc">Ainda sem semanas concluídas registadas na Taça.</div>`}
+      </div>
+    </div>
+
+    <button class="b btn-sm btn-full mt1" onclick="document.getElementById('cupModal').remove()">Fechar</button>
+  </div>`;
+  document.body.append(o);
+}
+
+let _lastPresTs = 0;
+function pingTrainingPresence(force) {
+  if (!DUO || !DUO.url) return;
+  const now = Date.now();
+  if (!force && (now - _lastPresTs) < 180000) return;
+  _lastPresTs = now;
+  const me = DUO.me || P.defaultName;
+  fetch(`${DUO.url}/rooms/${DUO.room}/presence/${encodeURIComponent(me)}.json`, {
+    method: 'PUT', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ who: me, day, ts: now })
+  }).catch(() => {});
+}
+
+function clearTrainingPresence() {
+  _lastPresTs = 0;
+  if (!DUO || !DUO.url) return;
+  const me = DUO.me || P.defaultName;
+  fetch(`${DUO.url}/rooms/${DUO.room}/presence/${encodeURIComponent(me)}.json`, { method: 'DELETE' }).catch(() => {});
+}
+
+function getPartnerPresence() {
+  if (!DUO || !DUO.presence) return null;
+  const me = DUO.me || P.defaultName;
+  const now = Date.now();
+  for (const [k, v] of Object.entries(DUO.presence)) {
+    if (!v || k === me || v.who === me) continue;
+    const age = now - (+v.ts || 0);
+    if (age >= 0 && age <= 25 * 60 * 1000) return v;
+  }
+  return null;
+}
+
+function renderLivePresenceHTML() {
+  const pres = getPartnerPresence();
+  if (!pres) return '';
+  const mins = Math.max(1, Math.round((Date.now() - (+pres.ts || 0)) / 60000));
+  return `<div class="ar-live-bar">
+    <div class="row" style="gap:7px;min-width:0">
+      <span class="ar-live-dot"></span>
+      <div class="t-xs trunc"><b>${esc(pres.who)}</b> está a treinar agora <span class="t-dim">(${esc(pres.day || 'Treino')} · há ${mins}m)</span></div>
+    </div>
+    <button class="b btn-xs shrink0" onclick="duoSendSupportBuff(this)">⚡ Dar Buff</button>
+  </div>`;
+}
+
+async function duoSendSupportBuff(btn) {
+  if (!DUO.url) return;
+  if (btn) { btn.disabled = true; btn.textContent = '⚡ Enviado!'; }
+  const msg = `⚡ ${DUO.me} enviou-te um Buff de Apoio a meio do treino! Força máxima! 💪`;
+  await duoPushWorkout(null, null, S(), { type: 'buff', who: DUO.me, text: msg, d: td(), ts: Date.now() });
+  toast('⚡ Buff de Apoio enviado ao parceiro!');
+}
+
 function hasArenaAlert() {
   if (!DUO.url) return false;
   try {
     const s = S(), my = getMyWeekStats(s), p = DUO.peer;
     const peerActive = p && p.wk === my.wk;
     const pRel = peerActive ? (+p.rel || 0) : 0, pXP = peerActive ? (+p.wkXP || 0) : 0;
-    const [, baseHP] = BOSSES[Math.abs(my.wk) % BOSSES.length];
     const tier = getActiveBossTier(my.wk);
-    const bossMaxHP = Math.round(baseHP * Math.pow(1.25, tier - 1));
+    const { maxHP: bossMaxHP } = getBossMaxHP(my.wk, tier);
     const bothRaced = my.wkHasRace && peerActive && !!p.wkHasRace;
     const bossDead = (my.wkXP + pXP + (bothRaced ? 500 : 0)) >= bossMaxHP;
     const claimed = !!(DUO.claims && DUO.claims[my.wk + '|' + DUO.me]);
@@ -4382,11 +4901,15 @@ function getMyWeekStats(s) {
   const duelSS = wkSS.filter(x => dnum(x.d) <= w0 + 4);
   const wkVol = Math.round(duelSS.reduce((a, x) => a + x.ex.reduce((b, e) => b + volE(e, swt(x)), 0), 0));
   const bm = bossMult();
-  const wkWorkDmg = wkSS.reduce((a, x) => a + Math.round((((s.sx.get(x) || {}).x || 0) + (+x.comboDmg || 0)) * bm), 0);
+  const wkWorkDmg = wkSS.reduce((a, x) => {
+    const gx = s.sx.get(x) || {};
+    return a + Math.round(((gx.x || 0) + (gx.prCrit || 0) + (+x.comboDmg || 0)) * bm);
+  }, 0);
   const wkRaces = (D.races || []).filter(r => { if (!(+r.sec > 0)) return false; const n = dnum(r.d); return n >= w0 && n <= w0 + 6; });
   const wkRaceDmg = wkRaces.reduce((a, r) => a + (((s.racesMeta && s.racesMeta.map.get(r)) || {}).bossDmg || 0), 0);
   const wkXP = Math.round(wkWorkDmg + wkRaceDmg);
   const wkHasRace = wkRaces.length > 0;
+  const wkAllTrades = wkSS.length + wkRaces.length;
   let wkKm = 0, wkCardioEq = 0;
 
   duelSS.forEach(x => (x.ex || []).forEach(e => {
@@ -4408,7 +4931,7 @@ function getMyWeekStats(s) {
   wkKm = Math.round(wkKm * 10) / 10;
   const kg = getLatestWeight() || +D.p.kg || 65;
   const rel = Math.round((((wkVol + wkKm * P.kmMult + wkCardioEq) / kg) * P.relBoost) * 10) / 10;
-  return { wk, wkTrades: duelSS.length, wkVol, wkXP, wkKm, kg, rel, wkHasRace };
+  return { wk, wkTrades: duelSS.length, wkAllTrades, wkVol, wkXP, wkKm, kg, rel, wkHasRace };
 }
 
 /* Push OneSignal */
@@ -4537,7 +5060,7 @@ async function duoPushWorkout(ns, g, s1, customEv, isRaceActivity) {
   if (ns || isRaceActivity) { DUO.myLastWorkoutTs = Date.now(); localStorage.setItem(DUO_KEY, JSON.stringify(DUO)); }
   const payload = {
     name: DUO.me, lv: s1.lv, rank: s1.t, title: D.p.title || '', xp: Math.round(s1.xp), stk: s1.stk,
-    kg: st.kg, wk: st.wk, wkTrades: st.wkTrades, wkVol: st.wkVol, wkXP: st.wkXP, wkKm: st.wkKm, rel: st.rel,
+    kg: st.kg, wk: st.wk, wkTrades: st.wkTrades, wkAllTrades: st.wkAllTrades, wkVol: st.wkVol, wkXP: st.wkXP, wkKm: st.wkKm, rel: st.rel,
     wkHasRace: !!st.wkHasRace,
     lastWorkoutTs: DUO.myLastWorkoutTs || 0,
     ts: Date.now()
@@ -4551,15 +5074,29 @@ async function duoPushWorkout(ns, g, s1, customEv, isRaceActivity) {
   try {
     const base = `${DUO.url}/rooms/${DUO.room}`;
     await fetch(`${base}/players/${encodeURIComponent(DUO.me)}.json`, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) });
-    await fetch(`${base}/history/${st.wk}/${encodeURIComponent(DUO.me)}.json`, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ rel: st.rel, xp: st.wkXP, vol: st.wkVol, km: st.wkKm }) });
+    await fetch(`${base}/history/${st.wk}/${encodeURIComponent(DUO.me)}.json`, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ rel: st.rel, xp: st.wkXP, vol: st.wkVol, km: st.wkKm, trades: st.wkAllTrades }) });
+    // Se o Boss já foi derrotado e o Baú já foi aberto, grava o bónus de Overkill para enfraquecer o próximo Boss (até -10% HP)
+    try {
+      const p = DUO.peer, pXP = (p && p.wk === st.wk) ? (+p.wkXP || 0) : 0;
+      const bothR = st.wkHasRace && p && p.wk === st.wk && !!p.wkHasRace;
+      const tierNow = getActiveBossTier(st.wk);
+      const { maxHP } = getBossMaxHP(st.wk, tierNow);
+      const ok = getOverkillInfo(st.wkXP + pXP + (bothR ? 500 : 0), maxHP);
+      const alreadyClaimed = !!(DUO.claims && DUO.claims[st.wk + '|' + DUO.me]);
+      if (ok.weakNext > 0 && alreadyClaimed && ok.weakNext > (+(DUO.overkillWeak && DUO.overkillWeak[st.wk]) || 0)) {
+        DUO.overkillWeak = DUO.overkillWeak || {};
+        DUO.overkillWeak[st.wk] = ok.weakNext;
+        fetch(`${base}/meta/overkillWeak/${st.wk}.json`, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(ok.weakNext) }).catch(() => {});
+      }
+    } catch (e) {}
     if (ev) {
       await fetch(`${base}/events/${ev.ts}.json`, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(ev) });
       let pushTxt = '';
-      if (ev.type === 'taunt' || ev.type === 'boss' || ev.type === 'tugvoid' || ev.type === 'race') pushTxt = ev.text;
+      if (ev.type === 'taunt' || ev.type === 'boss' || ev.type === 'tugvoid' || ev.type === 'race' || ev.type === 'buff') pushTxt = ev.text;
       else if (ev.type === 'workout') {
         const det = fmtEvDet(ev.vol, ev.km, 0, true);
         const comboTxt = ev.comboDmg > 0 ? ` ⚡ COMBO DE CASAL (+${fx(ev.comboDmg)} HP crítico no Boss)!` : '';
-        pushTxt = `⚔️ ${ev.who} concluiu ${ev.day} (${det} · +${fx(ev.xp)} XP)${ev.pr ? ' 🏅 RECORDE!' : ''}${comboTxt}`;
+        pushTxt = `⚔️ ${ev.who} concluiu ${ev.day} (${det} · +${fx(ev.xp)} XP)${ev.pr ? ' 💥 CRÍTICO PR (+10%)!' : ''}${comboTxt}`;
       }
       sendPartnerPush('GYM RPG · Arena de Casal', pushTxt);
       if (DUO.feed && DUO.feed.length >= 20) {
@@ -4631,7 +5168,12 @@ async function duoClaimBoss(wk) {
         }
       } catch (e) {}
 
-      revealedLoot = rollBossLoot(poolForRoll, defeatedTier);
+      const myClaim = getMyWeekStats(S()), pClaim = DUO.peer;
+      const pClaimXP = (pClaim && pClaim.wk === wk) ? (+pClaim.wkXP || 0) : 0;
+      const bothRClaim = myClaim.wkHasRace && pClaim && pClaim.wk === wk && !!pClaim.wkHasRace;
+      const { maxHP: claimMaxHP } = getBossMaxHP(wk, defeatedTier);
+      const claimOk = getOverkillInfo(myClaim.wkXP + pClaimXP + (bothRClaim ? 500 : 0), claimMaxHP);
+      revealedLoot = rollBossLoot(poolForRoll, defeatedTier, claimOk.lootBonus);
       let trophyObj = {
         wk, bossIdx: bIdx, boss: rawName, tier: defeatedTier,
         finisher: existingTrophy ? existingTrophy.finisher : DUO.me,
@@ -4873,7 +5415,7 @@ function getFeedWorkoutExercises(e) {
 function renderFeedPanelHTML() {
   if (!DUO.feed || !DUO.feed.length) return `<div class="t-xs t-mut">Sem atividade recente.</div>`;
   return DUO.feed.slice(0, 10).map(e => {
-    const isTextEv = (e.type === 'taunt' || e.type === 'boss' || e.type === 'tugvoid' || e.type === 'race');
+    const isTextEv = (e.type === 'taunt' || e.type === 'boss' || e.type === 'tugvoid' || e.type === 'race' || e.type === 'buff');
     if (isTextEv) {
       return `<div class="hist-row"><span class="trunc">${esc(e.text)}</span><span class="t-xxs t-mut shrink0">${fd(e.d || td())}</span></div>`;
     }
@@ -4947,14 +5489,13 @@ function updateArenaDOM() {
   const peerActive = p && p.wk === my.wk;
   const pRel = peerActive ? (+p.rel || 0) : 0;
   const pXP = peerActive ? (+p.wkXP || 0) : 0;
-  const bossIdx = Math.abs(my.wk) % BOSSES.length;
-  const [, baseHP] = BOSSES[bossIdx];
   const tier = getActiveBossTier(my.wk);
-  const bossMaxHP = Math.round(baseHP * Math.pow(1.25, tier - 1));
+  const { maxHP: bossMaxHP, weakPct } = getBossMaxHP(my.wk, tier);
   const bothRaced = my.wkHasRace && peerActive && !!p.wkHasRace;
   const dmgTotal = my.wkXP + pXP + (bothRaced ? 500 : 0);
   const bossHP = Math.max(0, bossMaxHP - dmgTotal);
   const bossDead = bossHP === 0;
+  const ok = getOverkillInfo(dmgTotal, bossMaxHP);
   const isEnraged = !bossDead && (bossHP / bossMaxHP) < 0.25;
   const comboToday = !bossDead && isCoupleComboActiveToday();
   const claimed = !!(DUO.claims && DUO.claims[my.wk + '|' + DUO.me]);
@@ -4964,6 +5505,10 @@ function updateArenaDOM() {
   const myPct = totRel > 0 ? Math.min(92, Math.max(8, Math.round((my.rel / totRel) * 100))) : 50;
   const pct = (weekEnded || tugVoided) ? 50 : myPct;
   const leader = tugVoided ? 'Empate' : (my.rel > pRel ? DUO.me : pRel > my.rel ? (p ? p.name : 'Parceiro') : 'Empate');
+  const daysLeft = getBossDaysLeft();
+
+  const liveBar = $('#arLivePresence');
+  if (liveBar) liveBar.innerHTML = renderLivePresenceHTML();
 
   const stageEl = $('#arBossStage');
   if (stageEl) {
@@ -4978,9 +5523,22 @@ function updateArenaDOM() {
     else if (bossVid.paused) bossVid.play().catch(() => {});
   }
 
+  const daysEl = $('#arBossDays');
+  if (daysEl) {
+    daysEl.classList.toggle('hidden', bossDead);
+    daysEl.textContent = daysLeft === 1 ? '⏳ Último dia' : `⏳ ${daysLeft}d`;
+  }
   const hpFill = $('#arHpFill'), hpTxt = $('#arHpTxt'), dmgSplit = $('#arDmgSplit');
   if (hpFill) hpFill.style.width = Math.min(100, (bossHP / bossMaxHP) * 100) + '%';
-  if (hpTxt) hpTxt.innerHTML = bossDead ? `0 / ${fx(bossMaxHP)} HP <span class="ar-dead-tag">DERROTADO</span>` : `${fx(bossHP)} / ${fx(bossMaxHP)} HP`;
+  if (hpTxt) hpTxt.innerHTML = bossDead
+    ? `0 / ${fx(bossMaxHP)} HP <span class="ar-dead-tag">DERROTADO</span>`
+    : `${fx(bossHP)} / ${fx(bossMaxHP)} HP${weakPct > 0 ? ` <span class="ar-weak-tag">−${weakPct}%</span>` : ''}`;
+  const okSlot = $('#arOverkillSlot');
+  if (okSlot) {
+    okSlot.innerHTML = (bossDead && ok.dmg > 0)
+      ? `<div class="ar-ok-track mt1"><div class="ar-ok-fill" style="width:${ok.pct}%"></div><div class="ar-ok-txt">⚡ OVERKILL +${fx(ok.dmg)} · ${!claimed ? `+${ok.lootBonus}% sorte Raro/Épico` : `−${ok.weakNext}% HP no próx. Boss`}</div></div>`
+      : '';
+  }
   if (dmgSplit) dmgSplit.innerHTML = `<span>⚔️ ${esc(DUO.me)}: ${fx(my.wkXP)} dano</span><span>⚔️ ${esc(p ? p.name : 'Parceiro')}: ${fx(pXP)} dano</span>`;
   const chestWrap = $('#arBossChestWrap');
   if (chestWrap) chestWrap.innerHTML = renderBossChestOverlayHTML(my.wk, bossDead, claimed);
@@ -5009,7 +5567,8 @@ function updateArenaDOM() {
   const annualEl = $('#tugAnnualCup');
   if (annualEl) {
     const wins = getCupWins(my, p, weekEnded);
-    annualEl.innerHTML = `<span>🏆 Taça Anual</span><b class="t-gold num">${esc(DUO.me)} ${wins.myWins} – ${wins.peerWins} ${esc(p ? p.name : 'Parceiro')}</b>${my.wk < CUP_START_WK ? '<span class="t-xxs t-mut">(começa próx. seg.)</span>' : ''}`;
+    const cStk = getCoupleWeekStreak(my, p);
+    annualEl.innerHTML = `<span>🏆 Taça · <span class="t-acc">💞 ${cStk.streak} sem.</span></span><b class="t-gold num">${esc(DUO.me)} ${wins.myWins} – ${wins.peerWins} ${esc(p ? p.name : 'Parceiro')} <span class="t-acc">▾</span></b>`;
   }
   const prevWkEl = $('#tugPrevWk');
   if (prevWkEl) prevWkEl.innerHTML = renderPrevWeekTugHTML(my.wk, p ? p.name : '');
@@ -5067,12 +5626,16 @@ async function duoPoll(force) {
 
     const players = data.players || {};
     const peerKey = Object.keys(players).find(k => k !== DUO.me);
+    const mkTrSig = arr => (arr || []).map(t => `${t.wk}:${t.tier}:${t.loot ? (t.loot.used ? 1 : 0) : 0}`).join('|');
+    const mkVdSig = obj => Object.entries(obj || {}).map(([k, v]) => `${k}:${v && v.status}:${v && v.reactivateBy || ''}`).join('|');
+    const mkPrSig = obj => Object.entries(obj || {}).map(([k, v]) => `${k}:${v && v.ts || 0}`).join('|');
     const prevPeerTs = DUO.peer ? DUO.peer.ts : 0;
     const prevStake = DUO.stake;
     const curWkNow = wkn(dnum(td()));
     const prevActiveTier = getActiveBossTier(curWkNow);
-    const prevTrophySig = JSON.stringify(DUO.trophies || []);
-    const prevVoidSig = JSON.stringify(DUO.tugVoid || {});
+    const prevTrophySig = mkTrSig(DUO.trophies);
+    const prevVoidSig = mkVdSig(DUO.tugVoid);
+    const prevPresSig = mkPrSig(DUO.presence);
     if (peerKey) DUO.peer = players[peerKey];
 
     // Auto-alinhamento seguro da Arena: nunca publica zeros antes do backup Firebase carregar
@@ -5087,6 +5650,7 @@ async function duoPoll(force) {
           Math.abs((+remMe.rel || 0) - myNow.rel) > 0.05 ||
           (+remMe.wkXP || 0) !== myNow.wkXP ||
           (+remMe.wkTrades || 0) !== myNow.wkTrades ||
+          (+remMe.wkAllTrades || 0) !== myNow.wkAllTrades ||
           (+remMe.lv || 0) !== sNow.lv ||
           (+remMe.stk || 0) !== sNow.stk ||
           !!remMe.wkHasRace !== !!myNow.wkHasRace ||
@@ -5101,9 +5665,35 @@ async function duoPoll(force) {
     DUO.stake = (data.meta && data.meta.stake) || '';
     DUO.hist = data.history || {};
     DUO.tugVoid = data.tugVoid || {};
+    DUO.presence = data.presence || {};
+    DUO.overkillWeak = (data.meta && data.meta.overkillWeak) || {};
+    DUO.seasonRewards = (data.meta && data.meta.seasonRewards) || {};
     DUO.bossTier = Math.max(1, +(data.meta && data.meta.bossTier) || 1);
     DUO.lastBossUpWk = +(data.meta && data.meta.lastBossUpWk) || 0;
+    DUO.lastBossEscWk = +(data.meta && data.meta.lastBossEscWk) || 0;
     DUO.trophies = Object.values(data.trophies || {}).sort((a, b) => b.wk - a.wk);
+
+    // Dificuldade Adaptativa & Fuga do Boss: se o Boss da semana passada sobreviveu, recua 1 Tier (mín. 1)
+    try {
+      const prevWk = curWkNow - 1;
+      const prevHadHist = !!(DUO.hist && DUO.hist[prevWk] && Object.keys(DUO.hist[prevWk]).length);
+      const prevHadTrophy = !!(data.trophies && data.trophies[prevWk]);
+      if (DUO.bossTier > 1 && prevHadHist && !prevHadTrophy && DUO.lastBossUpWk < prevWk && DUO.lastBossEscWk < prevWk) {
+        const prevDmg = Object.values(DUO.hist[prevWk]).reduce((a, x) => a + (+x.xp || 0), 0);
+        const { maxHP: prevMax } = getBossMaxHP(prevWk, DUO.bossTier);
+        if (prevDmg < prevMax) {
+          const nextTier = Math.max(1, DUO.bossTier - 1);
+          DUO.bossTier = nextTier;
+          DUO.lastBossEscWk = prevWk;
+          const base = `${DUO.url}/rooms/${DUO.room}`;
+          fetch(`${base}/meta/bossTier.json`, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(nextTier) }).catch(() => {});
+          fetch(`${base}/meta/lastBossEscWk.json`, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(prevWk) }).catch(() => {});
+          const escEv = { type: 'boss', who: 'Sistema', text: `💨 O Boss da semana passada escapou! Dificuldade ajustada para Tier ${nextTier}.`, d: td(), ts: Date.now() };
+          fetch(`${base}/events/${escEv.ts}.json`, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(escEv) }).catch(() => {});
+        }
+      }
+    } catch (e) {}
+
     const nextActiveTier = getActiveBossTier(curWkNow);
 
     // Sincroniza o Saco de Recompensas (se ainda não existir na sala, grava os 4 base)
@@ -5164,7 +5754,7 @@ async function duoPoll(force) {
       hasNewEv = true;
       if (!isFirstLoad) {
         let msg = '';
-        if (latestPartnerEv.type === 'taunt' || latestPartnerEv.type === 'boss' || latestPartnerEv.type === 'tugvoid' || latestPartnerEv.type === 'race') {
+        if (latestPartnerEv.type === 'taunt' || latestPartnerEv.type === 'boss' || latestPartnerEv.type === 'tugvoid' || latestPartnerEv.type === 'race' || latestPartnerEv.type === 'buff') {
           msg = latestPartnerEv.text;
           if (typeof bgPulse === 'function') bgPulse();
         } else {
@@ -5178,8 +5768,9 @@ async function duoPoll(force) {
       }
     }
 
-    const trophyChanged = JSON.stringify(DUO.trophies || []) !== prevTrophySig;
-    const voidChanged = JSON.stringify(DUO.tugVoid || {}) !== prevVoidSig;
+    const trophyChanged = mkTrSig(DUO.trophies) !== prevTrophySig;
+    const voidChanged = mkVdSig(DUO.tugVoid) !== prevVoidSig;
+    const presChanged = mkPrSig(DUO.presence) !== prevPresSig;
     if (trophyChanged || voidChanged || nextActiveTier !== prevActiveTier) {
       localStorage.setItem(DUO_KEY, JSON.stringify(DUO));
       const nwDuo = chk();
@@ -5188,7 +5779,7 @@ async function duoPoll(force) {
     if (V === 'a') {
       DUO.seenTs = Date.now();
       localStorage.setItem(DUO_KEY, JSON.stringify(DUO));
-      if (!typingBet && (hasNewEv || trophyChanged || voidChanged || nextActiveTier !== prevActiveTier || (DUO.peer && DUO.peer.ts !== prevPeerTs) || DUO.stake !== prevStake)) {
+      if (!typingBet && (hasNewEv || trophyChanged || voidChanged || presChanged || nextActiveTier !== prevActiveTier || (DUO.peer && DUO.peer.ts !== prevPeerTs) || DUO.stake !== prevStake)) {
         if (nextActiveTier !== prevActiveTier) R();
         else if (!updateArenaDOM()) R();
       }
@@ -5524,13 +6115,14 @@ function vArena() {
   const peerActive = p && p.wk === my.wk;
   const pRel = peerActive ? (+p.rel || 0) : 0, pXP = peerActive ? (+p.wkXP || 0) : 0;
   const bossIdx = Math.abs(my.wk) % BOSSES.length;
-  const [rawBossName, baseHP] = BOSSES[bossIdx];
+  const [rawBossName] = BOSSES[bossIdx];
   const tier = getActiveBossTier(my.wk);
-  const bossMaxHP = Math.round(baseHP * Math.pow(1.25, tier - 1));
+  const { maxHP: bossMaxHP, weakPct } = getBossMaxHP(my.wk, tier);
   const bothRaced = my.wkHasRace && peerActive && !!p.wkHasRace;
   const dmgTotal = my.wkXP + pXP + (bothRaced ? 500 : 0);
   const bossHP = Math.max(0, bossMaxHP - dmgTotal);
   const bossDead = bossHP === 0;
+  const ok = getOverkillInfo(dmgTotal, bossMaxHP);
   const isEnraged = !bossDead && (bossHP / bossMaxHP) < 0.25;
   const comboToday = !bossDead && isCoupleComboActiveToday();
   const claimed = !!(DUO.claims && DUO.claims[my.wk + '|' + DUO.me]);
@@ -5541,8 +6133,11 @@ function vArena() {
   const pct = (weekEnded || tugVoided) ? 50 : myPct;
   const leader = tugVoided ? 'Empate' : (my.rel > pRel ? DUO.me : pRel > my.rel ? (p ? p.name : 'Parceiro') : 'Empate');
   const wins = getCupWins(my, p, weekEnded);
+  const cStk = getCoupleWeekStreak(my, p);
+  const daysLeft = getBossDaysLeft();
 
   return `<div class="ar-wrap">
+    <div id="arLivePresence">${renderLivePresenceHTML()}</div>
     <div id="arBossStage" class="ar-boss-stage ${isEnraged ? 'ar-boss-enrage' : ''} ${bossDead ? 'ar-boss-dead' : ''}">
       <video id="arBossVid" class="ar-boss-media" autoplay loop muted playsinline style="display:none"></video>
       <img id="arBossImg" class="ar-boss-media" alt="${esc(rawBossName)}">
@@ -5551,13 +6146,17 @@ function vArena() {
       <div class="ar-boss-hud-top">
         <div class="ar-boss-head">
           <div id="arBossName" class="ar-boss-name">${esc(rawBossName)}</div>
-          <div id="arBossTier" class="ar-tier-badge">TIER ${tier}</div>
+          <div class="row" style="gap:5px">
+            <span id="arBossDays" class="ar-days-badge ${bossDead ? 'hidden' : ''}">${daysLeft === 1 ? '⏳ Último dia' : `⏳ ${daysLeft}d`}</span>
+            <div id="arBossTier" class="ar-tier-badge">TIER ${tier}</div>
+          </div>
         </div>
         <div class="ar-hp-track">
           <div id="arHpFill" class="ar-hp-fill" style="width:${Math.min(100, (bossHP / bossMaxHP) * 100)}%"></div>
           <div class="ar-hp-grid"></div>
-          <div id="arHpTxt" class="ar-hp-txt">${bossDead ? `0 / ${fx(bossMaxHP)} HP <span class="ar-dead-tag">DERROTADO</span>` : `${fx(bossHP)} / ${fx(bossMaxHP)} HP`}</div>
+          <div id="arHpTxt" class="ar-hp-txt">${bossDead ? `0 / ${fx(bossMaxHP)} HP <span class="ar-dead-tag">DERROTADO</span>` : `${fx(bossHP)} / ${fx(bossMaxHP)} HP${weakPct > 0 ? ` <span class="ar-weak-tag">−${weakPct}%</span>` : ''}`}</div>
         </div>
+        <div id="arOverkillSlot">${(bossDead && ok.dmg > 0) ? `<div class="ar-ok-track mt1"><div class="ar-ok-fill" style="width:${ok.pct}%"></div><div class="ar-ok-txt">⚡ OVERKILL +${fx(ok.dmg)} · ${!claimed ? `+${ok.lootBonus}% sorte Raro/Épico` : `−${ok.weakNext}% HP no próx. Boss`}</div></div>` : ''}</div>
       </div>
       <div class="ar-boss-hud-bot">
         <div id="arDmgSplit" class="ar-dmg-split">
@@ -5576,11 +6175,10 @@ function vArena() {
           <button class="g btn-xs btn-sq" onclick="duoPushWorkout(null,null,S()).then(()=>duoPoll(true))">🔄</button>
         </div>
       </div>
-      <div id="tugAnnualCup" class="tug-annual-row">
-        <span>🏆 Taça Anual</span>
-        <b class="t-gold num">${esc(DUO.me)} ${wins.myWins} – ${wins.peerWins} ${esc(p ? p.name : 'Parceiro')}</b>
-        ${my.wk < CUP_START_WK ? '<span class="t-xxs t-mut">(começa próx. seg.)</span>' : ''}
-      </div>
+      <button type="button" id="tugAnnualCup" class="tug-annual-row tug-cup-btn" onclick="openCupHistoryModal()" title="Ver histórico da Taça e Temporadas">
+        <span>🏆 Taça · <span class="t-acc">💞 ${cStk.streak} sem.</span></span>
+        <b class="t-gold num">${esc(DUO.me)} ${wins.myWins} – ${wins.peerWins} ${esc(p ? p.name : 'Parceiro')} <span class="t-acc">▾</span></b>
+      </button>
       <div id="tugPrevWk">${renderPrevWeekTugHTML(my.wk, p ? p.name : '')}</div>
       <div id="tugWinnerSlot">${(weekEnded && !tugVoided) ? `<div class="tug-winner-banner">
         ${leader === 'Empate' ? '🤝 A semana terminou empatada!' : `🏆 ${esc(leader)} venceu o Cabo de Guerra desta semana!`}
@@ -5618,7 +6216,10 @@ function vArena() {
     <div id="arTrophyWrap" class="col" style="display:${subA === 'trophy' ? 'flex' : 'none'}">
       <div id="arCoupleStats">${renderCoupleStatsHTML(my.wk, claimed, dmgTotal)}</div>
       <div id="arTrophyPanel" class="ar-trophy-grid">${renderTrophyPanelHTML(my.wk, claimed)}</div>
-      <button class="g btn-sm btn-full" onclick="V='d';R();scrollTo(0,0)">🤫 Esconder nova recompensa no Baú dos Bosses</button>
+      <div class="g2">
+        <button class="g btn-xs" onclick="openAuraModal()">✨ Auras dos Bosses (${getUnlockedAuraSkins().length}/${BOSS_AURA_SKINS.length})</button>
+        <button class="g btn-xs" onclick="V='d';R();scrollTo(0,0)">🤫 Esconder no Baú</button>
+      </div>
     </div>
     <div id="arFeedPanel" class="c col-sm" style="display:${subA === 'feed' ? 'block' : 'none'}">
       ${renderFeedPanelHTML()}
@@ -5635,9 +6236,8 @@ function mountArena() {
   const peerActive = p && p.wk === my.wk;
   const pRel = peerActive ? (+p.rel || 0) : 0;
   const bossIdx = Math.abs(my.wk) % BOSSES.length;
-  const [, baseHP] = BOSSES[bossIdx];
   const tier = getActiveBossTier(my.wk);
-  const bossMaxHP = Math.round(baseHP * Math.pow(1.25, tier - 1));
+  const { maxHP: bossMaxHP } = getBossMaxHP(my.wk, tier);
   const pXP = peerActive ? (+p.wkXP || 0) : 0;
   const bothRaced = my.wkHasRace && peerActive && !!p.wkHasRace;
   const bossHP = Math.max(0, bossMaxHP - (my.wkXP + pXP + (bothRaced ? 500 : 0)));
@@ -6715,8 +7315,7 @@ let _booted = false;
 function boot() {
   if (_booted) return;
   _booted = true;
-  initAppBg();
-  initHeroAura();
+  // Fase 1 (Síncrona e imediata): prepara dados locais e pinta o 1.º ecrã sem esperar pela rede
   wInit();
   try {
     const z = JSON.parse(localStorage.getItem(P.draftKey) || 'null');
@@ -6728,27 +7327,35 @@ function boot() {
     }
   } catch (e) {}
   srt();
-  CL.h = dh();
-  const bootNw = chk();
-  if (bootNw.length || (bootNw.mch && bootNw.mch.length)) {
-    D.ts = Date.now();
-    CL.h = dh();
-  }
-  saveLocal();
   R();
-  onOpen();
-  bkChk();
-  rvChk();
-  cloudInit();
-  duoPoll(true);
-  initPush();
-  setTimeout(checkPendingRacePushes, 2500);
-  setTimeout(preloadArenaMedia, 1500);
-  IDB.keys().then(ks => {
-    let n = 0;
-    (ks || []).forEach(k => { const [a, b] = String(k).split('|'); if (b === 'video') { VX.add(+a); delete VU[+a]; n++; } });
-    if (n && (V === 'h' || V === 'd')) R();
-  }).catch(() => {});
+  initAppBg();
+  initHeroAura();
+
+  // Fase 2 (Após a 1.ª pintura): conquistas, sincronizações, OneSignal e IndexedDB sem bloquear o arranque
+  const afterPaint = () => {
+    CL.h = dh();
+    const bootNw = chk();
+    if (bootNw.length || (bootNw.mch && bootNw.mch.length)) {
+      D.ts = Date.now();
+      CL.h = dh();
+      saveLocal();
+    }
+    onOpen();
+    bkChk();
+    rvChk();
+    cloudInit();
+    duoPoll(true);
+    initPush();
+    setTimeout(checkPendingRacePushes, 3000);
+    IDB.keys().then(ks => {
+      let n = 0;
+      (ks || []).forEach(k => { const [a, b] = String(k).split('|'); if (b === 'video') { VX.add(+a); delete VU[+a]; n++; } });
+      if (n && (V === 'h' || V === 'd')) R();
+    }).catch(() => {});
+  };
+  if (typeof requestIdleCallback === 'function') requestIdleCallback(afterPaint, { timeout: 220 });
+  else requestAnimationFrame(() => setTimeout(afterPaint, 40));
+
   document.addEventListener('visibilitychange', () => {
     if (document.hidden) {
       flushFbKeepalive();

@@ -1,10 +1,10 @@
 /* ==========================================================================
-   GYM RPG v6.1 — Service Worker Partilhado (João & Midina)
+   GYM RPG v7.0 — Service Worker Partilhado (João & Midina)
    Exatamente igual nos dois repositórios (GYM-RPG e GYM-RPG-Lov).
    Isola a cache por repositório, evita entradas duplicadas e bloqueio HTTP cache.
    ========================================================================== */
 
-const VERSION = 'v6.1';
+const VERSION = 'v7.0';
 
 function getCachePrefix() {
   try {
@@ -83,19 +83,27 @@ self.addEventListener('fetch', event => {
     url.pathname.endsWith('/')
   );
 
-  // Código (HTML/CSS/JS/JSON): Rede sem HTTP cache -> guarda chave limpa sem ?v= -> fallback offline
+  // Código (HTML/CSS/JS/JSON): Stale-While-Revalidate -> abre instantaneamente da cache e atualiza em segundo plano
   if (isCoreFile) {
     const cleanUrl = url.origin + url.pathname;
     event.respondWith(
-      fetch(req.url, { cache: 'no-cache' })
-        .then(res => {
-          if (res && res.ok && res.status === 200) {
-            const copy = res.clone();
-            caches.open(cacheName).then(c => c.put(cleanUrl, copy)).catch(() => {});
+      caches.open(cacheName).then(cache =>
+        cache.match(cleanUrl).then(cached => {
+          const netFetch = fetch(req.url, { cache: 'no-cache' })
+            .then(res => {
+              if (res && res.ok && res.status === 200) {
+                cache.put(cleanUrl, res.clone()).catch(() => {});
+              }
+              return res;
+            })
+            .catch(() => cached || (req.mode === 'navigate' ? cache.match(new URL('./index.html', self.registration.scope).href) : undefined));
+          if (cached) {
+            event.waitUntil(netFetch);
+            return cached;
           }
-          return res;
+          return netFetch;
         })
-        .catch(() => caches.match(cleanUrl).then(cached => cached || (req.mode === 'navigate' ? caches.match(new URL('./index.html', self.registration.scope).href) : undefined)))
+      )
     );
     return;
   }

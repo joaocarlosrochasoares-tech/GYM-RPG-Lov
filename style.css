@@ -1,5 +1,5 @@
 /* ==========================================================================
-   GYM RPG v6.1 — Unified Design System (João & Midina)
+   GYM RPG v7.0 — Unified Design System (João & Midina)
    Partilhado entre os dois repositórios · Tema controlado por [data-theme]
    ========================================================================== */
 
@@ -132,8 +132,7 @@ h1, h2, h3, .hud-font, .ar-boss-name, .hero-lv {
   top: env(safe-area-inset-top, 0px);
   z-index: 25;
   background: var(--bg-nav);
-  backdrop-filter: blur(12px);
-  -webkit-backdrop-filter: blur(12px);
+
   border-bottom: 1px solid var(--border);
 }
 
@@ -183,8 +182,7 @@ h1, h2, h3, .hud-font, .ar-boss-name, .hero-lv {
   bottom: 0;
   z-index: 30;
   background: var(--bg-nav);
-  backdrop-filter: blur(14px);
-  -webkit-backdrop-filter: blur(14px);
+
   border-top: 1px solid var(--border);
   padding-bottom: env(safe-area-inset-bottom, 0px);
 }
@@ -552,10 +550,9 @@ h1, h2, h3, .hud-font, .ar-boss-name, .hero-lv {
   padding: 7px 10px;
   font-size: 11px;
   text-align: left;
-  background: rgba(4, 10, 14, 0.88);
+  background: rgba(4, 10, 14, 0.94);
   border: 1px solid var(--border-hi);
-  backdrop-filter: blur(10px);
-  -webkit-backdrop-filter: blur(10px);
+
 }
 
 .scan-img {
@@ -598,14 +595,7 @@ h1, h2, h3, .hud-font, .ar-boss-name, .hero-lv {
   transition: width 0.45s cubic-bezier(0.22, 1, 0.36, 1);
 }
 
-.bar-fill::after {
-  content: '';
-  position: absolute;
-  inset: 0;
-  background: linear-gradient(110deg, transparent 25%, rgba(255, 255, 255, 0.35) 50%, transparent 75%);
-  transform: translateX(-100%);
-  animation: hudShimmer 3.2s ease-in-out infinite;
-}
+
 
 /* Streak Pips */
 .fl {
@@ -721,8 +711,7 @@ h1, h2, h3, .hud-font, .ar-boss-name, .hero-lv {
   bottom: calc(var(--nav-h) + env(safe-area-inset-bottom, 0px) + 8px);
   z-index: 20;
   background: var(--bg-elevated);
-  backdrop-filter: blur(12px);
-  -webkit-backdrop-filter: blur(12px);
+
   border: 1px solid var(--border-hi);
   border-radius: 16px;
   padding: 9px 11px;
@@ -1259,9 +1248,8 @@ details.c summary::-webkit-details-marker { display: none; }
   align-items: center;
   justify-content: center;
   padding: 16px;
-  background: rgba(0, 0, 0, 0.78);
-  backdrop-filter: blur(6px);
-  -webkit-backdrop-filter: blur(6px);
+  background: rgba(0, 0, 0, 0.84);
+
 }
 
 .modal-box {
@@ -1986,12 +1974,11 @@ details.c summary::-webkit-details-marker { display: none; }
 }
 
 .hero-hud-pill {
-  background: rgba(4, 12, 16, 0.72);
+  background: rgba(4, 12, 16, 0.88);
   border: 1px solid rgba(var(--accent-rgb), 0.34);
   border-radius: 12px;
   padding: 5px 9px;
-  backdrop-filter: blur(8px);
-  -webkit-backdrop-filter: blur(8px);
+
   max-width: 64%;
 }
 
@@ -2018,15 +2005,14 @@ details.c summary::-webkit-details-marker { display: none; }
   bottom: 8px;
   z-index: 28;
   border: 1px solid rgba(255, 255, 255, 0.16);
-  background: rgba(4, 12, 16, 0.74);
+  background: rgba(4, 12, 16, 0.88);
   color: var(--text-dim);
   border-radius: 999px;
   padding: 4px 10px;
   font-size: 10px;
   font-weight: 700;
   cursor: pointer;
-  backdrop-filter: blur(8px);
-  -webkit-backdrop-filter: blur(8px);
+
   transition: border-color 0.15s, color 0.15s;
 }
 
@@ -2243,8 +2229,7 @@ details.c summary::-webkit-details-marker { display: none; }
   font-weight: 700;
   text-align: center;
   cursor: pointer;
-  backdrop-filter: blur(6px);
-  -webkit-backdrop-filter: blur(6px);
+
 }
 
 @keyframes chestFloat {
@@ -2252,9 +2237,217 @@ details.c summary::-webkit-details-marker { display: none; }
   50%      { transform: translateX(-50%) translateY(-6px) scale(1.04); }
 }
 
+/* ===== v7.0: OVERKILL, DIAS RESTANTES, PRESENÇA AO VIVO, TAÇA, AURAS & DESPERTAR ===== */
+.hero-aura-btn {
+  position: absolute;
+  left: 8px;
+  bottom: 8px;
+  z-index: 28;
+  border: 1px solid rgba(255, 209, 102, 0.45);
+  background: rgba(4, 12, 16, 0.88);
+  color: var(--gold);
+  border-radius: 999px;
+  padding: 4px 10px;
+  font-family: 'Chakra Petch', sans-serif;
+  font-size: 10px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.ar-days-badge {
+  font-family: 'Chakra Petch', sans-serif;
+  font-size: 10px;
+  font-weight: 700;
+  padding: 4px 8px;
+  border-radius: 999px;
+  background: rgba(0, 0, 0, 0.72);
+  color: var(--text-dim);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+}
+
+.ar-weak-tag {
+  margin-left: 6px;
+  padding: 1px 5px;
+  border-radius: 999px;
+  font-size: 9px;
+  background: rgba(168, 85, 247, 0.35);
+  border: 1px solid rgba(216, 180, 254, 0.6);
+  color: #f3e8ff;
+}
+
+.ar-ok-track {
+  position: relative;
+  height: 15px;
+  border-radius: 999px;
+  overflow: hidden;
+  background: rgba(15, 10, 28, 0.88);
+  border: 1px solid rgba(250, 204, 21, 0.45);
+}
+
+.ar-ok-fill {
+  height: 100%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, #a855f7, #f59e0b, #fde047);
+  transition: width 0.5s ease;
+}
+
+.ar-ok-txt {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-family: 'Chakra Petch', sans-serif;
+  font-size: 9.5px;
+  font-weight: 800;
+  color: #fff;
+  text-shadow: 0 1px 4px #000;
+}
+
+#arLivePresence:empty { display: none; }
+
+.ar-live-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 9px 12px;
+  border-radius: 14px;
+  background: rgba(var(--accent-rgb), 0.14);
+  border: 1px solid var(--border-hi);
+  box-shadow: 0 0 16px rgba(var(--accent-rgb), 0.16);
+}
+
+.ar-live-dot {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: var(--accent);
+  box-shadow: 0 0 10px var(--accent);
+  flex-shrink: 0;
+  animation: arPulse 1.1s infinite ease-in-out;
+}
+
+.tug-cup-btn {
+  width: 100%;
+  cursor: pointer;
+  font-family: inherit;
+  transition: border-color 0.15s, background 0.15s;
+}
+
+.tug-cup-btn:hover {
+  border-color: rgba(250, 204, 21, 0.55);
+  background: rgba(250, 204, 21, 0.08);
+}
+
+.cup-wk-row {
+  background: var(--bg-surface-2);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 7px 9px;
+}
+
+.cup-mini-bar {
+  position: relative;
+  height: 16px;
+  border-radius: 999px;
+  overflow: hidden;
+  background: var(--cm-r, #38bdf8);
+  opacity: 0.92;
+}
+
+.cup-mini-fill {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  background: var(--cm-l, #39ff88);
+}
+
+.cup-mini-txt {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-family: 'Chakra Petch', sans-serif;
+  font-size: 9.5px;
+  font-weight: 800;
+  color: #fff;
+  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.95);
+}
+
+.vic-crit-banner {
+  border-color: rgba(248, 113, 113, 0.65) !important;
+  color: #fecaca !important;
+  background: rgba(220, 38, 38, 0.22) !important;
+}
+
+.aura-opt {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 9px 10px;
+  border-radius: 12px;
+  background: var(--bg-surface-2);
+  border: 1px solid var(--border);
+  color: var(--text);
+  cursor: pointer;
+  font-family: inherit;
+}
+
+.aura-opt.on {
+  border-color: var(--border-hi);
+  background: rgba(var(--accent-rgb), 0.12);
+}
+
+.aura-opt.locked {
+  opacity: 0.48;
+  cursor: not-allowed;
+}
+
+.aura-swatch {
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  flex-shrink: 0;
+  border: 2px solid rgba(255, 255, 255, 0.35);
+}
+
+.awaken-box {
+  border-color: rgba(255, 209, 102, 0.72) !important;
+  box-shadow: 0 0 42px rgba(255, 209, 102, 0.28) !important;
+  animation: lootPop 0.42s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.awaken-phase {
+  font-size: 28px;
+  font-weight: 800;
+  color: var(--gold);
+  text-shadow: 0 0 18px rgba(255, 209, 102, 0.6);
+}
+
+.awaken-avatar-wrap {
+  width: 150px;
+  height: 220px;
+  margin-left: auto;
+  margin-right: auto;
+  border-radius: 14px;
+  overflow: hidden;
+  border: 2px solid var(--border-hi);
+  background: var(--hero-bg);
+}
+
+.awaken-avatar-img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
 /* Acessibilidade */
 @media (prefers-reduced-motion: reduce) {
-  .fl, .hero-box::after, .hot-pt, .ar-chest-btn, .ar-chest-btn::after, .ar-chest-ready, .bar-fill::after, .tug-wall, .tug-fighter, .ar-boss-enrage, .ar-boss-enrage .ar-hp-fill, .ar-enrage-pill {
+  .fl, .hero-box::after, .hot-pt, .ar-chest-btn, .ar-chest-btn::after, .ar-chest-ready, .ar-live-dot, .tug-wall, .tug-fighter, .ar-boss-enrage, .ar-boss-enrage .ar-hp-fill, .ar-enrage-pill {
     animation: none !important;
   }
   .av, .bar-fill, .ar-hp-fill, .tug-side-l, .tug-side-r, .tug-clash-wrap, .vic-tug-fill, .vic-tug-line {
