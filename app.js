@@ -1,5 +1,5 @@
 /* ==========================================================================
-   GYM RPG v5.9 — Motor Partilhado (João & Midina)
+   GYM RPG v5.10 — Motor Partilhado (João & Midina)
    Lê toda a configuração específica a partir de window.PROFILE (config.js)
    ========================================================================== */
 'use strict';
@@ -18,7 +18,7 @@ const LG = P.legacyDays || {};
 const PL = P.plans;
 const RK2 = P.ranks;
 const EMB = 'embutido';
-const APP_VER = 'v5.9';
+const APP_VER = 'v5.10';
 
 const dn = v => {
   const q = nz(String(v || '')).replace(/\s/g, '');
@@ -5352,7 +5352,7 @@ function setArenaSub(mode) {
 var CL = {
   ready: false, dirty: false, t: null, h: '', st: 'off', msg: '', tok: '', exp: 0, email: '',
   tc: null, fid: '', mt: '', pl: null, rt: null, silent: false, lastSilentTs: 0, gCount: null,
-  fbReady: false, fbDirty: false, fbOk: false, fbSyncing: false, fbT: null, fbH: '', fbLastTs: 0, fbCount: null,
+  fbReady: false, fbDirty: false, fbOk: false, fbSyncing: false, fbErr: '', fbT: null, fbH: '', fbLastTs: 0, fbRemoteTs: 0, fbCount: null,
   fbPl: null, _lock: Promise.resolve()
 };
 const lsg = k => { try { return localStorage.getItem(k); } catch (e) { return null; } };
@@ -5711,11 +5711,18 @@ async function syncNow() { if (!CL.tok) return gLogin(); await startSync(); }
 function cloudInit() {
   if (DUO.url && fbSyncEnabled()) fbCloudPull(false);
   clearInterval(CL.fbPl);
-  CL.fbPl = setInterval(() => {
-    if (!document.hidden && DUO.url && fbSyncEnabled()) {
-      if (CL.fbDirty || !CL.fbReady) fbCloudPull(false);
-    }
-  }, 45000);
+  CL.fbPl = setInterval(async () => {
+    if (document.hidden || !DUO.url || !fbSyncEnabled() || CL.fbSyncing) return;
+    if (CL.fbDirty || !CL.fbReady) { fbCloudPull(false); return; }
+    try {
+      const tsUrl = fbBackupTsUrl();
+      if (!tsUrl) return;
+      const r = await fetch(tsUrl, { cache: 'no-store' });
+      if (!r.ok) return;
+      const rTs = +(await r.json()) || 0;
+      if (rTs && rTs !== (+CL.fbRemoteTs || 0)) fbCloudPull(false);
+    } catch (e) {}
+  }, 30000);
   window.addEventListener('online', () => {
     if (DUO.url && fbSyncEnabled()) fbCloudPull(false);
     if (CL.tok) startSync();
@@ -5768,9 +5775,48 @@ function toggleFbSync(on) {
   if (V === 'd') R();
 }
 
+function fbEncodeKey(k) {
+  return String(k).replace(/[~.$#\[\]\/\x00-\x1f\x7f]/g, c => '~' + c.charCodeAt(0).toString(16).toUpperCase().padStart(2, '0'));
+}
+function fbDecodeKey(k) {
+  return String(k).replace(/~([0-9A-Fa-f]{2})/g, (_, h) => String.fromCharCode(parseInt(h, 16)));
+}
+function fbEncodeKeys(v) {
+  if (Array.isArray(v)) return v.map(fbEncodeKeys);
+  if (v && typeof v === 'object') {
+    const out = {};
+    Object.keys(v).forEach(k => {
+      if (k === '' || v[k] === undefined) return;
+      out[fbEncodeKey(k)] = fbEncodeKeys(v[k]);
+    });
+    return out;
+  }
+  return v;
+}
+function fbDecodeKeys(v) {
+  if (Array.isArray(v)) return v.map(fbDecodeKeys);
+  if (v && typeof v === 'object') {
+    const out = {};
+    Object.keys(v).forEach(k => { out[fbDecodeKey(k)] = fbDecodeKeys(v[k]); });
+    return out;
+  }
+  return v;
+}
+
 function fbBackupUrl() {
-  if (!DUO.url) return '';
-  return `${DUO.url}/rooms/${DUO.room}/backups/${encodeURIComponent(P.theme)}.json`;
+  const base = String(DUO.url || '').trim().replace(/\/+$/, '');
+  if (!base) return '';
+  return `${base}/rooms/${encodeURIComponent(DUO.room || 'joao-midina')}/backups/${encodeURIComponent(P.theme)}.json`;
+}
+function fbBackupTsUrl() {
+  const base = String(DUO.url || '').trim().replace(/\/+$/, '');
+  if (!base) return '';
+  return `${base}/rooms/${encodeURIComponent(DUO.room || 'joao-midina')}/backups/${encodeURIComponent(P.theme)}/ts.json`;
+}
+
+function buildFbPayload() {
+  const raw = Object.assign({ profile: P.theme, v: 10 }, D, { ts: D.ts || Date.now() });
+  return fbEncodeKeys(raw);
 }
 
 function flushFbKeepalive() {
@@ -5778,8 +5824,7 @@ function flushFbKeepalive() {
   if (!url || !fbSyncEnabled() || !CL.fbReady || !CL.fbDirty) return;
   try {
     clearTimeout(CL.fbT);
-    const payload = Object.assign({ profile: P.theme, v: 9 }, D, { ts: D.ts || Date.now() });
-    const body = JSON.stringify(payload);
+    const body = JSON.stringify(buildFbPayload());
     if (body.length < 60000) {
       fetch(url, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body, keepalive: true }).catch(() => {});
     }
@@ -5788,31 +5833,47 @@ function flushFbKeepalive() {
 
 async function doFbPushInner(force) {
   const url = fbBackupUrl();
-  if (!url || !fbSyncEnabled()) return;
-  if (!force && !CL.fbReady) { CL.fbDirty = true; return; }
+  if (!url || !fbSyncEnabled()) return false;
+  if (!force && !CL.fbReady) { CL.fbDirty = true; return false; }
   const h = dh();
-  if (!force && h === CL.fbH && CL.fbOk) { CL.fbDirty = false; return; }
+  if (!force && h === CL.fbH && CL.fbOk) { CL.fbDirty = false; return true; }
   CL.fbDirty = false;
   CL.fbSyncing = true;
+  let pushedOk = false;
   try {
-    const payload = Object.assign({ profile: P.theme, v: 9 }, D, { ts: D.ts || Date.now() });
+    const payload = buildFbPayload();
     const res = await fetch(url, {
       method: 'PUT', headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(payload)
     });
     if (res.ok) {
       CL.fbOk = true;
+      CL.fbErr = '';
       CL.fbH = h;
       CL.fbLastTs = Date.now();
+      CL.fbRemoteTs = +payload.ts || Date.now();
       CL.fbCount = D.ss.length;
       lss(FB_BASE_KEY, String(payload.ts));
+      pushedOk = true;
     } else {
+      let errTxt = 'HTTP ' + res.status;
+      try {
+        const j = await res.json();
+        if (j && j.error) errTxt += ': ' + String(j.error).slice(0, 110);
+      } catch (e) {}
+      CL.fbOk = false;
+      CL.fbErr = errTxt;
       CL.fbDirty = true;
     }
-  } catch (e) { CL.fbDirty = true; }
+  } catch (e) {
+    CL.fbOk = false;
+    CL.fbErr = (e && e.message) ? e.message : 'Sem ligação ao Firebase';
+    CL.fbDirty = true;
+  }
   CL.fbSyncing = false;
   renderTopbar();
   if (V === 'd') R();
+  return pushedOk;
 }
 const doFbPush = force => runSyncTask(() => doFbPushInner(force));
 
@@ -5846,40 +5907,53 @@ async function fbCloudPullInner(manual) {
   const url = fbBackupUrl();
   if (!url || !fbSyncEnabled()) return;
   CL.fbSyncing = true;
+  renderTopbar();
   try {
     const res = await fetch(url, { cache: 'no-store' });
-    if (!res.ok) throw 0;
-    const rd = await res.json();
+    if (!res.ok) throw new Error('HTTP ' + res.status);
+    const rawRd = await res.json();
+    const rd = rawRd && typeof rawRd === 'object' ? fbDecodeKeys(rawRd) : rawRd;
     CL.fbReady = true;
     if (!rd || typeof rd !== 'object') {
       CL.fbCount = 0;
-      if (D.ss.length || (D.races || []).length) await doFbPushInner(true);
-      else { CL.fbOk = true; CL.fbH = dh(); }
+      let ok = true;
+      if (D.ss.length || (D.races || []).length) ok = await doFbPushInner(true);
+      else { CL.fbOk = true; CL.fbErr = ''; CL.fbH = dh(); }
       CL.fbSyncing = false;
       renderTopbar();
       if (V === 'd') R();
+      if (manual) toast(ok ? `⚡ Sincronizado! Local: ${D.ss.length} · Firebase: ${CL.fbCount ?? D.ss.length} treinos` : `⚠️ Erro Firebase: ${CL.fbErr || 'falha ao gravar'}`);
       return;
     }
     if (rd.profile && rd.profile !== P.theme) { CL.fbSyncing = false; return; }
     CL.fbCount = Array.isArray(rd.ss) ? rd.ss.length : 0;
     const mRes = applyMergedRemote(rd, 'Firebase');
+    let syncOk = true;
     if (mRes.remoteNeedsPush || CL.fbDirty) {
       D.ts = Math.max(+D.ts || 0, Date.now());
       saveLocal();
-      await doFbPushInner(true);
+      syncOk = await doFbPushInner(true);
     } else {
       CL.fbOk = true;
+      CL.fbErr = '';
       CL.fbH = dh();
+      CL.fbRemoteTs = +rd.ts || +D.ts || 0;
       lss(FB_BASE_KEY, String(Math.max(+rd.ts || 0, +D.ts || 0)));
     }
     if (mRes.localChanged) {
       if (CL.tok && CL.ready) { CL.dirty = true; cloudPush(); }
       duoPushWorkout(null, null, S());
     }
-    CL.fbLastTs = Date.now();
-    if (manual) toast(`⚡ Sincronizado! Local: ${D.ss.length} · Firebase: ${CL.fbCount ?? D.ss.length} treinos`);
+    if (syncOk) {
+      CL.fbLastTs = Date.now();
+      if (manual) toast(`⚡ Sincronizado! Local: ${D.ss.length} · Firebase: ${CL.fbCount ?? D.ss.length} treinos`);
+    } else if (manual) {
+      toast(`⚠️ Erro ao gravar no Firebase: ${CL.fbErr || 'tenta novamente'}`);
+    }
   } catch (e) {
-    if (manual) toast('⚠️ Não foi possível sincronizar com o Firebase.');
+    CL.fbOk = false;
+    CL.fbErr = (e && e.message) ? e.message : 'Falha de ligação';
+    if (manual) toast(`⚠️ Não foi possível sincronizar com o Firebase (${CL.fbErr}).`);
   }
   CL.fbSyncing = false;
   renderTopbar();
@@ -6124,7 +6198,7 @@ function vDados() {
   <div class="c col">
     <div class="row-between">
       <b class="t-acc">⚡ Sync Permanente (Firebase · Sem Reconectar)</b>
-      <span class="chip ${DUO.url && fbSyncEnabled() && CL.fbOk ? 'chip-ok' : ''}">${!DUO.url ? 'Desligado' : !fbSyncEnabled() ? 'Pausado' : CL.fbSyncing ? 'Sync…' : CL.fbOk ? '✅ Ativo' : '⏳ A ligar'}</span>
+      <span class="chip ${DUO.url && fbSyncEnabled() && CL.fbOk ? 'chip-ok' : (CL.fbErr ? 'chip-warn' : '')}">${!DUO.url ? 'Desligado' : !fbSyncEnabled() ? 'Pausado' : CL.fbSyncing ? 'Sync…' : CL.fbOk ? '✅ Ativo' : CL.fbErr ? '⚠️ Erro' : '⏳ A ligar'}</span>
     </div>
     <p class="t-xs t-dim">Guarda e sincroniza automaticamente todos os teus treinos, provas, peso e conquistas na tua sala privada do Firebase — <b>nunca expira</b> nem pede login Google a cada hora.</p>
     ${DUO.url ? `<label class="row t-xs" style="cursor:pointer">
@@ -6132,7 +6206,7 @@ function vDados() {
       <span>Manter sincronização automática permanente ativa</span>
     </label>
     <div class="subbox t-xxs t-dim num">
-      📊 Estado: <b>Local ${D.ss.length}</b> · <b>Firebase ${CL.fbCount != null ? CL.fbCount : '—'}</b> · <b>Google ${CL.gCount != null ? CL.gCount : '—'}</b> treinos${CL.fbLastTs ? ' · último sync ' + fmtBkTs(CL.fbLastTs) : ''}${CL.fbDirty ? ' · <span class="t-gold">⏳ pendente</span>' : ''}
+      📊 Estado: <b>Local ${D.ss.length}</b> · <b>Firebase ${CL.fbCount != null ? CL.fbCount : '—'}</b> · <b>Google ${CL.gCount != null ? CL.gCount : '—'}</b> treinos${CL.fbLastTs ? ' · último sync ' + fmtBkTs(CL.fbLastTs) : ''}${CL.fbDirty ? ' · <span class="t-gold">⏳ pendente</span>' : ''}${CL.fbErr ? `<div class="t-red mt1">⚠️ ${esc(CL.fbErr)}</div>` : ''}
     </div>
     <div class="row row-wrap">
       <button class="b btn-sm" onclick="fbCloudPull(true)">🔄 Sincronizar Firebase agora</button>
@@ -6141,8 +6215,8 @@ function vDados() {
   </div>
 
   <div class="c col">
-    <b class="t-acc">☁️ Conta Google Drive (Backup Extra)</b>
-    <div class="t-xs t-dim">${M[CL.st] || ''}</div>
+    <b class="t-acc">☁️ Conta Google Drive (Backup Extra · Opcional)</b>
+    <div class="t-xs t-dim">${(DUO.url && fbSyncEnabled() && CL.fbOk && !CL.tok) ? '✅ Opcional — o Sync Permanente Firebase acima já está ativo e a guardar tudo automaticamente.' : (M[CL.st] || '')}</div>
     <div class="t-xxs t-mut">O Google limita sessões em sites estáticos a 1 hora. A app tenta agora renovar silenciosamente em segundo plano; com o Sync Permanente Firebase acima ativo já não ficas sem sincronização quando o Google expira.</div>
     <div class="row row-wrap">
       ${okId ? (CL.tok
@@ -6224,10 +6298,17 @@ function renderTopbar() {
   if (!top) return;
   const s = S();
   const T = { off: '☁️ Ligar', local: '☁️ Entrar', expired: '🔄 Reconectar', sync: '☁️ Sync…', ok: '☁️ Nuvem', err: '⚠️ Erro' };
-  const fbActive = !!(DUO.url && fbSyncEnabled() && CL.fbOk);
+  const fbOn = !!(DUO.url && fbSyncEnabled());
+  const fbActive = !!(fbOn && CL.fbOk);
   const cloudOk = CL.st === 'ok' || fbActive;
-  const cloudLbl = CL.st === 'ok' ? '☁️ Nuvem' : fbActive ? '☁️ Auto' : (T[CL.st] || '☁️');
-  const cloudClick = (fbActive || (CL.st !== 'local' && CL.st !== 'expired')) ? "V='d';R()" : 'gLogin()';
+  const cloudLbl = CL.st === 'ok'
+    ? '☁️ Nuvem'
+    : fbActive
+      ? '☁️ Auto'
+      : fbOn
+        ? (CL.fbSyncing ? '☁️ Sync…' : CL.fbErr ? '⚠️ Sync' : '☁️ A ligar')
+        : (T[CL.st] || '☁️');
+  const cloudClick = (fbOn || (CL.st !== 'local' && CL.st !== 'expired')) ? "V='d';R()" : 'gLogin()';
   top.innerHTML = `<div class="topbar-inner">
     <div class="brand" onclick="V='h';R()">
       <span class="brand-title">GYM RPG</span>
