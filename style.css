@@ -1,5 +1,5 @@
 /* ==========================================================================
-   GYM RPG v6.0 — Unified Design System (João & Midina)
+   GYM RPG v6.1 — Unified Design System (João & Midina)
    Partilhado entre os dois repositórios · Tema controlado por [data-theme]
    ========================================================================== */
 
@@ -2165,9 +2165,96 @@ details.c summary::-webkit-details-marker { display: none; }
   to   { filter: brightness(1.32); }
 }
 
+/* ===== v6.1: BOSS DERROTADO (P&B) + BAÚ DE VITÓRIA EM FRENTE ===== */
+.ar-boss-dead .ar-boss-media {
+  filter: grayscale(1) contrast(1.18) brightness(0.54);
+  transition: filter 0.6s ease;
+}
+
+.ar-boss-dead {
+  border-color: rgba(250, 204, 21, 0.58) !important;
+  box-shadow: 0 0 28px rgba(250, 204, 21, 0.24), inset 0 0 42px rgba(0, 0, 0, 0.92) !important;
+}
+
+.ar-dead-tag {
+  display: inline-flex;
+  align-items: center;
+  margin-left: 8px;
+  padding: 1px 7px;
+  border-radius: 999px;
+  font-family: 'Chakra Petch', sans-serif;
+  font-size: 9px;
+  font-weight: 800;
+  letter-spacing: 0.7px;
+  color: #fca5a5;
+  background: rgba(127, 29, 29, 0.72);
+  border: 1px solid rgba(248, 113, 113, 0.7);
+  box-shadow: 0 0 10px rgba(239, 68, 68, 0.4);
+}
+
+.ar-chest-overlay {
+  position: absolute;
+  left: 50%;
+  bottom: 72px;
+  transform: translateX(-50%);
+  z-index: 4;
+  background: transparent;
+  border: none;
+  padding: 0;
+  cursor: pointer;
+  width: min(176px, 48%);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  transition: transform 0.18s ease;
+}
+
+.ar-chest-overlay:hover {
+  transform: translateX(-50%) scale(1.06);
+}
+
+.ar-chest-overlay:active {
+  transform: translateX(-50%) scale(0.95);
+}
+
+.ar-chest-svg {
+  width: 100%;
+  height: auto;
+  display: block;
+  filter: drop-shadow(0 10px 22px rgba(0, 0, 0, 0.85)) drop-shadow(0 0 16px rgba(250, 204, 21, 0.42));
+}
+
+.ar-chest-ready {
+  animation: chestFloat 2.1s ease-in-out infinite;
+}
+
+.ar-chest-opened {
+  opacity: 0.94;
+}
+
+.ar-reward-done-btn {
+  width: 100%;
+  padding: 8px 12px;
+  border-radius: 12px;
+  border: 1px solid rgba(250, 204, 21, 0.4);
+  background: rgba(10, 14, 24, 0.78);
+  font-family: 'Chakra Petch', sans-serif;
+  font-size: 12px;
+  font-weight: 700;
+  text-align: center;
+  cursor: pointer;
+  backdrop-filter: blur(6px);
+  -webkit-backdrop-filter: blur(6px);
+}
+
+@keyframes chestFloat {
+  0%, 100% { transform: translateX(-50%) translateY(0px) scale(1); }
+  50%      { transform: translateX(-50%) translateY(-6px) scale(1.04); }
+}
+
 /* Acessibilidade */
 @media (prefers-reduced-motion: reduce) {
-  .fl, .hero-box::after, .hot-pt, .ar-chest-btn, .ar-chest-btn::after, .bar-fill::after, .tug-wall, .tug-fighter, .ar-boss-enrage, .ar-boss-enrage .ar-hp-fill, .ar-enrage-pill {
+  .fl, .hero-box::after, .hot-pt, .ar-chest-btn, .ar-chest-btn::after, .ar-chest-ready, .bar-fill::after, .tug-wall, .tug-fighter, .ar-boss-enrage, .ar-boss-enrage .ar-hp-fill, .ar-enrage-pill {
     animation: none !important;
   }
   .av, .bar-fill, .ar-hp-fill, .tug-side-l, .tug-side-r, .tug-clash-wrap, .vic-tug-fill, .vic-tug-line {

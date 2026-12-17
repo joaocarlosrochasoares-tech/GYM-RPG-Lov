@@ -1,5 +1,5 @@
 /* ==========================================================================
-   GYM RPG v6.0 — Motor Partilhado (João & Midina)
+   GYM RPG v6.1 — Motor Partilhado (João & Midina)
    Lê toda a configuração específica a partir de window.PROFILE (config.js)
    ========================================================================== */
 'use strict';
@@ -18,7 +18,7 @@ const LG = P.legacyDays || {};
 const PL = P.plans;
 const RK2 = P.ranks;
 const EMB = 'embutido';
-const APP_VER = 'v6.0';
+const APP_VER = 'v6.1';
 
 const dn = v => {
   const q = nz(String(v || '')).replace(/\s/g, '');
@@ -2079,6 +2079,20 @@ function getCoupleComboRemainingHrs() {
   const remMs = 86400000 - (Date.now() - ts);
   if (remMs <= 0 || remMs > 86400000) return 0;
   return Math.max(1, Math.ceil(remMs / 3600000));
+}
+
+function isCoupleComboActiveToday() {
+  if (!DUO || !DUO.url) return false;
+  const today = td(), me = DUO.me || P.defaultName;
+  if ((DUO.feed || []).some(e => e && e.who !== me && (e.type === 'workout' || e.type === 'race') && e.d === today)) {
+    return true;
+  }
+  const pTs = (DUO.peer && +DUO.peer.lastWorkoutTs) || 0;
+  if (pTs > 0) {
+    const pDay = new Date(pTs - new Date().getTimezoneOffset() * 6e4).toISOString().slice(0, 10);
+    if (pDay === today) return true;
+  }
+  return false;
 }
 
 function checkCoupleCombo(dateStr) {
@@ -4673,20 +4687,133 @@ async function duoClaimBoss(wk) {
   showLootModal(revealedLoot, rawName, defeatedTier);
 }
 
-function renderBossLootSlotHTML(myWk, bossDead, claimed) {
+function duoViewWeekLoot(wk) {
+  const curT = (DUO.trophies || []).find(t => +t.wk === +wk);
+  if (curT && curT.loot) {
+    showLootModal(curT.loot, curT.boss || 'Boss da Semana', curT.tier || getActiveBossTier(wk));
+  } else {
+    toast('✅ Baú desta semana já recolhido (+200 XP)');
+  }
+}
+
+function renderBossChestSVG(opened) {
+  if (opened) {
+    return `<svg class="ar-chest-svg" viewBox="0 0 180 150" aria-hidden="true">
+      <defs>
+        <radialGradient id="chGlowO" cx="50%" cy="62%" r="50%">
+          <stop offset="0%" stop-color="#fde047" stop-opacity="0.72"/>
+          <stop offset="55%" stop-color="#f59e0b" stop-opacity="0.24"/>
+          <stop offset="100%" stop-color="#f59e0b" stop-opacity="0"/>
+        </radialGradient>
+        <linearGradient id="chGoldO" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0%" stop-color="#fef08a"/>
+          <stop offset="50%" stop-color="#eab308"/>
+          <stop offset="100%" stop-color="#a16207"/>
+        </linearGradient>
+        <linearGradient id="chWoodO" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0%" stop-color="#7c3f1c"/>
+          <stop offset="100%" stop-color="#3b1a09"/>
+        </linearGradient>
+      </defs>
+      <ellipse cx="90" cy="96" rx="76" ry="44" fill="url(#chGlowO)"/>
+      <path d="M40 72 L24 22 L156 22 L140 72 Z" fill="url(#chGlowO)" opacity="0.85"/>
+      <path d="M36 46 Q90 20 144 46 L140 68 Q90 52 40 68 Z" fill="url(#chWoodO)" stroke="url(#chGoldO)" stroke-width="5"/>
+      <path d="M58 34 L56 61 M122 34 L124 61" stroke="url(#chGoldO)" stroke-width="5"/>
+      <polygon points="90,34 98,46 90,56 82,46" fill="#c084fc" stroke="#fef08a" stroke-width="2"/>
+      <rect x="36" y="72" width="108" height="54" rx="10" fill="url(#chWoodO)" stroke="url(#chGoldO)" stroke-width="5"/>
+      <line x1="39" y1="90" x2="141" y2="90" stroke="#240e04" stroke-width="2.5"/>
+      <line x1="39" y1="108" x2="141" y2="108" stroke="#240e04" stroke-width="2.5"/>
+      <rect x="52" y="72" width="10" height="54" fill="url(#chGoldO)"/>
+      <rect x="118" y="72" width="10" height="54" fill="url(#chGoldO)"/>
+      <ellipse cx="90" cy="72" rx="46" ry="8" fill="#fef08a" opacity="0.9"/>
+      <rect x="78" y="84" width="24" height="22" rx="5" fill="url(#chGoldO)" stroke="#713f12" stroke-width="2"/>
+      <circle cx="90" cy="93" r="3" fill="#451a03"/>
+      <polygon points="88,94 92,94 93,101 87,101" fill="#451a03"/>
+      <circle cx="52" cy="48" r="2.5" fill="#fef08a"/>
+      <circle cx="132" cy="42" r="2" fill="#e9d5ff"/>
+      <circle cx="90" cy="22" r="3" fill="#fde047"/>
+    </svg>`;
+  }
+  return `<svg class="ar-chest-svg" viewBox="0 0 180 150" aria-hidden="true">
+    <defs>
+      <radialGradient id="chGlow" cx="50%" cy="62%" r="52%">
+        <stop offset="0%" stop-color="#facc15" stop-opacity="0.62"/>
+        <stop offset="55%" stop-color="#a855f7" stop-opacity="0.22"/>
+        <stop offset="100%" stop-color="#facc15" stop-opacity="0"/>
+      </radialGradient>
+      <linearGradient id="chGold" x1="0" y1="0" x2="0" y2="1">
+        <stop offset="0%" stop-color="#fef08a"/>
+        <stop offset="45%" stop-color="#eab308"/>
+        <stop offset="100%" stop-color="#92400e"/>
+      </linearGradient>
+      <linearGradient id="chWood" x1="0" y1="0" x2="0" y2="1">
+        <stop offset="0%" stop-color="#85441f"/>
+        <stop offset="55%" stop-color="#5a2b10"/>
+        <stop offset="100%" stop-color="#361607"/>
+      </linearGradient>
+      <linearGradient id="chGem" x1="0" y1="0" x2="1" y2="1">
+        <stop offset="0%" stop-color="#f0abfc"/>
+        <stop offset="55%" stop-color="#a855f7"/>
+        <stop offset="100%" stop-color="#581c87"/>
+      </linearGradient>
+    </defs>
+    <ellipse cx="90" cy="96" rx="78" ry="44" fill="url(#chGlow)"/>
+    <ellipse cx="90" cy="130" rx="64" ry="10" fill="rgba(0,0,0,0.68)"/>
+    <path d="M32 76 C32 42 54 32 90 32 C126 32 148 42 148 76 Z" fill="url(#chWood)" stroke="url(#chGold)" stroke-width="5"/>
+    <path d="M36 58 Q90 48 144 58" fill="none" stroke="#2c1205" stroke-width="2.5"/>
+    <path d="M54 36 L50 76 L62 76 L64 35 Z" fill="url(#chGold)"/>
+    <path d="M126 36 L130 76 L118 76 L116 35 Z" fill="url(#chGold)"/>
+    <rect x="32" y="74" width="116" height="54" rx="10" fill="url(#chWood)" stroke="url(#chGold)" stroke-width="5"/>
+    <line x1="36" y1="92" x2="144" y2="92" stroke="#260f04" stroke-width="2.5"/>
+    <line x1="36" y1="110" x2="144" y2="110" stroke="#260f04" stroke-width="2.5"/>
+    <rect x="49" y="74" width="12" height="54" fill="url(#chGold)"/>
+    <rect x="119" y="74" width="12" height="54" fill="url(#chGold)"/>
+    <rect x="30" y="70" width="120" height="9" rx="4" fill="url(#chGold)"/>
+    <polygon points="90,41 99,54 90,66 81,54" fill="url(#chGem)" stroke="#fef08a" stroke-width="2"/>
+    <path d="M72 95 L79 102 L72 110 M108 95 L101 102 L108 110" fill="none" stroke="#d8b4fe" stroke-width="2.4" stroke-linecap="round"/>
+    <rect x="77" y="77" width="26" height="32" rx="6" fill="url(#chGold)" stroke="#713f12" stroke-width="2"/>
+    <circle cx="90" cy="90" r="3.6" fill="#451a03"/>
+    <polygon points="88,92 92,92 93.5,102 86.5,102" fill="#451a03"/>
+    <circle cx="55" cy="82" r="2" fill="#fef9c3"/>
+    <circle cx="125" cy="82" r="2" fill="#fef9c3"/>
+    <circle cx="55" cy="118" r="2" fill="#fef9c3"/>
+    <circle cx="125" cy="118" r="2" fill="#fef9c3"/>
+    <path d="M28 50 L31 44 L34 50 L40 53 L34 56 L31 62 L28 56 L22 53 Z" fill="#fef08a"/>
+    <path d="M150 40 L152 36 L154 40 L158 42 L154 44 L152 48 L150 44 L146 42 Z" fill="#f0abfc"/>
+  </svg>`;
+}
+
+function renderBossChestOverlayHTML(myWk, bossDead, claimed) {
+  if (!bossDead) return '';
+  if (claimed) {
+    return `<button type="button" class="ar-chest-overlay ar-chest-opened" onclick="duoViewWeekLoot(${myWk})" title="Ver recompensa ganha">${renderBossChestSVG(true)}</button>`;
+  }
+  return `<button type="button" class="ar-chest-overlay ar-chest-ready" onclick="duoClaimBoss(${myWk})" title="Abrir Baú de Vitória">${renderBossChestSVG(false)}</button>`;
+}
+
+function renderBossStatusSlotHTML(myWk, bossHP, bossDead, isEnraged, comboToday, bothRaced, claimed) {
   if (bossDead) {
     if (claimed) {
       const curT = (DUO.trophies || []).find(t => +t.wk === +myWk);
       if (curT && curT.loot) {
         const rar = LOOT_RARITY[curT.loot.rarity] || LOOT_RARITY.comum;
-        return `<div class="tc t-xs fw-b" style="color:${rar.col}">${rar.ico} Recompensa da semana: <b>${esc(curT.loot.name)}</b> (${rar.label}) · +200 XP ✅</div>`;
+        return `<button type="button" class="ar-reward-done-btn" style="border-color:${rar.col}66;color:${rar.col}" onclick="duoViewWeekLoot(${myWk})">${rar.ico} Recompensa: <b>${esc(curT.loot.name)}</b> (${rar.label}) · +200 XP ✅</button>`;
       }
       return `<div class="tc t-xs fw-b t-acc">✅ Baú desta semana já recolhido (+200 XP)</div>`;
     }
-    return `<button id="arChestBtn" class="ar-chest-btn" onclick="duoClaimBoss(${myWk})">🎁 ABRIR BAÚ MISTÉRIO (+200 XP)</button>`;
+    return `<button id="arChestBtn" class="ar-chest-btn" onclick="duoClaimBoss(${myWk})">🎁 BAÚ DE VITÓRIA — Toca para abrir e receber a recompensa!</button>`;
   }
-  const poolLen = getLootPool().length;
-  return `<div class="ar-mystery-pill">🎁 Recompensa Mistério ao derrotar · ${poolLen} prémios secretos no baú</div>`;
+  // Apenas 1 mensagem de estado visível de cada vez: Fase Final tem prioridade absoluta até matar o Boss
+  if (isEnraged) {
+    return `<div class="ar-enrage-pill">🔥 FASE FINAL (FÚRIA) — Faltam só ${fx(bossHP)} HP para o golpe final!</div>`;
+  }
+  if (comboToday) {
+    return `<div class="ar-combo-live-pill">⚡ Combo de Casal ativo hoje · +10% dano crítico no Boss!</div>`;
+  }
+  if (bothRaced) {
+    return `<div class="ar-duo-race-pill">🔥 Bónus Dupla em Prova Oficial: +500 dano extra!</div>`;
+  }
+  return '';
 }
 
 function renderCoupleStatsHTML(myWk, claimed, curDmgTotal) {
@@ -4827,8 +4954,10 @@ function updateArenaDOM() {
   const bothRaced = my.wkHasRace && peerActive && !!p.wkHasRace;
   const dmgTotal = my.wkXP + pXP + (bothRaced ? 500 : 0);
   const bossHP = Math.max(0, bossMaxHP - dmgTotal);
-  const isEnraged = bossHP > 0 && (bossHP / bossMaxHP) < 0.25;
-  const comboHrs = getCoupleComboRemainingHrs();
+  const bossDead = bossHP === 0;
+  const isEnraged = !bossDead && (bossHP / bossMaxHP) < 0.25;
+  const comboToday = !bossDead && isCoupleComboActiveToday();
+  const claimed = !!(DUO.claims && DUO.claims[my.wk + '|' + DUO.me]);
   const dow = new Date().getDay(), weekEnded = (dow === 6 || dow === 0);
   const tugVoided = isWeekVoided(my.wk);
   const totRel = my.rel + pRel;
@@ -4837,25 +4966,24 @@ function updateArenaDOM() {
   const leader = tugVoided ? 'Empate' : (my.rel > pRel ? DUO.me : pRel > my.rel ? (p ? p.name : 'Parceiro') : 'Empate');
 
   const stageEl = $('#arBossStage');
-  if (stageEl) stageEl.classList.toggle('ar-boss-enrage', isEnraged);
+  if (stageEl) {
+    stageEl.classList.toggle('ar-boss-enrage', isEnraged);
+    stageEl.classList.toggle('ar-boss-dead', bossDead);
+  }
   _bossEnraged = isEnraged;
+  _bossDead = bossDead;
+  const bossVid = $('#arBossVid');
+  if (bossVid && bossVid.style.display !== 'none') {
+    if (bossDead) bossVid.pause();
+    else if (bossVid.paused) bossVid.play().catch(() => {});
+  }
 
   const hpFill = $('#arHpFill'), hpTxt = $('#arHpTxt'), dmgSplit = $('#arDmgSplit');
   if (hpFill) hpFill.style.width = Math.min(100, (bossHP / bossMaxHP) * 100) + '%';
-  if (hpTxt) hpTxt.textContent = `${fx(bossHP)} / ${fx(bossMaxHP)} HP`;
+  if (hpTxt) hpTxt.innerHTML = bossDead ? `0 / ${fx(bossMaxHP)} HP <span class="ar-dead-tag">DERROTADO</span>` : `${fx(bossHP)} / ${fx(bossMaxHP)} HP`;
   if (dmgSplit) dmgSplit.innerHTML = `<span>⚔️ ${esc(DUO.me)}: ${fx(my.wkXP)} dano</span><span>⚔️ ${esc(p ? p.name : 'Parceiro')}: ${fx(pXP)} dano</span>`;
-  const enrageEl = $('#arEnragePill');
-  if (enrageEl) {
-    enrageEl.classList.toggle('hidden', !isEnraged);
-    if (isEnraged) enrageEl.textContent = `🔥 FASE FINAL (FÚRIA) — Faltam só ${fx(bossHP)} HP para o golpe final!`;
-  }
-  const comboEl = $('#arComboLivePill');
-  if (comboEl) {
-    comboEl.classList.toggle('hidden', !(comboHrs > 0 && bossHP > 0));
-    if (comboHrs > 0) comboEl.textContent = `⚡ Combo de Casal ativo (próximas ${comboHrs}h) · +10% dano crítico no Boss!`;
-  }
-  const duoRaceEl = $('#arDuoRacePill');
-  if (duoRaceEl) duoRaceEl.classList.toggle('hidden', !bothRaced);
+  const chestWrap = $('#arBossChestWrap');
+  if (chestWrap) chestWrap.innerHTML = renderBossChestOverlayHTML(my.wk, bossDead, claimed);
 
   const tugTitle = $('#tugTitle'), tugCup = $('#tugCupBadge'), pctL = $('#tugPctL'), pctR = $('#tugPctR');
   if (tugTitle) {
@@ -4907,10 +5035,8 @@ function updateArenaDOM() {
   const voidBox = $('#tugVoidBox');
   if (voidBox) voidBox.innerHTML = renderTugVoidHTML(my.wk, p ? p.name : '');
 
-  const bossDead = bossHP === 0;
-  const claimed = !!(DUO.claims && DUO.claims[my.wk + '|' + DUO.me]);
   const lootSlot = $('#arBossLootSlot');
-  if (lootSlot) lootSlot.innerHTML = renderBossLootSlotHTML(my.wk, bossDead, claimed);
+  if (lootSlot) lootSlot.innerHTML = renderBossStatusSlotHTML(my.wk, bossHP, bossDead, isEnraged, comboToday, bothRaced, claimed);
 
   const cStats = $('#arCoupleStats');
   if (cStats) cStats.innerHTML = renderCoupleStatsHTML(my.wk, claimed, dmgTotal);
@@ -5211,7 +5337,7 @@ const TIER_STYLES = [
   { name: 'COLOSSO',    col: '#eab308', glow: 'rgba(234,179,8,.60)',  sparks: 55, speed: 1.85 },
   { name: 'APEX',       col: '#f43f5e', glow: 'rgba(244,63,94,.75)',  sparks: 70, speed: 2.35 }
 ];
-let _bossAnimId = null, _bossEnraged = false;
+let _bossAnimId = null, _bossEnraged = false, _bossDead = false;
 const _mediaCache = {};
 
 const getTierStyle = tier => TIER_STYLES[Math.max(0, Math.min(TIER_STYLES.length - 1, (tier || 1) - 1))];
@@ -5220,7 +5346,7 @@ function keepVideoAlive(vid) {
   if (!vid || vid._aliveBound) return;
   vid._aliveBound = true;
   vid.muted = true; vid.defaultMuted = true; vid.playsInline = true; vid.loop = true;
-  const nudge = () => { if (V === 'a' && vid.style.display !== 'none' && vid.paused) vid.play().catch(() => {}); };
+  const nudge = () => { if (V === 'a' && vid.style.display !== 'none' && vid.paused && !(vid.id === 'arBossVid' && _bossDead)) vid.play().catch(() => {}); };
   vid.addEventListener('ended', () => { vid.currentTime = 0; nudge(); });
   vid.addEventListener('stalled', nudge);
   vid.addEventListener('pause', () => setTimeout(nudge, 150));
@@ -5237,7 +5363,7 @@ function loadBossMedia(bossNumber, tier) {
     if (c.type === 'vid') {
       img.style.display = 'none';
       if (vid.getAttribute('src') !== c.src) { vid.src = c.src; vid.load(); }
-      vid.style.display = 'block'; vid.play().catch(() => {});
+      vid.style.display = 'block'; if (!_bossDead) vid.play().catch(() => {}); else vid.pause();
     } else {
       vid.style.display = 'none'; img.src = c.src; img.style.display = 'block';
     }
@@ -5257,7 +5383,7 @@ function loadBossMedia(bossNumber, tier) {
     const c = candidates[i++];
     if (c.type === 'vid') {
       vid.onerror = tryNext;
-      vid.onloadeddata = () => { _mediaCache[cacheKey] = c; img.style.display = 'none'; vid.style.display = 'block'; vid.play().catch(() => {}); };
+      vid.onloadeddata = () => { _mediaCache[cacheKey] = c; img.style.display = 'none'; vid.style.display = 'block'; if (!_bossDead) vid.play().catch(() => {}); else vid.pause(); };
       vid.src = c.src; vid.load();
     } else {
       img.onerror = tryNext;
@@ -5317,13 +5443,14 @@ function loadFighterMedia(vidId, imgId, basePath, fallbackPhoto, mirror) {
 }
 
 function stopBossCanvas() { if (_bossAnimId) { cancelAnimationFrame(_bossAnimId); _bossAnimId = null; } }
-function startBossCanvas(tier, enraged) {
+function startBossCanvas(tier, enraged, dead) {
   stopBossCanvas();
   _bossEnraged = !!enraged;
+  _bossDead = !!dead;
   const cv = $('#arBossCanvas'); if (!cv) return;
   const ctx = cv.getContext('2d'), st = getTierStyle(tier);
   cv.width = cv.clientWidth || 320; cv.height = cv.clientHeight || 400;
-  const sparkCount = st.sparks + (_bossEnraged ? 24 : 0);
+  const sparkCount = _bossDead ? 20 : (st.sparks + (_bossEnraged ? 24 : 0));
   const pts = Array.from({ length: sparkCount }, () => ({
     x: Math.random() * cv.width, y: Math.random() * cv.height,
     r: 1 + Math.random() * (tier >= 4 || _bossEnraged ? 2.4 : 1.7),
@@ -5335,15 +5462,15 @@ function startBossCanvas(tier, enraged) {
     _bossAnimId = requestAnimationFrame(tick);
     if (document.hidden || V !== 'a') return;
     ctx.clearRect(0, 0, cv.width, cv.height);
-    const mult = _bossEnraged ? 1.65 : 1;
+    const mult = _bossDead ? 0.42 : (_bossEnraged ? 1.65 : 1);
     for (let i = 0; i < pts.length; i++) {
       const p = pts[i];
       p.y -= p.vy * mult; p.x += p.vx * mult;
       if (p.y < -6) { p.y = cv.height + 6; p.x = Math.random() * cv.width; }
       if (p.x < -6) p.x = cv.width + 6;
       if (p.x > cv.width + 6) p.x = -6;
-      ctx.fillStyle = (_bossEnraged && i % 2 === 0) ? '#ff5533' : st.col;
-      ctx.globalAlpha = _bossEnraged ? Math.min(1, p.a + 0.15) : p.a;
+      ctx.fillStyle = _bossDead ? (i % 3 === 0 ? '#fde047' : '#94a3b8') : ((_bossEnraged && i % 2 === 0) ? '#ff5533' : st.col);
+      ctx.globalAlpha = _bossDead ? p.a * 0.65 : (_bossEnraged ? Math.min(1, p.a + 0.15) : p.a);
       ctx.beginPath(); ctx.arc(p.x, p.y, p.r, 0, Math.PI * 2); ctx.fill();
     }
     ctx.globalAlpha = 1;
@@ -5404,8 +5531,8 @@ function vArena() {
   const dmgTotal = my.wkXP + pXP + (bothRaced ? 500 : 0);
   const bossHP = Math.max(0, bossMaxHP - dmgTotal);
   const bossDead = bossHP === 0;
-  const isEnraged = bossHP > 0 && (bossHP / bossMaxHP) < 0.25;
-  const comboHrs = getCoupleComboRemainingHrs();
+  const isEnraged = !bossDead && (bossHP / bossMaxHP) < 0.25;
+  const comboToday = !bossDead && isCoupleComboActiveToday();
   const claimed = !!(DUO.claims && DUO.claims[my.wk + '|' + DUO.me]);
   const dow = new Date().getDay(), weekEnded = (dow === 6 || dow === 0);
   const tugVoided = isWeekVoided(my.wk);
@@ -5416,10 +5543,11 @@ function vArena() {
   const wins = getCupWins(my, p, weekEnded);
 
   return `<div class="ar-wrap">
-    <div id="arBossStage" class="ar-boss-stage ${isEnraged ? 'ar-boss-enrage' : ''}">
+    <div id="arBossStage" class="ar-boss-stage ${isEnraged ? 'ar-boss-enrage' : ''} ${bossDead ? 'ar-boss-dead' : ''}">
       <video id="arBossVid" class="ar-boss-media" autoplay loop muted playsinline style="display:none"></video>
       <img id="arBossImg" class="ar-boss-media" alt="${esc(rawBossName)}">
       <canvas id="arBossCanvas" class="ar-boss-canvas"></canvas>
+      <div id="arBossChestWrap">${renderBossChestOverlayHTML(my.wk, bossDead, claimed)}</div>
       <div class="ar-boss-hud-top">
         <div class="ar-boss-head">
           <div id="arBossName" class="ar-boss-name">${esc(rawBossName)}</div>
@@ -5428,7 +5556,7 @@ function vArena() {
         <div class="ar-hp-track">
           <div id="arHpFill" class="ar-hp-fill" style="width:${Math.min(100, (bossHP / bossMaxHP) * 100)}%"></div>
           <div class="ar-hp-grid"></div>
-          <div id="arHpTxt" class="ar-hp-txt">${fx(bossHP)} / ${fx(bossMaxHP)} HP</div>
+          <div id="arHpTxt" class="ar-hp-txt">${bossDead ? `0 / ${fx(bossMaxHP)} HP <span class="ar-dead-tag">DERROTADO</span>` : `${fx(bossHP)} / ${fx(bossMaxHP)} HP`}</div>
         </div>
       </div>
       <div class="ar-boss-hud-bot">
@@ -5436,10 +5564,7 @@ function vArena() {
           <span>⚔️ ${esc(DUO.me)}: ${fx(my.wkXP)} dano</span>
           <span>⚔️ ${esc(p ? p.name : 'Parceiro')}: ${fx(pXP)} dano</span>
         </div>
-        <div id="arEnragePill" class="ar-enrage-pill ${isEnraged ? '' : 'hidden'}">🔥 FASE FINAL (FÚRIA) — Faltam só ${fx(bossHP)} HP para o golpe final!</div>
-        <div id="arComboLivePill" class="ar-combo-live-pill ${comboHrs > 0 && !bossDead ? '' : 'hidden'}">⚡ Combo de Casal ativo (próximas ${comboHrs}h) · +10% dano crítico no Boss!</div>
-        <div id="arDuoRacePill" class="ar-duo-race-pill ${bothRaced ? '' : 'hidden'}">🔥 Bónus Dupla em Prova Oficial: +500 dano extra!</div>
-        <div id="arBossLootSlot">${renderBossLootSlotHTML(my.wk, bossDead, claimed)}</div>
+        <div id="arBossLootSlot">${renderBossStatusSlotHTML(my.wk, bossHP, bossDead, isEnraged, comboToday, bothRaced, claimed)}</div>
       </div>
     </div>
 
@@ -5516,18 +5641,21 @@ function mountArena() {
   const pXP = peerActive ? (+p.wkXP || 0) : 0;
   const bothRaced = my.wkHasRace && peerActive && !!p.wkHasRace;
   const bossHP = Math.max(0, bossMaxHP - (my.wkXP + pXP + (bothRaced ? 500 : 0)));
-  const isEnraged = bossHP > 0 && (bossHP / bossMaxHP) < 0.25;
+  const bossDead = bossHP === 0;
+  const isEnraged = !bossDead && (bossHP / bossMaxHP) < 0.25;
+  _bossDead = bossDead;
   const st = getTierStyle(tier);
   const stage = $('#arBossStage');
   if (stage) {
     stage.style.setProperty('--tier-col', st.col);
     stage.style.setProperty('--tier-glow', st.glow);
     stage.classList.toggle('ar-boss-enrage', isEnraged);
+    stage.classList.toggle('ar-boss-dead', bossDead);
     const tierEl = $('#arBossTier');
     if (tierEl) tierEl.textContent = `TIER ${tier} · ${st.name}`;
   }
   loadBossMedia(bossIdx + 1, tier);
-  startBossCanvas(tier, isEnraged);
+  startBossCanvas(tier, isEnraged, bossDead);
 
   const arena = $('#tugArena');
   if (arena) {
