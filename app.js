@@ -1,5 +1,5 @@
 /* ==========================================================================
-   GYM RPG v7.0 — Motor Partilhado (João & Midina)
+   GYM RPG v7.1 — Motor Partilhado (João & Midina)
    Lê toda a configuração específica a partir de window.PROFILE (config.js)
    ========================================================================== */
 'use strict';
@@ -18,7 +18,7 @@ const LG = P.legacyDays || {};
 const PL = P.plans;
 const RK2 = P.ranks;
 const EMB = 'embutido';
-const APP_VER = 'v7.0';
+const APP_VER = 'v7.1';
 
 const dn = v => {
   const q = nz(String(v || '')).replace(/\s/g, '');
@@ -859,7 +859,8 @@ const duoBossCount = () => (typeof DUO !== 'undefined' && Array.isArray(DUO.trop
 const duoMaxTier = () => {
   if (typeof DUO === 'undefined') return 1;
   const fromTr = (DUO.trophies || []).reduce((m, t) => Math.max(m, +t.tier || 1), 0);
-  return Math.max(fromTr, +DUO.bossTier || 1);
+  const fromMap = Object.values((DUO && DUO.bossTiers) || {}).reduce((m, v) => Math.max(m, +v || 1), 1);
+  return Math.max(fromTr, fromMap);
 };
 const duoMyCupWins = () => {
   try {
@@ -2153,11 +2154,33 @@ function checkCoupleCombo(dateStr) {
   return false;
 }
 
+function deriveBossTiersFromTrophies(trophies) {
+  const map = {};
+  for (let i = 0; i < BOSSES.length; i++) map[i] = 1;
+  (trophies || []).forEach(t => {
+    if (!t) return;
+    const idx = t.bossIdx != null ? (+t.bossIdx % BOSSES.length) : (Math.abs(+t.wk || 0) % BOSSES.length);
+    const nextT = Math.max(1, (+t.tier || 1) + 1);
+    if (nextT > (map[idx] || 1)) map[idx] = nextT;
+  });
+  return map;
+}
+
 function getActiveBossTier(wk) {
   const curTr = (DUO.trophies || []).find(t => t && +t.wk === +wk);
   if (curTr && +curTr.tier > 0) return Math.max(1, +curTr.tier);
-  const raw = Math.max(1, +DUO.bossTier || 1);
+  const bIdx = Math.abs(wk) % BOSSES.length;
+  const raw = Math.max(1, +(DUO.bossTiers && DUO.bossTiers[bIdx]) || 1);
   if (+DUO.lastBossUpWk === +wk) return Math.max(1, raw - 1);
+  return raw;
+}
+
+function getActiveBossPressure(wk) {
+  if (+wk < BOSS_V71_START_WK) return 0;
+  const curTr = (DUO.trophies || []).find(t => t && +t.wk === +wk);
+  if (curTr && curTr.pressure != null) return Math.max(0, +curTr.pressure || 0);
+  const raw = Math.max(0, +DUO.bossPressure || 0);
+  if (+DUO.lastBossUpWk === +wk) return Math.max(0, Math.round((raw - BOSS_PRESSURE_WIN) * 100) / 100);
   return raw;
 }
 
@@ -2167,11 +2190,17 @@ function getBossDaysLeft() {
 }
 
 function getBossMaxHP(wk, tier) {
-  const [, baseHP] = BOSSES[Math.abs(wk) % BOSSES.length];
-  let maxHP = Math.round(baseHP * Math.pow(1.25, Math.max(1, tier) - 1));
+  const b = BOSSES[Math.abs(wk) % BOSSES.length];
+  const isNew = +wk >= BOSS_V71_START_WK;
+  const baseHP = isNew ? b[1] : (b[2] || b[1]);
+  const pressure = isNew ? getActiveBossPressure(wk) : 0;
+  const pressurePct = Math.round(pressure * 100);
+  let maxHP = isNew
+    ? Math.round(baseHP * (1 + Math.max(0, (tier || 1) - 1) * BOSS_TIER_STEP) * (1 + pressure))
+    : Math.round(baseHP * Math.pow(1.25, Math.max(1, tier) - 1));
   const weakPct = Math.min(10, Math.max(0, +(DUO.overkillWeak && DUO.overkillWeak[wk - 1]) || 0));
   if (weakPct > 0) maxHP = Math.round(maxHP * (1 - weakPct / 100));
-  return { maxHP, weakPct };
+  return { maxHP, weakPct, pressure, pressurePct };
 }
 
 function getOverkillInfo(dmgTotal, maxHP) {
@@ -2185,6 +2214,7 @@ function getOverkillInfo(dmgTotal, maxHP) {
 function getBossSnapshot(s) {
   if (!DUO || !DUO.url) return null;
   const my = getMyWeekStats(s), p = DUO.peer;
+  if (isWeekDeload(my.wk)) return null;
   const peerActive = p && p.wk === my.wk;
   const pXP = peerActive ? (+p.wkXP || 0) : 0;
   const bothRaced = my.wkHasRace && peerActive && !!p.wkHasRace;
@@ -2192,11 +2222,11 @@ function getBossSnapshot(s) {
   const bossIdx = Math.abs(my.wk) % BOSSES.length;
   const [name] = BOSSES[bossIdx];
   const tier = getActiveBossTier(my.wk);
-  const { maxHP, weakPct } = getBossMaxHP(my.wk, tier);
+  const { maxHP, weakPct, pressurePct } = getBossMaxHP(my.wk, tier);
   const dmgTotal = my.wkXP + pXP + duoRaceBonus;
   const hp = Math.max(0, maxHP - dmgTotal);
   const ok = getOverkillInfo(dmgTotal, maxHP);
-  return { name, bossNum: bossIdx + 1, tier, maxHP, weakPct, hp, overkill: ok, bothRaced, duoRaceBonus, myWk: my.wk };
+  return { name, bossNum: bossIdx + 1, tier, maxHP, weakPct, pressurePct, hp, overkill: ok, bothRaced, duoRaceBonus, myWk: my.wk };
 }
 
 function getTugSnapshot(s) {
@@ -4125,14 +4155,19 @@ function renderHeroAura(ts) {
 
 /* ===== SECÇÃO 3: ARENA DE CASAL (Cabo de Guerra + Boss + Apostas) ===== */
 const DUO_KEY = P.duoKey;
+// [Nome, HP Base v7.1 (a partir de 21/12/2026), HP Base legado]
 const BOSSES = [
-  ['🐉 Hidra da Inércia', 10000],
-  ['🗿 Golem de Ferro Negro', 10500],
-  ['👹 Titã do Abismo', 11000],
-  ['🦂 Leviatã de Aço', 10200],
-  ['🔥 Fenrir das Cinzas', 10800],
-  ['⚔️ Colosso da Preguiça', 10500]
+  ['🐉 Hidra da Inércia', 12000, 10000],
+  ['🗿 Golem de Ferro Negro', 12500, 10500],
+  ['👹 Titã do Abismo', 13000, 11000],
+  ['🦂 Leviatã de Aço', 12200, 10200],
+  ['🔥 Fenrir das Cinzas', 12800, 10800],
+  ['⚔️ Colosso da Preguiça', 12500, 10500]
 ];
+const BOSS_V71_START_WK = 2973; // Semana de 21/12/2026 (Seg): novos HPs base + Tiers individuais + Pressão Global
+const BOSS_TIER_STEP = 0.10;    // +10% HP por cada Tier individual do Boss
+const BOSS_PRESSURE_WIN = 0.05; // +5% Pressão Global por Boss derrotado
+const BOSS_PRESSURE_LOSS = 0.06;// −6% Pressão Global por Boss que escapa (mín. 0%)
 const CUP_START_WK = 2971; // Taça Anual a zeros agora — começa a contar na semana de 07/12/2026
 const LOOT_RARITY = {
   comum: { label: 'Comum', col: '#4ade80', cls: 'loot-comum', ico: '🎁' },
@@ -4146,7 +4181,7 @@ const DEFAULT_LOOT_POOL = [
   { id: 'def_4', name: 'Jantar fora', rarity: 'epico', by: 'Casal' }
 ];
 
-let DUO = { url: '', room: 'joao-midina', me: P.defaultName, lastTs: 0, seenTs: 0, peer: null, feed: [], stake: '', claims: {}, hist: {}, bossTier: 1, lastBossUpWk: 0, lastBossEscWk: 0, overkillWeak: {}, seasonRewards: {}, presence: {}, trophies: [], lootPool: null, tugVoid: {} };
+let DUO = { url: '', room: 'joao-midina', me: P.defaultName, lastTs: 0, seenTs: 0, peer: null, feed: [], stake: '', claims: {}, hist: {}, bossTier: 1, bossTiers: {}, bossPressure: 0, lastBossUpWk: 0, lastBossEscWk: 0, overkillWeak: {}, seasonRewards: {}, presence: {}, trophies: [], lootPool: null, tugVoid: {} };
 try { DUO = Object.assign(DUO, JSON.parse(localStorage.getItem(DUO_KEY) || '{}')); } catch (e) {}
 if (!DUO.seenTs) DUO.seenTs = DUO.lastTs || Date.now();
 
@@ -4400,29 +4435,38 @@ function isWeekVoided(wk) {
   return !!(v && v.status === 'accepted');
 }
 
-async function tugVoidRequest(wk) {
+function isWeekDeload(wk) {
+  const v = getWeekVoid(wk);
+  return !!(v && v.status === 'accepted' && v.mode === 'deload');
+}
+
+async function tugVoidRequest(wk, mode) {
   if (!DUO.url) return toast('Configura primeiro a Arena em Dados!');
+  const m = mode === 'deload' ? 'deload' : 'illness';
   const cur = getWeekVoid(wk);
-  if (cur && cur.status === 'accepted') return toast('O Cabo de Guerra desta semana já está anulado.');
+  if (cur && cur.status === 'accepted') return toast('Esta semana já está em pausa/anulada.');
   if (cur && cur.status === 'pending') return toast('Já existe um pedido pendente para esta semana.');
   const me = DUO.me || P.defaultName;
-  const obj = { status: 'pending', requestedBy: me, ts: Date.now() };
+  const obj = { status: 'pending', mode: m, requestedBy: me, ts: Date.now() };
   DUO.tugVoid = DUO.tugVoid || {};
   DUO.tugVoid[wk] = obj;
   localStorage.setItem(DUO_KEY, JSON.stringify(DUO));
   if (!updateArenaDOM()) R();
   renderBnav();
+  const isDl = m === 'deload';
   try {
     await fetch(`${DUO.url}/rooms/${DUO.room}/tugVoid/${wk}.json`, {
       method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(obj)
     });
     await duoPushWorkout(null, null, S(), {
       type: 'tugvoid', who: me,
-      text: `🤒 ${me} pediu para anular o Cabo de Guerra desta semana (doença/imprevisto). Entra na Arena para aceitar ou recusar.`,
+      text: isDl
+        ? `🛌 ${me} pediu Semana de Descarga do Casal (pausa Boss e Cabo de Guerra). Entra na Arena para confirmar.`
+        : `🤒 ${me} pediu para anular o Cabo de Guerra desta semana (doença/imprevisto). Entra na Arena para aceitar ou recusar.`,
       d: td(), ts: Date.now()
     });
   } catch (e) {}
-  toast('🤒 Pedido enviado! Só fica anulado quando o parceiro aceitar.');
+  toast(isDl ? '🛌 Pedido de Descarga do Casal enviado! Aguarda confirmação.' : '🤒 Pedido enviado! Só fica anulado quando o parceiro aceitar.');
   duoPoll(true);
 }
 
@@ -4432,6 +4476,7 @@ async function tugVoidAccept(wk) {
   const cur = getWeekVoid(wk);
   if (!cur || cur.status !== 'pending') return;
   if (cur.requestedBy === me) return toast('Tem de ser o outro jogador a aceitar o pedido!');
+  const isDl = cur.mode === 'deload';
   const obj = { ...cur, status: 'accepted', acceptedBy: me, acceptedTs: Date.now() };
   DUO.tugVoid = DUO.tugVoid || {};
   DUO.tugVoid[wk] = obj;
@@ -4444,11 +4489,13 @@ async function tugVoidAccept(wk) {
     });
     await duoPushWorkout(null, null, S(), {
       type: 'tugvoid', who: me,
-      text: `🤝 ${me} aceitou anular o Cabo de Guerra desta semana. Não conta para a Taça Anual — as melhoras!`,
+      text: isDl
+        ? `🛌 ${me} confirmou a Semana de Descarga do Casal! Boss e Cabo de Guerra em pausa — Tiers, Pressão e Streak de Casal protegidos.`
+        : `🤝 ${me} aceitou anular o Cabo de Guerra desta semana. Não conta para a Taça Anual — as melhoras!`,
       d: td(), ts: Date.now()
     });
   } catch (e) {}
-  toast('🤝 Cabo de Guerra desta semana anulado por acordo mútuo.');
+  toast(isDl ? '🛌 Semana de Descarga do Casal ativa! Boss e Cabo de Guerra em pausa.' : '🤝 Cabo de Guerra desta semana anulado por acordo mútuo.');
   duoPoll(true);
 }
 
@@ -4458,6 +4505,7 @@ async function tugVoidDecline(wk) {
   const cur = getWeekVoid(wk);
   if (!cur || cur.status !== 'pending') return;
   const wasMine = (cur.requestedBy === me);
+  const isDl = cur.mode === 'deload';
   if (DUO.tugVoid) delete DUO.tugVoid[wk];
   localStorage.setItem(DUO_KEY, JSON.stringify(DUO));
   if (!updateArenaDOM()) R();
@@ -4467,12 +4515,14 @@ async function tugVoidDecline(wk) {
     if (!wasMine) {
       await duoPushWorkout(null, null, S(), {
         type: 'tugvoid', who: me,
-        text: `⚔️ ${me} recusou anular o Cabo de Guerra desta semana — o duelo continua!`,
+        text: isDl
+          ? `⚔️ ${me} recusou a Semana de Descarga — Boss e Cabo de Guerra continuam ativos!`
+          : `⚔️ ${me} recusou anular o Cabo de Guerra desta semana — o duelo continua!`,
         d: td(), ts: Date.now()
       });
     }
   } catch (e) {}
-  toast(wasMine ? 'Pedido de anulação cancelado.' : 'Pedido recusado — o Cabo de Guerra continua ativo!');
+  toast(wasMine ? 'Pedido cancelado.' : 'Pedido recusado — a semana continua ativa!');
   duoPoll(true);
 }
 
@@ -4481,6 +4531,7 @@ async function tugVoidReqReactivate(wk) {
   const me = DUO.me || P.defaultName;
   const cur = getWeekVoid(wk);
   if (!cur || cur.status !== 'accepted') return;
+  const isDl = cur.mode === 'deload';
   const obj = { ...cur, reactivateBy: me, reactivateTs: Date.now() };
   DUO.tugVoid[wk] = obj;
   localStorage.setItem(DUO_KEY, JSON.stringify(DUO));
@@ -4492,7 +4543,9 @@ async function tugVoidReqReactivate(wk) {
     });
     await duoPushWorkout(null, null, S(), {
       type: 'tugvoid', who: me,
-      text: `⚔️ ${me} pediu para voltar a contar o Cabo de Guerra desta semana. Entra na Arena para confirmar.`,
+      text: isDl
+        ? `⚔️ ${me} pediu para terminar a pausa de Descarga e reativar Boss + Cabo de Guerra. Entra na Arena para confirmar.`
+        : `⚔️ ${me} pediu para voltar a contar o Cabo de Guerra desta semana. Entra na Arena para confirmar.`,
       d: td(), ts: Date.now()
     });
   } catch (e) {}
@@ -4505,6 +4558,7 @@ async function tugVoidAcceptReactivate(wk) {
   const me = DUO.me || P.defaultName;
   const cur = getWeekVoid(wk);
   if (!cur || cur.status !== 'accepted' || !cur.reactivateBy || cur.reactivateBy === me) return;
+  const isDl = cur.mode === 'deload';
   delete DUO.tugVoid[wk];
   localStorage.setItem(DUO_KEY, JSON.stringify(DUO));
   if (!updateArenaDOM()) R();
@@ -4513,11 +4567,13 @@ async function tugVoidAcceptReactivate(wk) {
     await fetch(`${DUO.url}/rooms/${DUO.room}/tugVoid/${wk}.json`, { method: 'DELETE' });
     await duoPushWorkout(null, null, S(), {
       type: 'tugvoid', who: me,
-      text: `🔥 ${me} aceitou reativar o Cabo de Guerra desta semana! O duelo voltou a contar.`,
+      text: isDl
+        ? `🔥 ${me} aceitou terminar a pausa de Descarga! Boss e Cabo de Guerra voltaram a contar.`
+        : `🔥 ${me} aceitou reativar o Cabo de Guerra desta semana! O duelo voltou a contar.`,
       d: td(), ts: Date.now()
     });
   } catch (e) {}
-  toast('🔥 Cabo de Guerra reativado para esta semana!');
+  toast(isDl ? '🔥 Boss e Cabo de Guerra reativados!' : '🔥 Cabo de Guerra reativado para esta semana!');
   duoPoll(true);
 }
 
@@ -4525,7 +4581,7 @@ async function tugVoidCancelReactivate(wk) {
   if (!DUO.url) return;
   const cur = getWeekVoid(wk);
   if (!cur || cur.status !== 'accepted') return;
-  const obj = { status: 'accepted', requestedBy: cur.requestedBy, acceptedBy: cur.acceptedBy, ts: cur.ts, acceptedTs: cur.acceptedTs };
+  const obj = { status: 'accepted', mode: cur.mode || 'illness', requestedBy: cur.requestedBy, acceptedBy: cur.acceptedBy, ts: cur.ts, acceptedTs: cur.acceptedTs };
   DUO.tugVoid[wk] = obj;
   localStorage.setItem(DUO_KEY, JSON.stringify(DUO));
   if (!updateArenaDOM()) R();
@@ -4535,7 +4591,7 @@ async function tugVoidCancelReactivate(wk) {
       method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(obj)
     });
   } catch (e) {}
-  toast('Cabo de Guerra mantido anulado esta semana.');
+  toast('Pausa mantida para esta semana.');
   duoPoll(true);
 }
 
@@ -4545,22 +4601,27 @@ function renderTugVoidHTML(wk, peerName) {
   const v = getWeekVoid(wk);
 
   if (!v) {
-    return `<button class="g btn-xs btn-full" onclick="tugVoidRequest(${wk})">🤒 Alguém doente? Pedir para anular Cabo de Guerra desta semana</button>`;
+    return `<div class="g2">
+      <button class="g btn-xs" onclick="tugVoidRequest(${wk},'illness')">🤒 Doença (anular duelo)</button>
+      <button class="g btn-xs" onclick="tugVoidRequest(${wk},'deload')">🛌 Descarga (Boss + duelo)</button>
+    </div>`;
   }
+
+  const isDl = v.mode === 'deload';
 
   if (v.status === 'pending') {
     if (v.requestedBy === me) {
       return `<div class="tug-void-card tug-void-pending">
-        <div class="t-gold fw-b">⏳ Pedido enviado para anular esta semana</div>
-        <div class="t-dim">À espera que <b>${esc(outro)}</b> aceite. Enquanto não confirmar, o Cabo de Guerra continua normal.</div>
+        <div class="t-gold fw-b">⏳ ${isDl ? 'Pedido de Descarga do Casal enviado' : 'Pedido enviado para anular esta semana'}</div>
+        <div class="t-dim">À espera que <b>${esc(outro)}</b> confirme. ${isDl ? 'Quando aceitar, o Boss e o Cabo de Guerra entram em pausa.' : 'Enquanto não confirmar, o Cabo de Guerra continua normal.'}</div>
         <button class="g btn-xs btn-full" onclick="tugVoidDecline(${wk})">Cancelar pedido</button>
       </div>`;
     }
     return `<div class="tug-void-card tug-void-pending">
-      <div class="t-gold fw-b">🤒 ${esc(v.requestedBy)} pediu para anular o Cabo de Guerra desta semana</div>
-      <div class="t-dim">Se aceitares, esta semana não conta para a Taça Anual nem para o duelo (os treinos e o Boss continuam normais).</div>
+      <div class="t-gold fw-b">${isDl ? `🛌 ${esc(v.requestedBy)} pediu Semana de Descarga do Casal` : `🤒 ${esc(v.requestedBy)} pediu para anular o Cabo de Guerra desta semana`}</div>
+      <div class="t-dim">${isDl ? 'Se aceitares, o <b>Boss</b> e o <b>Cabo de Guerra</b> entram em pausa até Segunda-feira (Tiers, Pressão e Streak de Casal ficam protegidos).' : 'Se aceitares, esta semana não conta para a Taça Anual nem para o duelo (os treinos e o Boss continuam normais).'}</div>
       <div class="g2">
-        <button class="b btn-xs" onclick="tugVoidAccept(${wk})">✅ Aceitar (não contar)</button>
+        <button class="b btn-xs" onclick="tugVoidAccept(${wk})">✅ Aceitar${isDl ? ' Descarga' : ' (não contar)'}</button>
         <button class="g btn-xs btn-danger" onclick="tugVoidDecline(${wk})">❌ Recusar</button>
       </div>
     </div>`;
@@ -4569,26 +4630,26 @@ function renderTugVoidHTML(wk, peerName) {
   if (v.status === 'accepted') {
     if (v.reactivateBy && v.reactivateBy !== me) {
       return `<div class="tug-void-card tug-void-pending">
-        <div class="t-gold fw-b">⚔️ ${esc(v.reactivateBy)} pediu para reativar o Cabo de Guerra desta semana</div>
+        <div class="t-gold fw-b">⚔️ ${esc(v.reactivateBy)} pediu para reativar ${isDl ? 'Boss + Cabo de Guerra' : 'o Cabo de Guerra'} desta semana</div>
         <div class="g2">
           <button class="b btn-xs" onclick="tugVoidAcceptReactivate(${wk})">✅ Aceitar reativar</button>
-          <button class="g btn-xs" onclick="tugVoidCancelReactivate(${wk})">Manter anulado</button>
+          <button class="g btn-xs" onclick="tugVoidCancelReactivate(${wk})">Manter pausa</button>
         </div>
       </div>`;
     }
     if (v.reactivateBy === me) {
       return `<div class="tug-void-card tug-void-active">
-        <div class="t-gold fw-b">⏳ Pediste para reativar o Cabo de Guerra desta semana</div>
+        <div class="t-gold fw-b">⏳ Pediste para reativar ${isDl ? 'Boss + Cabo de Guerra' : 'o Cabo de Guerra'}</div>
         <div class="t-dim">À espera de confirmação de <b>${esc(outro)}</b>.</div>
         <button class="g btn-xs btn-full" onclick="tugVoidCancelReactivate(${wk})">Cancelar pedido</button>
       </div>`;
     }
     return `<div class="tug-void-card tug-void-active">
       <div class="row-between">
-        <span class="fw-b">🤒 Semana anulada por acordo mútuo</span>
-        <span class="chip">Não conta</span>
+        <span class="fw-b">${isDl ? '🛌 Semana de Descarga do Casal' : '🤒 Semana anulada por acordo mútuo'}</span>
+        <span class="chip">${isDl ? 'Trégua' : 'Não conta'}</span>
       </div>
-      <div class="t-dim">Acordado entre <b>${esc(v.requestedBy)}</b> e <b>${esc(v.acceptedBy)}</b>. Não conta para a Taça Anual — volta ao normal na Segunda-feira.</div>
+      <div class="t-dim">Acordado entre <b>${esc(v.requestedBy)}</b> e <b>${esc(v.acceptedBy)}</b>. ${isDl ? 'Boss, Cabo de Guerra, Pressão e Streak de Casal protegidos — volta ao normal na Segunda-feira.' : 'Não conta para a Taça Anual — volta ao normal na Segunda-feira.'}</div>
       <button class="g btn-xs" style="align-self:flex-start" onclick="tugVoidReqReactivate(${wk})">↩ Pedir para reativar</button>
     </div>`;
   }
@@ -4771,7 +4832,7 @@ function openCupHistoryModal() {
       <div class="t-xxs upper t-dim fw-b">📊 Histórico Semana a Semana (${weekRows.length})</div>
       <div class="run-list-wrap" style="max-height:34vh">
         ${weekRows.length ? weekRows.map(r => {
-          const badge = r.res === 'void' ? '<span class="t-xxs t-mut">🤒 Anulada</span>'
+          const badge = r.res === 'void' ? (isWeekDeload(r.w) ? '<span class="t-xxs t-gold">🛌 Descarga</span>' : '<span class="t-xxs t-mut">🤒 Anulada</span>')
             : r.res === 'me' ? `<span class="t-xxs fw-b t-acc">🏅 ${esc(me)}</span>`
             : r.res === 'peer' ? `<span class="t-xxs fw-b t-soft">🏅 ${esc(outro)}</span>`
             : '<span class="t-xxs t-gold">🤝 Empate</span>';
@@ -4858,7 +4919,7 @@ function hasArenaAlert() {
     const bothRaced = my.wkHasRace && peerActive && !!p.wkHasRace;
     const bossDead = (my.wkXP + pXP + (bothRaced ? 500 : 0)) >= bossMaxHP;
     const claimed = !!(DUO.claims && DUO.claims[my.wk + '|' + DUO.me]);
-    if (bossDead && !claimed) return true;
+    if (!isWeekDeload(my.wk) && bossDead && !claimed) return true;
 
     const me = DUO.me || P.defaultName;
     const v = getWeekVoid(my.wk);
@@ -5076,7 +5137,7 @@ async function duoPushWorkout(ns, g, s1, customEv, isRaceActivity) {
     await fetch(`${base}/players/${encodeURIComponent(DUO.me)}.json`, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) });
     await fetch(`${base}/history/${st.wk}/${encodeURIComponent(DUO.me)}.json`, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ rel: st.rel, xp: st.wkXP, vol: st.wkVol, km: st.wkKm, trades: st.wkAllTrades }) });
     // Se o Boss já foi derrotado e o Baú já foi aberto, grava o bónus de Overkill para enfraquecer o próximo Boss (até -10% HP)
-    try {
+    if (!isWeekDeload(st.wk)) try {
       const p = DUO.peer, pXP = (p && p.wk === st.wk) ? (+p.wkXP || 0) : 0;
       const bothR = st.wkHasRace && p && p.wk === st.wk && !!p.wkHasRace;
       const tierNow = getActiveBossTier(st.wk);
@@ -5121,6 +5182,7 @@ async function duoSendTaunt(kind) {
 let _claimingBoss = false;
 async function duoClaimBoss(wk) {
   if (_claimingBoss) return;
+  if (isWeekDeload(wk)) return toast('🛌 Boss em pausa durante a Semana de Descarga.');
   const claimKey = wk + '|' + DUO.me;
   if (DUO.claims && DUO.claims[claimKey]) return toast('Já recolheste o baú desta semana!');
   _claimingBoss = true;
@@ -5174,8 +5236,10 @@ async function duoClaimBoss(wk) {
       const { maxHP: claimMaxHP } = getBossMaxHP(wk, defeatedTier);
       const claimOk = getOverkillInfo(myClaim.wkXP + pClaimXP + (bothRClaim ? 500 : 0), claimMaxHP);
       revealedLoot = rollBossLoot(poolForRoll, defeatedTier, claimOk.lootBonus);
+      const activePress = getActiveBossPressure(wk);
       let trophyObj = {
         wk, bossIdx: bIdx, boss: rawName, tier: defeatedTier,
+        pressure: activePress,
         finisher: existingTrophy ? existingTrophy.finisher : DUO.me,
         d: existingTrophy ? existingTrophy.d : td(),
         openedBy: DUO.me, openedTs: Date.now(),
@@ -5202,9 +5266,18 @@ async function duoClaimBoss(wk) {
       const lastUpWk = await upRes.json();
       if (lastUpWk !== wk) {
         const nextTier = defeatedTier + 1;
-        await fetch(`${base}/meta/bossTier.json`, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(nextTier) });
-        await fetch(`${base}/meta/lastBossUpWk.json`, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(wk) });
-        DUO.bossTier = nextTier;
+        DUO.bossTiers = Object.assign(deriveBossTiersFromTrophies(DUO.trophies), DUO.bossTiers || {});
+        DUO.bossTiers[bIdx] = Math.max(nextTier, +(DUO.bossTiers[bIdx] || 1));
+        const nextPressure = Math.round(((+DUO.bossPressure || 0) + BOSS_PRESSURE_WIN) * 100) / 100;
+        const maxAllTiers = Math.max(...Object.values(DUO.bossTiers).map(v => +v || 1));
+        await Promise.all([
+          fetch(`${base}/meta/bossTiers/${bIdx}.json`, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(DUO.bossTiers[bIdx]) }),
+          fetch(`${base}/meta/bossPressure.json`, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(nextPressure) }),
+          fetch(`${base}/meta/bossTier.json`, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(maxAllTiers) }),
+          fetch(`${base}/meta/lastBossUpWk.json`, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(wk) })
+        ]);
+        DUO.bossTier = maxAllTiers;
+        DUO.bossPressure = nextPressure;
         DUO.lastBossUpWk = wk;
       }
       DUO.trophies = [trophyObj].concat((DUO.trophies || []).filter(t => +t.wk !== +wk));
@@ -5333,7 +5406,10 @@ function renderBossChestOverlayHTML(myWk, bossDead, claimed) {
   return `<button type="button" class="ar-chest-overlay ar-chest-ready" onclick="duoClaimBoss(${myWk})" title="Abrir Baú de Vitória">${renderBossChestSVG(false)}</button>`;
 }
 
-function renderBossStatusSlotHTML(myWk, bossHP, bossDead, isEnraged, comboToday, bothRaced, claimed) {
+function renderBossStatusSlotHTML(myWk, bossHP, bossDead, isEnraged, comboToday, bothRaced, claimed, bossTruce) {
+  if (bossTruce) {
+    return `<div class="ar-truce-pill">🛌 Semana de Descarga — Boss e Cabo de Guerra em pausa até Segunda-feira</div>`;
+  }
   if (bossDead) {
     if (claimed) {
       const curT = (DUO.trophies || []).find(t => +t.wk === +myWk);
@@ -5361,7 +5437,8 @@ function renderBossStatusSlotHTML(myWk, bossHP, bossDead, isEnraged, comboToday,
 function renderCoupleStatsHTML(myWk, claimed, curDmgTotal) {
   const trophies = DUO.trophies || [];
   const totalBosses = trophies.length;
-  const maxTier = Math.max(trophies.reduce((m, t) => Math.max(m, +t.tier || 1), 0), +DUO.bossTier || 1);
+  const maxTier = duoMaxTier();
+  const pressPct = Math.round((+DUO.bossPressure || 0) * 100);
   const unusedVouchers = trophies.filter(t => t.loot && !t.loot.used && !(+t.wk === myWk && !claimed)).length;
 
   const curYM = td().slice(0, 7);
@@ -5383,8 +5460,8 @@ function renderCoupleStatsHTML(myWk, claimed, curDmgTotal) {
       <div class="t-lg fw-b t-gold hud-font num mt1">${totalBosses}</div>
     </div>
     <div class="couple-stat-tile">
-      <div class="t-xxs upper t-dim">🔥 Maior Tier</div>
-      <div class="t-lg fw-b t-acc hud-font num mt1">Tier ${maxTier}</div>
+      <div class="t-xxs upper t-dim">🔥 Maior Tier / Pressão</div>
+      <div class="t-lg fw-b t-acc hud-font num mt1">T${maxTier} · +${pressPct}%</div>
     </div>
     <div class="couple-stat-tile">
       <div class="t-xxs upper t-dim">⚔️ Dano do Mês</div>
@@ -5489,15 +5566,16 @@ function updateArenaDOM() {
   const peerActive = p && p.wk === my.wk;
   const pRel = peerActive ? (+p.rel || 0) : 0;
   const pXP = peerActive ? (+p.wkXP || 0) : 0;
+  const bossTruce = isWeekDeload(my.wk);
   const tier = getActiveBossTier(my.wk);
-  const { maxHP: bossMaxHP, weakPct } = getBossMaxHP(my.wk, tier);
+  const { maxHP: bossMaxHP, weakPct, pressurePct } = getBossMaxHP(my.wk, tier);
   const bothRaced = my.wkHasRace && peerActive && !!p.wkHasRace;
-  const dmgTotal = my.wkXP + pXP + (bothRaced ? 500 : 0);
-  const bossHP = Math.max(0, bossMaxHP - dmgTotal);
-  const bossDead = bossHP === 0;
+  const dmgTotal = bossTruce ? 0 : (my.wkXP + pXP + (bothRaced ? 500 : 0));
+  const bossHP = bossTruce ? bossMaxHP : Math.max(0, bossMaxHP - dmgTotal);
+  const bossDead = !bossTruce && bossHP === 0;
   const ok = getOverkillInfo(dmgTotal, bossMaxHP);
-  const isEnraged = !bossDead && (bossHP / bossMaxHP) < 0.25;
-  const comboToday = !bossDead && isCoupleComboActiveToday();
+  const isEnraged = !bossTruce && !bossDead && (bossHP / bossMaxHP) < 0.25;
+  const comboToday = !bossTruce && !bossDead && isCoupleComboActiveToday();
   const claimed = !!(DUO.claims && DUO.claims[my.wk + '|' + DUO.me]);
   const dow = new Date().getDay(), weekEnded = (dow === 6 || dow === 0);
   const tugVoided = isWeekVoided(my.wk);
@@ -5514,42 +5592,50 @@ function updateArenaDOM() {
   if (stageEl) {
     stageEl.classList.toggle('ar-boss-enrage', isEnraged);
     stageEl.classList.toggle('ar-boss-dead', bossDead);
+    stageEl.classList.toggle('ar-boss-truce', bossTruce);
   }
   _bossEnraged = isEnraged;
-  _bossDead = bossDead;
+  _bossDead = bossDead || bossTruce;
   const bossVid = $('#arBossVid');
   if (bossVid && bossVid.style.display !== 'none') {
-    if (bossDead) bossVid.pause();
+    if (_bossDead) bossVid.pause();
     else if (bossVid.paused) bossVid.play().catch(() => {});
   }
 
   const daysEl = $('#arBossDays');
   if (daysEl) {
-    daysEl.classList.toggle('hidden', bossDead);
+    daysEl.classList.toggle('hidden', bossDead || bossTruce);
     daysEl.textContent = daysLeft === 1 ? '⏳ Último dia' : `⏳ ${daysLeft}d`;
   }
   const hpFill = $('#arHpFill'), hpTxt = $('#arHpTxt'), dmgSplit = $('#arDmgSplit');
-  if (hpFill) hpFill.style.width = Math.min(100, (bossHP / bossMaxHP) * 100) + '%';
-  if (hpTxt) hpTxt.innerHTML = bossDead
-    ? `0 / ${fx(bossMaxHP)} HP <span class="ar-dead-tag">DERROTADO</span>`
-    : `${fx(bossHP)} / ${fx(bossMaxHP)} HP${weakPct > 0 ? ` <span class="ar-weak-tag">−${weakPct}%</span>` : ''}`;
+  if (hpFill) hpFill.style.width = bossTruce ? '100%' : (Math.min(100, (bossHP / bossMaxHP) * 100) + '%');
+  const hpTags = `${pressurePct > 0 ? ` <span class="ar-press-tag">+${pressurePct}%</span>` : ''}${weakPct > 0 ? ` <span class="ar-weak-tag">−${weakPct}%</span>` : ''}`;
+  if (hpTxt) hpTxt.innerHTML = bossTruce
+    ? `PAUSADO <span class="ar-truce-tag">🛌 TRÉGUA</span>`
+    : bossDead
+      ? `0 / ${fx(bossMaxHP)} HP <span class="ar-dead-tag">DERROTADO</span>`
+      : `${fx(bossHP)} / ${fx(bossMaxHP)} HP${hpTags}`;
   const okSlot = $('#arOverkillSlot');
   if (okSlot) {
-    okSlot.innerHTML = (bossDead && ok.dmg > 0)
+    okSlot.innerHTML = (!bossTruce && bossDead && ok.dmg > 0)
       ? `<div class="ar-ok-track mt1"><div class="ar-ok-fill" style="width:${ok.pct}%"></div><div class="ar-ok-txt">⚡ OVERKILL +${fx(ok.dmg)} · ${!claimed ? `+${ok.lootBonus}% sorte Raro/Épico` : `−${ok.weakNext}% HP no próx. Boss`}</div></div>`
       : '';
   }
-  if (dmgSplit) dmgSplit.innerHTML = `<span>⚔️ ${esc(DUO.me)}: ${fx(my.wkXP)} dano</span><span>⚔️ ${esc(p ? p.name : 'Parceiro')}: ${fx(pXP)} dano</span>`;
+  if (dmgSplit) dmgSplit.innerHTML = bossTruce
+    ? `<span>🛌 Descarga do Casal</span><span>Tiers &amp; Pressão congelados</span>`
+    : `<span>⚔️ ${esc(DUO.me)}: ${fx(my.wkXP)} dano</span><span>⚔️ ${esc(p ? p.name : 'Parceiro')}: ${fx(pXP)} dano</span>`;
   const chestWrap = $('#arBossChestWrap');
-  if (chestWrap) chestWrap.innerHTML = renderBossChestOverlayHTML(my.wk, bossDead, claimed);
+  if (chestWrap) chestWrap.innerHTML = bossTruce ? '' : renderBossChestOverlayHTML(my.wk, bossDead, claimed);
 
   const tugTitle = $('#tugTitle'), tugCup = $('#tugCupBadge'), pctL = $('#tugPctL'), pctR = $('#tugPctR');
   if (tugTitle) {
-    tugTitle.textContent = tugVoided
-      ? '🤒 Cabo de Guerra Anulado · Não conta'
-      : (weekEnded ? (leader === 'Empate' ? '🤝 Fim de Semana · Empate' : '🏆 Vencedor: ' + leader) : '⚡ Choque Semanal · ' + (leader === 'Empate' ? 'Empate' : leader + ' na frente'));
+    tugTitle.textContent = bossTruce
+      ? '🛌 Descarga do Casal · Em pausa'
+      : tugVoided
+        ? '🤒 Cabo de Guerra Anulado · Não conta'
+        : (weekEnded ? (leader === 'Empate' ? '🤝 Fim de Semana · Empate' : '🏆 Vencedor: ' + leader) : '⚡ Choque Semanal · ' + (leader === 'Empate' ? 'Empate' : leader + ' na frente'));
   }
-  if (tugCup) tugCup.textContent = tugVoided ? '⏸️ Anulado' : `🏆 ${pct}% – ${100 - pct}%`;
+  if (tugCup) tugCup.textContent = bossTruce ? '🛌 Trégua' : (tugVoided ? '⏸️ Anulado' : `🏆 ${pct}% – ${100 - pct}%`);
   if (pctL) pctL.textContent = tugVoided ? '—' : (pct + '%');
   if (pctR) pctR.textContent = tugVoided ? '—' : ((100 - pct) + '%');
 
@@ -5595,7 +5681,7 @@ function updateArenaDOM() {
   if (voidBox) voidBox.innerHTML = renderTugVoidHTML(my.wk, p ? p.name : '');
 
   const lootSlot = $('#arBossLootSlot');
-  if (lootSlot) lootSlot.innerHTML = renderBossStatusSlotHTML(my.wk, bossHP, bossDead, isEnraged, comboToday, bothRaced, claimed);
+  if (lootSlot) lootSlot.innerHTML = renderBossStatusSlotHTML(my.wk, bossHP, bossDead, isEnraged, comboToday, bothRaced, claimed, bossTruce);
 
   const cStats = $('#arCoupleStats');
   if (cStats) cStats.innerHTML = renderCoupleStatsHTML(my.wk, claimed, dmgTotal);
@@ -5613,7 +5699,7 @@ function updateArenaDOM() {
   }
 
   const betBox = $('#betContainer');
-  if (betBox) betBox.innerHTML = renderWeeklyBetCard(weekEnded, leader, p ? p.name : '', tugVoided);
+  if (betBox) betBox.innerHTML = renderWeeklyBetCard(weekEnded, leader, p ? p.name : '', tugVoided, bossTruce);
   return true;
 }
 
@@ -5627,12 +5713,13 @@ async function duoPoll(force) {
     const players = data.players || {};
     const peerKey = Object.keys(players).find(k => k !== DUO.me);
     const mkTrSig = arr => (arr || []).map(t => `${t.wk}:${t.tier}:${t.loot ? (t.loot.used ? 1 : 0) : 0}`).join('|');
-    const mkVdSig = obj => Object.entries(obj || {}).map(([k, v]) => `${k}:${v && v.status}:${v && v.reactivateBy || ''}`).join('|');
+    const mkVdSig = obj => Object.entries(obj || {}).map(([k, v]) => `${k}:${v && v.status}:${v && v.mode || ''}:${v && v.reactivateBy || ''}`).join('|');
     const mkPrSig = obj => Object.entries(obj || {}).map(([k, v]) => `${k}:${v && v.ts || 0}`).join('|');
     const prevPeerTs = DUO.peer ? DUO.peer.ts : 0;
     const prevStake = DUO.stake;
     const curWkNow = wkn(dnum(td()));
     const prevActiveTier = getActiveBossTier(curWkNow);
+    const prevPressure = +DUO.bossPressure || 0;
     const prevTrophySig = mkTrSig(DUO.trophies);
     const prevVoidSig = mkVdSig(DUO.tugVoid);
     const prevPresSig = mkPrSig(DUO.presence);
@@ -5673,22 +5760,49 @@ async function duoPoll(force) {
     DUO.lastBossEscWk = +(data.meta && data.meta.lastBossEscWk) || 0;
     DUO.trophies = Object.values(data.trophies || {}).sort((a, b) => b.wk - a.wk);
 
-    // Dificuldade Adaptativa & Fuga do Boss: se o Boss da semana passada sobreviveu, recua 1 Tier (mín. 1)
+    // Sincroniza Tiers individuais por Boss e Pressão Global (com migração automática a partir dos troféus)
+    const derivedTiers = deriveBossTiersFromTrophies(DUO.trophies);
+    if (data.meta && data.meta.bossTiers && typeof data.meta.bossTiers === 'object') {
+      const mergedT = Object.assign({}, derivedTiers);
+      Object.entries(data.meta.bossTiers).forEach(([k, v]) => {
+        const idx = +k;
+        if (isFinite(idx) && idx >= 0 && idx < BOSSES.length) mergedT[idx] = Math.max(mergedT[idx] || 1, +v || 1);
+      });
+      DUO.bossTiers = mergedT;
+    } else {
+      DUO.bossTiers = derivedTiers;
+      if (DUO.trophies.length) {
+        fetch(`${DUO.url}/rooms/${DUO.room}/meta/bossTiers.json`, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(derivedTiers) }).catch(() => {});
+      }
+    }
+    if (data.meta && data.meta.bossPressure != null) {
+      DUO.bossPressure = Math.max(0, Math.round((+data.meta.bossPressure || 0) * 100) / 100);
+    } else {
+      const recentKill = DUO.trophies.some(t => t && (+t.wk === curWkNow || +t.wk === curWkNow - 1));
+      DUO.bossPressure = recentKill ? BOSS_PRESSURE_WIN : 0;
+      if (recentKill) {
+        fetch(`${DUO.url}/rooms/${DUO.room}/meta/bossPressure.json`, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(DUO.bossPressure) }).catch(() => {});
+      }
+    }
+
+    // Dificuldade Adaptativa & Fuga do Boss (ignora se foi Semana de Descarga do Casal; nunca baixa Tiers individuais!)
     try {
       const prevWk = curWkNow - 1;
+      const prevDeload = isWeekDeload(prevWk);
       const prevHadHist = !!(DUO.hist && DUO.hist[prevWk] && Object.keys(DUO.hist[prevWk]).length);
       const prevHadTrophy = !!(data.trophies && data.trophies[prevWk]);
-      if (DUO.bossTier > 1 && prevHadHist && !prevHadTrophy && DUO.lastBossUpWk < prevWk && DUO.lastBossEscWk < prevWk) {
+      if (prevWk >= BOSS_V71_START_WK && !prevDeload && prevHadHist && !prevHadTrophy && DUO.lastBossUpWk < prevWk && DUO.lastBossEscWk < prevWk) {
         const prevDmg = Object.values(DUO.hist[prevWk]).reduce((a, x) => a + (+x.xp || 0), 0);
-        const { maxHP: prevMax } = getBossMaxHP(prevWk, DUO.bossTier);
+        const prevTier = getActiveBossTier(prevWk);
+        const { maxHP: prevMax } = getBossMaxHP(prevWk, prevTier);
         if (prevDmg < prevMax) {
-          const nextTier = Math.max(1, DUO.bossTier - 1);
-          DUO.bossTier = nextTier;
+          const nextP = Math.max(0, Math.round(((+DUO.bossPressure || 0) - BOSS_PRESSURE_LOSS) * 100) / 100);
+          DUO.bossPressure = nextP;
           DUO.lastBossEscWk = prevWk;
           const base = `${DUO.url}/rooms/${DUO.room}`;
-          fetch(`${base}/meta/bossTier.json`, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(nextTier) }).catch(() => {});
+          fetch(`${base}/meta/bossPressure.json`, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(nextP) }).catch(() => {});
           fetch(`${base}/meta/lastBossEscWk.json`, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(prevWk) }).catch(() => {});
-          const escEv = { type: 'boss', who: 'Sistema', text: `💨 O Boss da semana passada escapou! Dificuldade ajustada para Tier ${nextTier}.`, d: td(), ts: Date.now() };
+          const escEv = { type: 'boss', who: 'Sistema', text: `💨 O Boss da semana passada escapou! Pressão da Arena recuou para +${Math.round(nextP * 100)}% (os Tiers dos Bosses mantêm-se).`, d: td(), ts: Date.now() };
           fetch(`${base}/events/${escEv.ts}.json`, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(escEv) }).catch(() => {});
         }
       }
@@ -5779,7 +5893,7 @@ async function duoPoll(force) {
     if (V === 'a') {
       DUO.seenTs = Date.now();
       localStorage.setItem(DUO_KEY, JSON.stringify(DUO));
-      if (!typingBet && (hasNewEv || trophyChanged || voidChanged || presChanged || nextActiveTier !== prevActiveTier || (DUO.peer && DUO.peer.ts !== prevPeerTs) || DUO.stake !== prevStake)) {
+      if (!typingBet && (hasNewEv || trophyChanged || voidChanged || presChanged || nextActiveTier !== prevActiveTier || (+DUO.bossPressure || 0) !== prevPressure || (DUO.peer && DUO.peer.ts !== prevPeerTs) || DUO.stake !== prevStake)) {
         if (nextActiveTier !== prevActiveTier) R();
         else if (!updateArenaDOM()) R();
       }
@@ -5856,16 +5970,16 @@ function betCancelVoided() {
   toast('Aposta desta semana cancelada.');
 }
 
-function renderWeeklyBetCard(weekEnded, winnerName, peerName, tugVoided) {
+function renderWeeklyBetCard(weekEnded, winnerName, peerName, tugVoided, isDeload) {
   const me = DUO.me || P.defaultName;
   const b = getBetData();
   const outro = peerName || (me === 'João' ? 'Midina' : 'João');
 
   if (b.status === 'locked' && tugVoided) {
     return `<div class="bet-card bet-pending">
-      <div class="row-between"><b class="t-gold t-xs">🤒 Aposta Suspensa (Semana Anulada)</b><span class="chip chip-warn">Pausada</span></div>
+      <div class="row-between"><b class="t-gold t-xs">${isDeload ? '🛌 Aposta Suspensa (Semana de Descarga)' : '🤒 Aposta Suspensa (Semana Anulada)'}</b><span class="chip chip-warn">Pausada</span></div>
       <div class="subbox t-xs fw-b">"${esc(b.text)}"</div>
-      <div class="t-xxs t-dim">O Cabo de Guerra desta semana foi anulado por acordo mútuo — esta aposta não tem vencedor.</div>
+      <div class="t-xxs t-dim">${isDeload ? 'Semana de Descarga do Casal ativa — esta aposta não tem vencedor.' : 'O Cabo de Guerra desta semana foi anulado por acordo mútuo — esta aposta não tem vencedor.'}</div>
       <button class="g btn-xs btn-full" onclick="betCancelVoided()">🗑️ Limpar aposta desta semana</button>
     </div>`;
   }
@@ -6084,7 +6198,7 @@ function renderPrevWeekTugHTML(curWk, peerName) {
   const me = DUO.me || P.defaultName;
   const outro = peerName || (P.isMidina ? 'João' : 'Midina');
   if (isWeekVoided(prevWk)) {
-    return `<div class="tug-prev-row"><span>📅 Semana passada</span><span class="t-mut">🤒 Anulada por acordo mútuo</span></div>`;
+    return `<div class="tug-prev-row"><span>📅 Semana passada</span><span class="t-mut">${isWeekDeload(prevWk) ? '🛌 Semana de Descarga do Casal' : '🤒 Anulada por acordo mútuo'}</span></div>`;
   }
   const obj = DUO.hist && DUO.hist[prevWk];
   if (!obj) return '';
@@ -6114,17 +6228,18 @@ function vArena() {
   const s = S(), my = getMyWeekStats(s), p = DUO.peer;
   const peerActive = p && p.wk === my.wk;
   const pRel = peerActive ? (+p.rel || 0) : 0, pXP = peerActive ? (+p.wkXP || 0) : 0;
+  const bossTruce = isWeekDeload(my.wk);
   const bossIdx = Math.abs(my.wk) % BOSSES.length;
   const [rawBossName] = BOSSES[bossIdx];
   const tier = getActiveBossTier(my.wk);
-  const { maxHP: bossMaxHP, weakPct } = getBossMaxHP(my.wk, tier);
+  const { maxHP: bossMaxHP, weakPct, pressurePct } = getBossMaxHP(my.wk, tier);
   const bothRaced = my.wkHasRace && peerActive && !!p.wkHasRace;
-  const dmgTotal = my.wkXP + pXP + (bothRaced ? 500 : 0);
-  const bossHP = Math.max(0, bossMaxHP - dmgTotal);
-  const bossDead = bossHP === 0;
+  const dmgTotal = bossTruce ? 0 : (my.wkXP + pXP + (bothRaced ? 500 : 0));
+  const bossHP = bossTruce ? bossMaxHP : Math.max(0, bossMaxHP - dmgTotal);
+  const bossDead = !bossTruce && bossHP === 0;
   const ok = getOverkillInfo(dmgTotal, bossMaxHP);
-  const isEnraged = !bossDead && (bossHP / bossMaxHP) < 0.25;
-  const comboToday = !bossDead && isCoupleComboActiveToday();
+  const isEnraged = !bossTruce && !bossDead && (bossHP / bossMaxHP) < 0.25;
+  const comboToday = !bossTruce && !bossDead && isCoupleComboActiveToday();
   const claimed = !!(DUO.claims && DUO.claims[my.wk + '|' + DUO.me]);
   const dow = new Date().getDay(), weekEnded = (dow === 6 || dow === 0);
   const tugVoided = isWeekVoided(my.wk);
@@ -6135,43 +6250,43 @@ function vArena() {
   const wins = getCupWins(my, p, weekEnded);
   const cStk = getCoupleWeekStreak(my, p);
   const daysLeft = getBossDaysLeft();
+  const hpTags = `${pressurePct > 0 ? ` <span class="ar-press-tag">+${pressurePct}%</span>` : ''}${weakPct > 0 ? ` <span class="ar-weak-tag">−${weakPct}%</span>` : ''}`;
 
   return `<div class="ar-wrap">
     <div id="arLivePresence">${renderLivePresenceHTML()}</div>
-    <div id="arBossStage" class="ar-boss-stage ${isEnraged ? 'ar-boss-enrage' : ''} ${bossDead ? 'ar-boss-dead' : ''}">
+    <div id="arBossStage" class="ar-boss-stage ${isEnraged ? 'ar-boss-enrage' : ''} ${bossDead ? 'ar-boss-dead' : ''} ${bossTruce ? 'ar-boss-truce' : ''}">
       <video id="arBossVid" class="ar-boss-media" autoplay loop muted playsinline style="display:none"></video>
       <img id="arBossImg" class="ar-boss-media" alt="${esc(rawBossName)}">
       <canvas id="arBossCanvas" class="ar-boss-canvas"></canvas>
-      <div id="arBossChestWrap">${renderBossChestOverlayHTML(my.wk, bossDead, claimed)}</div>
+      <div id="arBossChestWrap">${bossTruce ? '' : renderBossChestOverlayHTML(my.wk, bossDead, claimed)}</div>
       <div class="ar-boss-hud-top">
         <div class="ar-boss-head">
           <div id="arBossName" class="ar-boss-name">${esc(rawBossName)}</div>
           <div class="row" style="gap:5px">
-            <span id="arBossDays" class="ar-days-badge ${bossDead ? 'hidden' : ''}">${daysLeft === 1 ? '⏳ Último dia' : `⏳ ${daysLeft}d`}</span>
+            <span id="arBossDays" class="ar-days-badge ${bossDead || bossTruce ? 'hidden' : ''}">${daysLeft === 1 ? '⏳ Último dia' : `⏳ ${daysLeft}d`}</span>
             <div id="arBossTier" class="ar-tier-badge">TIER ${tier}</div>
           </div>
         </div>
         <div class="ar-hp-track">
-          <div id="arHpFill" class="ar-hp-fill" style="width:${Math.min(100, (bossHP / bossMaxHP) * 100)}%"></div>
+          <div id="arHpFill" class="ar-hp-fill" style="width:${bossTruce ? 100 : Math.min(100, (bossHP / bossMaxHP) * 100)}%"></div>
           <div class="ar-hp-grid"></div>
-          <div id="arHpTxt" class="ar-hp-txt">${bossDead ? `0 / ${fx(bossMaxHP)} HP <span class="ar-dead-tag">DERROTADO</span>` : `${fx(bossHP)} / ${fx(bossMaxHP)} HP${weakPct > 0 ? ` <span class="ar-weak-tag">−${weakPct}%</span>` : ''}`}</div>
+          <div id="arHpTxt" class="ar-hp-txt">${bossTruce ? `PAUSADO <span class="ar-truce-tag">🛌 TRÉGUA</span>` : bossDead ? `0 / ${fx(bossMaxHP)} HP <span class="ar-dead-tag">DERROTADO</span>` : `${fx(bossHP)} / ${fx(bossMaxHP)} HP${hpTags}`}</div>
         </div>
-        <div id="arOverkillSlot">${(bossDead && ok.dmg > 0) ? `<div class="ar-ok-track mt1"><div class="ar-ok-fill" style="width:${ok.pct}%"></div><div class="ar-ok-txt">⚡ OVERKILL +${fx(ok.dmg)} · ${!claimed ? `+${ok.lootBonus}% sorte Raro/Épico` : `−${ok.weakNext}% HP no próx. Boss`}</div></div>` : ''}</div>
+        <div id="arOverkillSlot">${(!bossTruce && bossDead && ok.dmg > 0) ? `<div class="ar-ok-track mt1"><div class="ar-ok-fill" style="width:${ok.pct}%"></div><div class="ar-ok-txt">⚡ OVERKILL +${fx(ok.dmg)} · ${!claimed ? `+${ok.lootBonus}% sorte Raro/Épico` : `−${ok.weakNext}% HP no próx. Boss`}</div></div>` : ''}</div>
       </div>
       <div class="ar-boss-hud-bot">
         <div id="arDmgSplit" class="ar-dmg-split">
-          <span>⚔️ ${esc(DUO.me)}: ${fx(my.wkXP)} dano</span>
-          <span>⚔️ ${esc(p ? p.name : 'Parceiro')}: ${fx(pXP)} dano</span>
+          ${bossTruce ? `<span>🛌 Descarga do Casal</span><span>Tiers &amp; Pressão congelados</span>` : `<span>⚔️ ${esc(DUO.me)}: ${fx(my.wkXP)} dano</span><span>⚔️ ${esc(p ? p.name : 'Parceiro')}: ${fx(pXP)} dano</span>`}
         </div>
-        <div id="arBossLootSlot">${renderBossStatusSlotHTML(my.wk, bossHP, bossDead, isEnraged, comboToday, bothRaced, claimed)}</div>
+        <div id="arBossLootSlot">${renderBossStatusSlotHTML(my.wk, bossHP, bossDead, isEnraged, comboToday, bothRaced, claimed, bossTruce)}</div>
       </div>
     </div>
 
     <div class="tug-card">
       <div class="tug-top">
-        <span id="tugTitle">${tugVoided ? '🤒 Cabo de Guerra Anulado · Não conta' : (weekEnded ? (leader === 'Empate' ? '🤝 Fim de Semana · Empate' : '🏆 Vencedor: ' + esc(leader)) : '⚡ Choque Semanal · ' + esc(leader === 'Empate' ? 'Empate' : leader + ' na frente'))}</span>
+        <span id="tugTitle">${bossTruce ? '🛌 Descarga do Casal · Em pausa' : tugVoided ? '🤒 Cabo de Guerra Anulado · Não conta' : (weekEnded ? (leader === 'Empate' ? '🤝 Fim de Semana · Empate' : '🏆 Vencedor: ' + esc(leader)) : '⚡ Choque Semanal · ' + esc(leader === 'Empate' ? 'Empate' : leader + ' na frente'))}</span>
         <div class="row">
-          <span id="tugCupBadge" class="tug-cup">${tugVoided ? '⏸️ Anulado' : `🏆 ${pct}% – ${100 - pct}%`}</span>
+          <span id="tugCupBadge" class="tug-cup">${bossTruce ? '🛌 Trégua' : tugVoided ? '⏸️ Anulado' : `🏆 ${pct}% – ${100 - pct}%`}</span>
           <button class="g btn-xs btn-sq" onclick="duoPushWorkout(null,null,S()).then(()=>duoPoll(true))">🔄</button>
         </div>
       </div>
@@ -6207,7 +6322,7 @@ function vArena() {
       <button class="ar-taunt-btn" onclick="duoSendTaunt('eyes')">👀 Passei-te!</button>
     </div>
 
-    <div id="betContainer">${renderWeeklyBetCard(weekEnded, leader, p ? p.name : '', tugVoided)}</div>
+    <div id="betContainer">${renderWeeklyBetCard(weekEnded, leader, p ? p.name : '', tugVoided, bossTruce)}</div>
 
     <div class="subtabs">
       <button id="arSubTrophy" class="subtab ${subA === 'trophy' ? 'on' : ''}" onclick="setArenaSub('trophy')">🏆 Troféus &amp; Vales${(() => { const u = (DUO.trophies || []).filter(t => t.loot && !t.loot.used && !(+t.wk === my.wk && !claimed)).length; return u ? ` (${u})` : ''; })()}</button>
@@ -6240,10 +6355,11 @@ function mountArena() {
   const { maxHP: bossMaxHP } = getBossMaxHP(my.wk, tier);
   const pXP = peerActive ? (+p.wkXP || 0) : 0;
   const bothRaced = my.wkHasRace && peerActive && !!p.wkHasRace;
-  const bossHP = Math.max(0, bossMaxHP - (my.wkXP + pXP + (bothRaced ? 500 : 0)));
-  const bossDead = bossHP === 0;
-  const isEnraged = !bossDead && (bossHP / bossMaxHP) < 0.25;
-  _bossDead = bossDead;
+  const bossTruce = isWeekDeload(my.wk);
+  const bossHP = bossTruce ? bossMaxHP : Math.max(0, bossMaxHP - (my.wkXP + pXP + (bothRaced ? 500 : 0)));
+  const bossDead = !bossTruce && bossHP === 0;
+  const isEnraged = !bossTruce && !bossDead && (bossHP / bossMaxHP) < 0.25;
+  _bossDead = bossDead || bossTruce;
   const st = getTierStyle(tier);
   const stage = $('#arBossStage');
   if (stage) {
@@ -6251,11 +6367,12 @@ function mountArena() {
     stage.style.setProperty('--tier-glow', st.glow);
     stage.classList.toggle('ar-boss-enrage', isEnraged);
     stage.classList.toggle('ar-boss-dead', bossDead);
+    stage.classList.toggle('ar-boss-truce', bossTruce);
     const tierEl = $('#arBossTier');
     if (tierEl) tierEl.textContent = `TIER ${tier} · ${st.name}`;
   }
   loadBossMedia(bossIdx + 1, tier);
-  startBossCanvas(tier, isEnraged, bossDead);
+  startBossCanvas(tier, isEnraged, bossDead || bossTruce);
 
   const arena = $('#tugArena');
   if (arena) {
