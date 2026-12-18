@@ -1,5 +1,5 @@
 /* ==========================================================================
-   GYM RPG v6.0 — Configuração de Perfil: MIDINA
+   GYM RPG v7.0 — Configuração de Perfil: MIDINA
    Guarda este ficheiro como "config.js" no repositório GYM-RPG-Lov
    ========================================================================== */
 
@@ -39,9 +39,15 @@ window.PROFILE = {
   hasProvas: false,
   specialCardioXP: false,
 
-  // Multiplicadores da Arena (Cabo de Guerra — musculação 4,5× e corrida 7,5×)
-  kmMult: 250,
-  relBoost: 2.7,
+  // Multiplicadores da Arena (Cabo de Guerra — corrida mantém 7,5×; musculação passa de 4,5× para 3,6× a partir de 21/12/2026)
+  get kmMult() {
+    const today = new Date(Date.now() - new Date().getTimezoneOffset() * 6e4).toISOString().slice(0, 10);
+    return today >= '2026-12-21' ? 312.5 : 250;
+  },
+  get relBoost() {
+    const today = new Date(Date.now() - new Date().getTimezoneOffset() * 6e4).toISOString().slice(0, 10);
+    return today >= '2026-12-21' ? 2.16 : 2.7;
+  },
   tugBounds: [20, 80],
 
   // Missões da Semana
