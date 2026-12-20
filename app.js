@@ -1,5 +1,5 @@
 /* ==========================================================================
-   GYM RPG v7.1 — Motor Partilhado (João & Midina)
+   GYM RPG v7.3 — Motor Partilhado (João & Midina)
    Lê toda a configuração específica a partir de window.PROFILE (config.js)
    ========================================================================== */
 'use strict';
@@ -18,7 +18,7 @@ const LG = P.legacyDays || {};
 const PL = P.plans;
 const RK2 = P.ranks;
 const EMB = 'embutido';
-const APP_VER = 'v7.1';
+const APP_VER = 'v7.3';
 
 const dn = v => {
   const q = nz(String(v || '')).replace(/\s/g, '');
@@ -523,7 +523,7 @@ function computeRacesMeta() {
         bestIdByCat[cat] = r.id;
       }
     }
-    const kg = wAt(r.d) || getLatestWeight() || +D.p.kg || 70;
+    const kg = (+r.kg > 0 ? +r.kg : 0) || wAt(r.d) || getLatestWeight() || +D.p.kg || 70;
     const mins = sec / 60;
     const baseCardio = runPaceXP(km, mins, kg, false, false);
     const distBonus = km >= 20.8 ? 1000 : km >= 14.5 ? 550 : km >= 9.6 ? 350 : km >= 4.8 ? 150 : Math.round(km * 25);
@@ -587,6 +587,7 @@ function S() {
   if (!_sDirty && _sCache) return _sCache;
   const maxReps = P.maxRmReps || 10;
   const defKg = P.defaultProfile.kg || 75;
+  const refKg = getStrengthRefKg();
   const b = { sup: 0, agach: 0, dead: 0, hip: 0 };
   const h = { sup: {}, agach: {}, dead: {}, hip: {} };
   const W = {}, M = {}, Y = {}, pb = {};
@@ -608,7 +609,7 @@ function S() {
           h[k][s.d] = Math.max(h[k][s.d] || 0, o);
         }
         if (k && r <= maxReps) {
-          const kg = sKg || defKg, o2 = rm(w, r);
+          const kg = Math.min(sKg || defKg, refKg), o2 = rm(w, r);
           if (o2 <= 6 * kg) Z[k][s.d] = Math.max(Z[k][s.d] || 0, o2 / kg);
         }
       });
@@ -746,17 +747,16 @@ function S() {
   const nextShieldDays = shields >= STK_SHIELD_MAX ? 0 : (STK_SHIELD_STEP - (wkc % STK_SHIELD_STEP));
   const xpd = Math.max(0, Math.round(xp)), fi = [];
   for (const k in Z) {
-    const a = Object.entries(Z[k]).map(([d, v]) => [T - dnum(d), v]).filter(x => isFinite(x[0])).sort((p, q) => p[0] - q[0]);
-    if (!a.length) continue;
-    const wn = a.filter(x => x[0] <= 90), sr = wn.length ? wn : a;
-    const tp = sr.map(x => x[1]).sort((p, q) => q - p).slice(0, 2);
-    const vv = tp.reduce((p, q) => p + q, 0) / tp.length;
-    fi.push(Math.min(1, vv / LT[k]) * (wn.length ? 1 : Math.max(0, 1 - (a[0][0] - 90) / 90)));
+    const vals = Object.values(Z[k]).filter(v => v > 0);
+    if (!vals.length) continue;
+    const vv = Math.max(...vals);
+    fi.push(Math.min(1, vv / LT[k]));
   }
   const fs = fi.length ? fi.reduce((p, q) => p + q, 0) / fi.length : 0;
   const Ld = Math.min(100, (xpd / XA) ** (1 / XP2) + 1);
-  const Lc = Math.min(XM, Math.max(1, 85 * fs ** 2.6 + 0.15 * Ld));
-  xp = CXP(Lc);
+  const LcRaw = Math.min(XM, Math.max(1, 85 * fs ** 2.6 + 0.15 * Ld));
+  const lcBase = D.ss.length ? Math.max(LcRaw, +D.p.peakLc || 1) : LcRaw;
+  xp = CXP(lcBase);
   if (atr) {
     const pc = Math.min(0.25, (gl - ATR_DIAS) * 0.005), x0 = xp;
     xp = x0 * (1 - pc);
@@ -767,7 +767,7 @@ function S() {
   const run = a => { let t = 0, c = 0; a.forEach((k, i) => { c = i && k === a[i - 1] + 1 ? c + 1 : 1; t = Math.max(t, c); }); return t; };
 
   _sCache = {
-    b, h, pb, xpd, fs, qw: QW[wkn(T)], vol, mv, ms, xp, lv, sx, LOG, atr, gl, last,
+    b, h, pb, xpd, fs, lcBase, qw: QW[wkn(T)], vol, mv, ms, xp, lv, sx, LOG, atr, gl, last,
     lastD: last == null ? null : dstr(last), stk, wkc, shields, shieldsUsed, shieldProtecting, nextShieldDays, mult: stk >= 1, n: D.ss.length,
     wk: run(f(W, 3)), mo: run(f(M, 4)),
     yr: ds.length ? Math.floor((Math.max(...ds) - Math.min(...ds)) / 315576e5) : 0,
@@ -777,6 +777,12 @@ function S() {
   };
   _sDirty = false;
   return _sCache;
+}
+
+function syncPeakLc(s) {
+  if (!s || !D.ss.length) return;
+  const cur = Math.round((+s.lcBase || 1) * 10000) / 10000;
+  if (cur > (+D.p.peakLc || 0)) D.p.peakLc = cur;
 }
 
 /* ===== CONQUISTAS v4.4 (Raridades, XP, Progresso, Títulos & Desafios do Mês) ===== */
@@ -1631,6 +1637,7 @@ function sp() {
   if (kg < 30 || kg > 300 || cm < 100 || cm > 250) return toast('Verifica o peso (kg) e a altura (cm).');
   wInit();
   const k0 = getLatestWeight();
+  if (kg !== k0) freezeWeightsBeforeEdit();
   D.p = Object.assign({}, D.p, { kg, cm, dob });
   if (kg !== k0) wSet(td(), kg);
   save(); pe = 0; R(); toast('Perfil guardado');
@@ -2636,6 +2643,7 @@ function commitWorkoutSession(saveDay, dVal, ex, isEdit, oldS, silentModal) {
     }
     D.ss.splice(editIdx, 1);
     editIdx = -1;
+    delete D.p.peakLc;
   }
   delete D.ssDel[ns._id];
   delete D.ssDel[dVal + '|' + saveDay];
@@ -2664,7 +2672,7 @@ function commitWorkoutSession(saveDay, dVal, ex, isEdit, oldS, silentModal) {
   if (typeof heroPulse === 'function') heroPulse();
   const awakened = stg(s1.lv)[0] > stg(s0.lv)[0];
   if (awakened) face = 'video';
-  D.lv = s1.lv; save();
+  syncPeakLc(s1); D.lv = s1.lv; save();
   flushCloudNow();
   clearTrainingPresence();
 
@@ -2817,7 +2825,7 @@ function hDel(i, b) {
   }
   if (editIdx === i) editIdx = -1;
   else if (editIdx > i) editIdx--;
-  D.ss.splice(i, 1); hdi = -1; invS(); D.lv = S().lv; save();
+  D.ss.splice(i, 1); hdi = -1; delete D.p.peakLc; invS(); const _sd = S(); syncPeakLc(_sd); D.lv = _sd.lv; save();
   flushCloudNow();
   duoDeleteWorkoutEvent(rem).then(() => duoPushWorkout(null, null, S())).then(() => duoPoll(true));
   toast('Treino apagado e Arena sincronizada'); R();
@@ -3009,6 +3017,7 @@ function finalizeCompletedRace(rObj, s0, bossBefore, wasAlreadyCompleted) {
     face = 'video';
     if (DUO.url) sendPartnerPush('⚡ DESPERTAR DE FASE!', `🔥 ${DUO.me} despertou para a Fase ${fase(s1.lv)}/10 (${s1.t} · Nível ${s1.lv})!`);
   }
+  syncPeakLc(s1);
   D.lv = s1.lv;
   save();
   flushCloudNow();
@@ -3096,8 +3105,11 @@ function raceDel(id) {
   if (target && !(+target.sec > 0) && target.together && DUO.url) {
     fetch(`${DUO.url}/rooms/${DUO.room}/upcomingRaces/${encodeURIComponent(id)}.json`, { method: 'DELETE' }).catch(() => {});
   }
+  delete D.p.peakLc;
   invS();
-  D.lv = S().lv;
+  const _sr = S();
+  syncPeakLc(_sr);
+  D.lv = _sr.lv;
   save();
   flushCloudNow();
   duoPushWorkout(null, null, S()).then(() => duoPoll(true));
@@ -3599,8 +3611,32 @@ function mergeWh(a, b, whDel) {
   });
   return Object.values(m).sort((p, q) => p.d < q.d ? -1 : 1);
 }
+function getStrengthRefKg() {
+  let m = P.defaultProfile.kg || 75;
+  if (D && D.p && +D.p.refKg > 0) m = Math.min(m, +D.p.refKg);
+  (D.wh || []).forEach(x => { if (x && +x.kg > 0) m = Math.min(m, +x.kg); });
+  (D.ss || []).forEach(s => { if (s && +s.kg > 0) m = Math.min(m, +s.kg); });
+  return m;
+}
+function freezeWeightsBeforeEdit() {
+  const curRef = getStrengthRefKg();
+  if (curRef > 0) D.p.refKg = (+D.p.refKg > 0) ? Math.min(+D.p.refKg, curRef) : curRef;
+  (D.ss || []).forEach(s => {
+    if (s && !(+s.kg > 0)) {
+      const w = wAt(s.d);
+      if (w > 0) s.kg = w;
+    }
+  });
+  (D.races || []).forEach(r => {
+    if (r && +r.sec > 0 && !(+r.kg > 0)) {
+      const w = wAt(r.d);
+      if (w > 0) r.kg = w;
+    }
+  });
+}
 function wSet(d, kg) {
   wInit();
+  freezeWeightsBeforeEdit();
   D.whDel = D.whDel || {};
   delete D.whDel[d];
   D.wh = mergeWh(D.wh.filter(x => x.d !== d), [{ d, kg: Math.round(kg * 10) / 10, _ts: Date.now() }], D.whDel);
@@ -3609,6 +3645,7 @@ function wSet(d, kg) {
 function wDel(d) {
   if (D.wh.length <= 1) return toast('Tem de ficar pelo menos um registo.');
   if (!confirm('Apagar o registo de peso de ' + fd(d) + '?')) return;
+  freezeWeightsBeforeEdit();
   D.whDel = D.whDel || {};
   D.whDel[d] = Date.now();
   D.wh = D.wh.filter(x => x.d !== d); wCur(); save(); flushCloudNow(); R();
@@ -6551,6 +6588,13 @@ function smartMergeObjects(rd, L) {
   const mergedSS = mergeSS(rd.ss || [], L.ss || [], ssDel);
   const mergedRaces = mergeRaces(rd.races, L.races, racesDel);
   const pOut = Object.assign({}, lt >= rt ? rd.p : L.p, lt >= rt ? L.p : rd.p);
+  const rRef = (rd.p && +rd.p.refKg > 0) ? +rd.p.refKg : 0;
+  const lRef = (L.p && +L.p.refKg > 0) ? +L.p.refKg : 0;
+  if (rRef && lRef) pOut.refKg = Math.min(rRef, lRef);
+  else if (rRef || lRef) pOut.refKg = rRef || lRef;
+  const rPeak = (rd.p && +rd.p.peakLc > 0) ? +rd.p.peakLc : 0;
+  const lPeak = (L.p && +L.p.peakLc > 0) ? +L.p.peakLc : 0;
+  if (rPeak || lPeak) pOut.peakLc = Math.max(rPeak, lPeak);
   return {
     ...rd,
     ...(lt >= rt ? { pm: L.pm, dlw: L.dlw || rd.dlw, dls: L.dls || rd.dls, duo: (L.duo && L.duo.url) ? L.duo : rd.duo } : {}),
@@ -7343,6 +7387,7 @@ function onOpen() {
     D.al = { d: s.lastD, x: a.xp }; showAL(a, ex);
   } else if (ex) toast(ex);
   if (pl && stg(s.lv)[0] !== stg(pl)[0]) face = 'video';
+  syncPeakLc(s);
   D.lv = s.lv; if (dh() !== CL.h) save(); else saveLocal();
   if (V === 'h' && pl && pl !== s.lv) R();
 }
