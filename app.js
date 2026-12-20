@@ -1,5 +1,5 @@
 /* ==========================================================================
-   GYM RPG v7.4 — Motor Partilhado (João & Midina)
+   GYM RPG v7.5 — Motor Partilhado (João & Midina)
    Lê toda a configuração específica a partir de window.PROFILE (config.js)
    ========================================================================== */
 'use strict';
@@ -18,7 +18,7 @@ const LG = P.legacyDays || {};
 const PL = P.plans;
 const RK2 = P.ranks;
 const EMB = 'embutido';
-const APP_VER = 'v7.4';
+const APP_VER = 'v7.5';
 
 const dn = v => {
   const q = nz(String(v || '')).replace(/\s/g, '');
@@ -2203,20 +2203,17 @@ function getBossMaxHP(wk, tier) {
   const baseHP = isNew ? b[1] : (b[2] || b[1]);
   const pressure = isNew ? getActiveBossPressure(wk) : 0;
   const pressurePct = Math.round(pressure * 100);
-  let maxHP = isNew
+  const maxHP = isNew
     ? Math.round(baseHP * (1 + Math.max(0, (tier || 1) - 1) * BOSS_TIER_STEP) * (1 + pressure))
     : Math.round(baseHP * Math.pow(1.25, Math.max(1, tier) - 1));
-  const weakPct = Math.min(10, Math.max(0, +(DUO.overkillWeak && DUO.overkillWeak[wk - 1]) || 0));
-  if (weakPct > 0) maxHP = Math.round(maxHP * (1 - weakPct / 100));
-  return { maxHP, weakPct, pressure, pressurePct };
+  return { maxHP, pressure, pressurePct };
 }
 
 function getOverkillInfo(dmgTotal, maxHP) {
   const dmg = Math.max(0, Math.round(dmgTotal - maxHP));
   const pct = maxHP > 0 ? Math.min(100, Math.round((dmg / (maxHP * 0.5)) * 100)) : 0;
   const lootBonus = Math.min(20, Math.round(pct * 0.20));
-  const weakNext = Math.min(10, Math.floor(pct / 10));
-  return { dmg, pct, lootBonus, weakNext };
+  return { dmg, pct, lootBonus };
 }
 
 function getBossSnapshot(s) {
@@ -2230,11 +2227,11 @@ function getBossSnapshot(s) {
   const bossIdx = Math.abs(my.wk) % BOSSES.length;
   const [name] = BOSSES[bossIdx];
   const tier = getActiveBossTier(my.wk);
-  const { maxHP, weakPct, pressurePct } = getBossMaxHP(my.wk, tier);
+  const { maxHP, pressurePct } = getBossMaxHP(my.wk, tier);
   const dmgTotal = my.wkXP + pXP + duoRaceBonus;
   const hp = Math.max(0, maxHP - dmgTotal);
   const ok = getOverkillInfo(dmgTotal, maxHP);
-  return { name, bossNum: bossIdx + 1, tier, maxHP, weakPct, pressurePct, hp, overkill: ok, bothRaced, duoRaceBonus, myWk: my.wk };
+  return { name, bossNum: bossIdx + 1, tier, maxHP, pressurePct, hp, overkill: ok, bothRaced, duoRaceBonus, myWk: my.wk };
 }
 
 function getTugSnapshot(s) {
@@ -4211,7 +4208,7 @@ const DEFAULT_LOOT_POOL = [
   { id: 'def_4', name: 'Jantar fora', rarity: 'epico', by: 'Casal' }
 ];
 
-let DUO = { url: '', room: 'joao-midina', me: P.defaultName, lastTs: 0, seenTs: 0, peer: null, feed: [], stake: '', claims: {}, hist: {}, bossTier: 1, bossTiers: {}, bossPressure: 0, lastBossUpWk: 0, lastBossEscWk: 0, overkillWeak: {}, seasonRewards: {}, presence: {}, trophies: [], lootPool: null, tugVoid: {} };
+let DUO = { url: '', room: 'joao-midina', me: P.defaultName, lastTs: 0, seenTs: 0, peer: null, feed: [], stake: '', claims: {}, hist: {}, bossTier: 1, bossTiers: {}, bossPressure: 0, lastBossUpWk: 0, lastBossEscWk: 0, seasonRewards: {}, presence: {}, trophies: [], lootPool: null, tugVoid: {} };
 try { DUO = Object.assign(DUO, JSON.parse(localStorage.getItem(DUO_KEY) || '{}')); } catch (e) {}
 if (!DUO.seenTs) DUO.seenTs = DUO.lastTs || Date.now();
 
@@ -5166,20 +5163,6 @@ async function duoPushWorkout(ns, g, s1, customEv, isRaceActivity) {
     const base = `${DUO.url}/rooms/${DUO.room}`;
     await fetch(`${base}/players/${encodeURIComponent(DUO.me)}.json`, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) });
     await fetch(`${base}/history/${st.wk}/${encodeURIComponent(DUO.me)}.json`, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ rel: st.rel, xp: st.wkXP, vol: st.wkVol, km: st.wkKm, trades: st.wkAllTrades }) });
-    // Se o Boss já foi derrotado e o Baú já foi aberto, grava o bónus de Overkill para enfraquecer o próximo Boss (até -10% HP)
-    if (!isWeekDeload(st.wk)) try {
-      const p = DUO.peer, pXP = (p && p.wk === st.wk) ? (+p.wkXP || 0) : 0;
-      const bothR = st.wkHasRace && p && p.wk === st.wk && !!p.wkHasRace;
-      const tierNow = getActiveBossTier(st.wk);
-      const { maxHP } = getBossMaxHP(st.wk, tierNow);
-      const ok = getOverkillInfo(st.wkXP + pXP + (bothR ? 500 : 0), maxHP);
-      const alreadyClaimed = !!(DUO.claims && DUO.claims[st.wk + '|' + DUO.me]);
-      if (ok.weakNext > 0 && alreadyClaimed && ok.weakNext > (+(DUO.overkillWeak && DUO.overkillWeak[st.wk]) || 0)) {
-        DUO.overkillWeak = DUO.overkillWeak || {};
-        DUO.overkillWeak[st.wk] = ok.weakNext;
-        fetch(`${base}/meta/overkillWeak/${st.wk}.json`, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(ok.weakNext) }).catch(() => {});
-      }
-    } catch (e) {}
     if (ev) {
       await fetch(`${base}/events/${ev.ts}.json`, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(ev) });
       let pushTxt = '';
@@ -5598,7 +5581,7 @@ function updateArenaDOM() {
   const pXP = peerActive ? (+p.wkXP || 0) : 0;
   const bossTruce = isWeekDeload(my.wk);
   const tier = getActiveBossTier(my.wk);
-  const { maxHP: bossMaxHP, weakPct, pressurePct } = getBossMaxHP(my.wk, tier);
+  const { maxHP: bossMaxHP, pressurePct } = getBossMaxHP(my.wk, tier);
   const bothRaced = my.wkHasRace && peerActive && !!p.wkHasRace;
   const dmgTotal = bossTruce ? 0 : (my.wkXP + pXP + (bothRaced ? 500 : 0));
   const bossHP = bossTruce ? bossMaxHP : Math.max(0, bossMaxHP - dmgTotal);
@@ -5639,7 +5622,7 @@ function updateArenaDOM() {
   }
   const hpFill = $('#arHpFill'), hpTxt = $('#arHpTxt'), dmgSplit = $('#arDmgSplit');
   if (hpFill) hpFill.style.width = bossTruce ? '100%' : (Math.min(100, (bossHP / bossMaxHP) * 100) + '%');
-  const hpTags = `${pressurePct > 0 ? ` <span class="ar-press-tag">+${pressurePct}%</span>` : ''}${weakPct > 0 ? ` <span class="ar-weak-tag">−${weakPct}%</span>` : ''}`;
+  const hpTags = `${pressurePct > 0 ? ` <span class="ar-press-tag">+${pressurePct}%</span>` : ''}`;
   if (hpTxt) hpTxt.innerHTML = bossTruce
     ? `PAUSADO <span class="ar-truce-tag">🛌 TRÉGUA</span>`
     : bossDead
@@ -5648,7 +5631,7 @@ function updateArenaDOM() {
   const okSlot = $('#arOverkillSlot');
   if (okSlot) {
     okSlot.innerHTML = (!bossTruce && bossDead && ok.dmg > 0)
-      ? `<div class="ar-ok-track mt1"><div class="ar-ok-fill" style="width:${ok.pct}%"></div><div class="ar-ok-txt">⚡ OVERKILL +${fx(ok.dmg)} · ${!claimed ? `+${ok.lootBonus}% sorte Raro/Épico` : `−${ok.weakNext}% HP no próx. Boss`}</div></div>`
+      ? `<div class="ar-ok-track mt1"><div class="ar-ok-fill" style="width:${ok.pct}%"></div><div class="ar-ok-txt">⚡ OVERKILL +${fx(ok.dmg)} · ${!claimed ? `+${ok.lootBonus}% sorte Raro/Épico` : 'Dano extra esta semana'}</div></div>`
       : '';
   }
   if (dmgSplit) dmgSplit.innerHTML = bossTruce
@@ -5783,7 +5766,6 @@ async function duoPoll(force) {
     DUO.hist = data.history || {};
     DUO.tugVoid = data.tugVoid || {};
     DUO.presence = data.presence || {};
-    DUO.overkillWeak = (data.meta && data.meta.overkillWeak) || {};
     DUO.seasonRewards = (data.meta && data.meta.seasonRewards) || {};
     DUO.bossTier = Math.max(1, +(data.meta && data.meta.bossTier) || 1);
     DUO.lastBossUpWk = +(data.meta && data.meta.lastBossUpWk) || 0;
@@ -6262,7 +6244,7 @@ function vArena() {
   const bossIdx = Math.abs(my.wk) % BOSSES.length;
   const [rawBossName] = BOSSES[bossIdx];
   const tier = getActiveBossTier(my.wk);
-  const { maxHP: bossMaxHP, weakPct, pressurePct } = getBossMaxHP(my.wk, tier);
+  const { maxHP: bossMaxHP, pressurePct } = getBossMaxHP(my.wk, tier);
   const bothRaced = my.wkHasRace && peerActive && !!p.wkHasRace;
   const dmgTotal = bossTruce ? 0 : (my.wkXP + pXP + (bothRaced ? 500 : 0));
   const bossHP = bossTruce ? bossMaxHP : Math.max(0, bossMaxHP - dmgTotal);
@@ -6280,7 +6262,7 @@ function vArena() {
   const wins = getCupWins(my, p, weekEnded);
   const cStk = getCoupleWeekStreak(my, p);
   const daysLeft = getBossDaysLeft();
-  const hpTags = `${pressurePct > 0 ? ` <span class="ar-press-tag">+${pressurePct}%</span>` : ''}${weakPct > 0 ? ` <span class="ar-weak-tag">−${weakPct}%</span>` : ''}`;
+  const hpTags = `${pressurePct > 0 ? ` <span class="ar-press-tag">+${pressurePct}%</span>` : ''}`;
 
   return `<div class="ar-wrap">
     <div id="arLivePresence">${renderLivePresenceHTML()}</div>
@@ -6302,7 +6284,7 @@ function vArena() {
           <div class="ar-hp-grid"></div>
           <div id="arHpTxt" class="ar-hp-txt">${bossTruce ? `PAUSADO <span class="ar-truce-tag">🛌 TRÉGUA</span>` : bossDead ? `0 / ${fx(bossMaxHP)} HP <span class="ar-dead-tag">DERROTADO</span>` : `${fx(bossHP)} / ${fx(bossMaxHP)} HP${hpTags}`}</div>
         </div>
-        <div id="arOverkillSlot">${(!bossTruce && bossDead && ok.dmg > 0) ? `<div class="ar-ok-track mt1"><div class="ar-ok-fill" style="width:${ok.pct}%"></div><div class="ar-ok-txt">⚡ OVERKILL +${fx(ok.dmg)} · ${!claimed ? `+${ok.lootBonus}% sorte Raro/Épico` : `−${ok.weakNext}% HP no próx. Boss`}</div></div>` : ''}</div>
+        <div id="arOverkillSlot">${(!bossTruce && bossDead && ok.dmg > 0) ? `<div class="ar-ok-track mt1"><div class="ar-ok-fill" style="width:${ok.pct}%"></div><div class="ar-ok-txt">⚡ OVERKILL +${fx(ok.dmg)} · ${!claimed ? `+${ok.lootBonus}% sorte Raro/Épico` : 'Dano extra esta semana'}</div></div>` : ''}</div>
       </div>
       <div class="ar-boss-hud-bot">
         <div id="arDmgSplit" class="ar-dmg-split">
