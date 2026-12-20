@@ -1,5 +1,5 @@
 /* ==========================================================================
-   GYM RPG v7.3 — Motor Partilhado (João & Midina)
+   GYM RPG v7.4 — Motor Partilhado (João & Midina)
    Lê toda a configuração específica a partir de window.PROFILE (config.js)
    ========================================================================== */
 'use strict';
@@ -18,7 +18,7 @@ const LG = P.legacyDays || {};
 const PL = P.plans;
 const RK2 = P.ranks;
 const EMB = 'embutido';
-const APP_VER = 'v7.3';
+const APP_VER = 'v7.4';
 
 const dn = v => {
   const q = nz(String(v || '')).replace(/\s/g, '');
@@ -40,6 +40,7 @@ if (!D.whDel || typeof D.whDel !== 'object') D.whDel = {};
 if (!D.mch || typeof D.mch !== 'object') D.mch = {};
 D.ss.forEach(s => { if (LG[s.day]) s.day = LG[s.day]; });
 if (!D.p || !D.p.kg) D.p = Object.assign({}, P.defaultProfile);
+delete D.p.refKg; delete D.p.peakLc;
 
 /* ===== CACHE DE ESTADO S() ===== */
 let _sCache = null, _sDirty = true;
@@ -587,7 +588,6 @@ function S() {
   if (!_sDirty && _sCache) return _sCache;
   const maxReps = P.maxRmReps || 10;
   const defKg = P.defaultProfile.kg || 75;
-  const refKg = getStrengthRefKg();
   const b = { sup: 0, agach: 0, dead: 0, hip: 0 };
   const h = { sup: {}, agach: {}, dead: {}, hip: {} };
   const W = {}, M = {}, Y = {}, pb = {};
@@ -609,7 +609,7 @@ function S() {
           h[k][s.d] = Math.max(h[k][s.d] || 0, o);
         }
         if (k && r <= maxReps) {
-          const kg = Math.min(sKg || defKg, refKg), o2 = rm(w, r);
+          const kg = sKg || defKg, o2 = rm(w, r);
           if (o2 <= 6 * kg) Z[k][s.d] = Math.max(Z[k][s.d] || 0, o2 / kg);
         }
       });
@@ -749,13 +749,14 @@ function S() {
   for (const k in Z) {
     const vals = Object.values(Z[k]).filter(v => v > 0);
     if (!vals.length) continue;
-    const vv = Math.max(...vals);
+    const tp = vals.sort((p, q) => q - p).slice(0, 2);
+    const vv = tp.reduce((p, q) => p + q, 0) / tp.length;
     fi.push(Math.min(1, vv / LT[k]));
   }
   const fs = fi.length ? fi.reduce((p, q) => p + q, 0) / fi.length : 0;
   const Ld = Math.min(100, (xpd / XA) ** (1 / XP2) + 1);
   const LcRaw = Math.min(XM, Math.max(1, 85 * fs ** 2.6 + 0.15 * Ld));
-  const lcBase = D.ss.length ? Math.max(LcRaw, +D.p.peakLc || 1) : LcRaw;
+  const lcBase = D.ss.length ? Math.max(LcRaw, +D.p.peakLc74 || 1) : LcRaw;
   xp = CXP(lcBase);
   if (atr) {
     const pc = Math.min(0.25, (gl - ATR_DIAS) * 0.005), x0 = xp;
@@ -782,7 +783,7 @@ function S() {
 function syncPeakLc(s) {
   if (!s || !D.ss.length) return;
   const cur = Math.round((+s.lcBase || 1) * 10000) / 10000;
-  if (cur > (+D.p.peakLc || 0)) D.p.peakLc = cur;
+  if (cur > (+D.p.peakLc74 || 0)) D.p.peakLc74 = cur;
 }
 
 /* ===== CONQUISTAS v4.4 (Raridades, XP, Progresso, Títulos & Desafios do Mês) ===== */
@@ -2643,7 +2644,7 @@ function commitWorkoutSession(saveDay, dVal, ex, isEdit, oldS, silentModal) {
     }
     D.ss.splice(editIdx, 1);
     editIdx = -1;
-    delete D.p.peakLc;
+    delete D.p.peakLc74;
   }
   delete D.ssDel[ns._id];
   delete D.ssDel[dVal + '|' + saveDay];
@@ -2825,7 +2826,7 @@ function hDel(i, b) {
   }
   if (editIdx === i) editIdx = -1;
   else if (editIdx > i) editIdx--;
-  D.ss.splice(i, 1); hdi = -1; delete D.p.peakLc; invS(); const _sd = S(); syncPeakLc(_sd); D.lv = _sd.lv; save();
+  D.ss.splice(i, 1); hdi = -1; delete D.p.peakLc74; invS(); const _sd = S(); syncPeakLc(_sd); D.lv = _sd.lv; save();
   flushCloudNow();
   duoDeleteWorkoutEvent(rem).then(() => duoPushWorkout(null, null, S())).then(() => duoPoll(true));
   toast('Treino apagado e Arena sincronizada'); R();
@@ -3105,7 +3106,7 @@ function raceDel(id) {
   if (target && !(+target.sec > 0) && target.together && DUO.url) {
     fetch(`${DUO.url}/rooms/${DUO.room}/upcomingRaces/${encodeURIComponent(id)}.json`, { method: 'DELETE' }).catch(() => {});
   }
-  delete D.p.peakLc;
+  delete D.p.peakLc74;
   invS();
   const _sr = S();
   syncPeakLc(_sr);
@@ -3611,16 +3612,8 @@ function mergeWh(a, b, whDel) {
   });
   return Object.values(m).sort((p, q) => p.d < q.d ? -1 : 1);
 }
-function getStrengthRefKg() {
-  let m = P.defaultProfile.kg || 75;
-  if (D && D.p && +D.p.refKg > 0) m = Math.min(m, +D.p.refKg);
-  (D.wh || []).forEach(x => { if (x && +x.kg > 0) m = Math.min(m, +x.kg); });
-  (D.ss || []).forEach(s => { if (s && +s.kg > 0) m = Math.min(m, +s.kg); });
-  return m;
-}
 function freezeWeightsBeforeEdit() {
-  const curRef = getStrengthRefKg();
-  if (curRef > 0) D.p.refKg = (+D.p.refKg > 0) ? Math.min(+D.p.refKg, curRef) : curRef;
+  if (D.ss.length) syncPeakLc(S());
   (D.ss || []).forEach(s => {
     if (s && !(+s.kg > 0)) {
       const w = wAt(s.d);
@@ -6588,13 +6581,11 @@ function smartMergeObjects(rd, L) {
   const mergedSS = mergeSS(rd.ss || [], L.ss || [], ssDel);
   const mergedRaces = mergeRaces(rd.races, L.races, racesDel);
   const pOut = Object.assign({}, lt >= rt ? rd.p : L.p, lt >= rt ? L.p : rd.p);
-  const rRef = (rd.p && +rd.p.refKg > 0) ? +rd.p.refKg : 0;
-  const lRef = (L.p && +L.p.refKg > 0) ? +L.p.refKg : 0;
-  if (rRef && lRef) pOut.refKg = Math.min(rRef, lRef);
-  else if (rRef || lRef) pOut.refKg = rRef || lRef;
-  const rPeak = (rd.p && +rd.p.peakLc > 0) ? +rd.p.peakLc : 0;
-  const lPeak = (L.p && +L.p.peakLc > 0) ? +L.p.peakLc : 0;
-  if (rPeak || lPeak) pOut.peakLc = Math.max(rPeak, lPeak);
+  delete pOut.refKg;
+  delete pOut.peakLc;
+  const rPeak = (rd.p && +rd.p.peakLc74 > 0) ? +rd.p.peakLc74 : 0;
+  const lPeak = (L.p && +L.p.peakLc74 > 0) ? +L.p.peakLc74 : 0;
+  if (rPeak || lPeak) pOut.peakLc74 = Math.max(rPeak, lPeak);
   return {
     ...rd,
     ...(lt >= rt ? { pm: L.pm, dlw: L.dlw || rd.dlw, dls: L.dls || rd.dls, duo: (L.duo && L.duo.url) ? L.duo : rd.duo } : {}),
@@ -6622,6 +6613,7 @@ function replaceD(o, preserveEdit) {
   if (!D.ssDel || typeof D.ssDel !== 'object') D.ssDel = {};
   if (!D.whDel || typeof D.whDel !== 'object') D.whDel = {};
   if (!D.mch || typeof D.mch !== 'object') D.mch = {};
+  if (D.p) { delete D.p.refKg; delete D.p.peakLc; }
   if (D.duo && D.duo.url) { DUO = Object.assign(DUO, D.duo); localStorage.setItem(DUO_KEY, JSON.stringify(DUO)); }
   srt(); wInit();
   if (prevEdit) {
@@ -7379,9 +7371,10 @@ function showAL(a, ex) {
 }
 
 function onOpen() {
+  const wasRecalibrating = D.ss.length > 0 && !(+D.p.peakLc74 > 0);
   const s = S(), pl = D.lv;
   let ex = '';
-  if (pl && s.lv < pl) ex = `⬇️ Desceste do nível ${pl} para o ${s.lv}` + (stg(s.lv)[0] < stg(pl)[0] ? ` — o avatar regrediu para ${s.t} (fase ${fase(s.lv)}).` : '.');
+  if (pl && s.lv < pl && !wasRecalibrating) ex = `⬇️ Desceste do nível ${pl} para o ${s.lv}` + (stg(s.lv)[0] < stg(pl)[0] ? ` — o avatar regrediu para ${s.t} (fase ${fase(s.lv)}).` : '.');
   const a = s.atr;
   if (a && a.xp > 0 && !(D.al && D.al.d === s.lastD && D.al.x >= a.xp)) {
     D.al = { d: s.lastD, x: a.xp }; showAL(a, ex);
@@ -7389,6 +7382,7 @@ function onOpen() {
   if (pl && stg(s.lv)[0] !== stg(pl)[0]) face = 'video';
   syncPeakLc(s);
   D.lv = s.lv; if (dh() !== CL.h) save(); else saveLocal();
+  if (wasRecalibrating && DUO.url) duoPushWorkout(null, null, s);
   if (V === 'h' && pl && pl !== s.lv) R();
 }
 
