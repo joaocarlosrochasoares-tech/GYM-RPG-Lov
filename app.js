@@ -1,5 +1,5 @@
 /* ==========================================================================
-   GYM RPG v7.5 — Motor Partilhado (João & Midina)
+   GYM RPG v7.6 — Motor Partilhado (João & Midina)
    Lê toda a configuração específica a partir de window.PROFILE (config.js)
    ========================================================================== */
 'use strict';
@@ -18,7 +18,7 @@ const LG = P.legacyDays || {};
 const PL = P.plans;
 const RK2 = P.ranks;
 const EMB = 'embutido';
-const APP_VER = 'v7.5';
+const APP_VER = 'v7.6';
 
 const dn = v => {
   const q = nz(String(v || '')).replace(/\s/g, '');
@@ -4987,7 +4987,6 @@ function getMyWeekStats(s) {
   const T = dnum(td()), wk = wkn(T), w0 = wk * 7 - 3;
   const wkSS = D.ss.filter(x => { const n = dnum(x.d); return n >= w0 && n <= w0 + 6; });
   const duelSS = wkSS.filter(x => dnum(x.d) <= w0 + 4);
-  const wkVol = Math.round(duelSS.reduce((a, x) => a + x.ex.reduce((b, e) => b + volE(e, swt(x)), 0), 0));
   const bm = bossMult();
   const wkWorkDmg = wkSS.reduce((a, x) => {
     const gx = s.sx.get(x) || {};
@@ -4998,27 +4997,27 @@ function getMyWeekStats(s) {
   const wkXP = Math.round(wkWorkDmg + wkRaceDmg);
   const wkHasRace = wkRaces.length > 0;
   const wkAllTrades = wkSS.length + wkRaces.length;
-  let wkKm = 0, wkCardioEq = 0;
+  let wkVolRaw = 0, wkKm = 0, wkCardioEq = 0;
 
-  duelSS.forEach(x => (x.ex || []).forEach(e => {
-    const n = nz(e.n);
-    if (n === 'corrida' || n === 'corrida continua' || n === 'cooper' || n === 'marcha') {
-      (e.s || []).forEach(([w]) => { wkKm += (n === 'cooper' ? cooperKm(w) : (+w || 0)); });
-    } else if (n === 'series 400m') {
-      (e.s || []).forEach(([w, r]) => { wkKm += normSeries400(w, r).km; });
-    } else if (n === 'saltar corda') {
-      wkCardioEq += xpE(e, swt(x)) * 10;
-    } else if (['esteira', 'passadeira', 'bicicleta', 'eliptica', 'escadas', 'cardio (20/30min)'].includes(n)) {
-      (e.s || []).forEach(([w, r]) => {
-        if ((n === 'esteira' || n === 'passadeira' || n === 'cardio (20/30min)') && +w > 0) wkKm += (+w || 0);
-        else wkCardioEq += xpE({ n: e.n, s: [[w, r]] }, swt(x)) * 15;
-      });
-    }
-  }));
+  duelSS.forEach(x => {
+    const sKg = swt(x);
+    wkKm += extractRunMetrics(x.ex).km;
+    (x.ex || []).forEach(e => {
+      const n = nz(e.n);
+      const isSpecialCardio = (n === 'cooper' || n.includes('cooper')) || (P.specialCardioXP && (n.includes('3.1') || n.includes('3,1')));
+      const v = isSpecialCardio ? 0 : volE(e, sKg);
+      if (v > 0) {
+        wkVolRaw += v;
+      } else {
+        wkCardioEq += xpE(e, sKg) * XP_DIV;
+      }
+    });
+  });
 
+  const wkVol = Math.round(wkVolRaw);
   wkKm = Math.round(wkKm * 10) / 10;
   const kg = getLatestWeight() || +D.p.kg || 65;
-  const rel = Math.round((((wkVol + wkKm * P.kmMult + wkCardioEq) / kg) * P.relBoost) * 10) / 10;
+  const rel = Math.round((((wkVol + wkCardioEq) / kg) * P.relBoost) * 10) / 10;
   return { wk, wkTrades: duelSS.length, wkAllTrades, wkVol, wkXP, wkKm, kg, rel, wkHasRace };
 }
 
