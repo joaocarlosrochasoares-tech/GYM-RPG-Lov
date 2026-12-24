@@ -1,10 +1,10 @@
 /* ==========================================================================
-   GYM RPG v8.7 — Service Worker Partilhado (João, Midina & Liga de Amigos)
+   GYM RPG v8.8 — Service Worker Partilhado (João, Midina & Liga de Amigos)
    Network-First nos ficheiros de código (atualização imediata na 1.ª abertura,
    com fallback automático para cache offline ou rede lenta >2,5s).
    ========================================================================== */
 
-const VERSION = 'v8.7';
+const VERSION = 'v8.8';
 
 function getCachePrefix() {
   try {

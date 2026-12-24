@@ -1,5 +1,5 @@
 /* ==========================================================================
-   GYM RPG v8.7 — Motor Partilhado (João, Midina & Liga de Amigos)
+   GYM RPG v8.8 — Motor Partilhado (João, Midina & Liga de Amigos)
    Lê toda a configuração específica a partir de window.PROFILE (config.js)
    ========================================================================== */
 'use strict';
@@ -18,7 +18,7 @@ const sharedMedia = f => MEDIA_BASE + f;
 const IC = ['🛡️', '🦵', '⚓', '🔥'];
 const LG = P.legacyDays || {};
 const EMB = 'embutido';
-const APP_VER = 'v8.7';
+const APP_VER = 'v8.8';
 const APP_CHANGELOG = {
   ver: APP_VER,
   date: '24/12/2026',
@@ -5106,12 +5106,23 @@ if (!DUO.url) DUO.url = DEFAULT_FB_URL;
 if (!P.isFriendsApp && !DUO.room) DUO.room = 'joao-midina';
 if (!DUO.me) DUO.me = P.defaultName;
 if (!DUO.seenTs) DUO.seenTs = DUO.lastTs || Date.now();
+if (!Array.isArray(DUO.trophies)) DUO.trophies = [];
+if (!Array.isArray(DUO.feed)) DUO.feed = [];
+if (!DUO.claims || typeof DUO.claims !== 'object') DUO.claims = {};
+if (!DUO.hist || typeof DUO.hist !== 'object') DUO.hist = {};
+if (!DUO.bossTiers || typeof DUO.bossTiers !== 'object') DUO.bossTiers = {};
+if (!DUO.tugVoid || typeof DUO.tugVoid !== 'object') DUO.tugVoid = {};
+if (!DUO.presence || typeof DUO.presence !== 'object') DUO.presence = {};
+if (!DUO.seasonRewards || typeof DUO.seasonRewards !== 'object') DUO.seasonRewards = {};
 if (DUO.room) arenaTab = 'couple';
 
 const LEAGUE_KEY = P.duoKey + '_league';
 let LEAGUE = { enabled: true, players: {}, hist: {}, feed: [], seenTs: 0, lastTs: 0, _lastAutoPush: 0 };
 try { LEAGUE = Object.assign(LEAGUE, JSON.parse(localStorage.getItem(LEAGUE_KEY) || '{}')); } catch (e) {}
 if (!LEAGUE.seenTs) LEAGUE.seenTs = LEAGUE.lastTs || Date.now();
+if (!LEAGUE.players || typeof LEAGUE.players !== 'object') LEAGUE.players = {};
+if (!LEAGUE.hist || typeof LEAGUE.hist !== 'object') LEAGUE.hist = {};
+if (!Array.isArray(LEAGUE.feed)) LEAGUE.feed = [];
 
 function getFriendProfile() {
   if (!P.isFriendsApp) return null;
@@ -5953,7 +5964,7 @@ function getMyWeekStats(s) {
   const wkVol = Math.round(wkVolRaw);
   wkKm = Math.round(wkKm * 10) / 10;
   const kg = getLatestWeight() || +D.p.kg || 65;
-  const rel = Math.round((((wkVol + wkCardioEq) / kg) * P.relBoost) * 10) / 10;
+  const rel = Math.round((((wkVol + wkCardioEq) / kg) * (+P.relBoost || 1)) * 10) / 10;
   return { wk, wkTrades: duelSS.length, wkAllTrades, wkVol, wkXP, wkKm, kg, rel, wkHasRace };
 }
 
@@ -6612,7 +6623,7 @@ function updateArenaDOM() {
   const prevWkEl = $('#tugPrevWk');
   if (prevWkEl) prevWkEl.innerHTML = renderPrevWeekTugHTML(my.wk, p ? p.name : '');
 
-  const [minP, maxP] = P.tugBounds;
+  const [minP, maxP] = Array.isArray(P.tugBounds) ? P.tugBounds : [20, 80];
   const visualPos = tugVoided ? 50 : Math.max(minP, Math.min(maxP, pct));
   const barL = $('#tugLeftBar'), barR = $('#tugRightBar'), wrap = $('#tugClashWrap');
   if (barL) barL.style.width = visualPos + '%';
@@ -7451,7 +7462,7 @@ function mountArena() {
     const totRel = my.rel + pRel;
     const myPct = totRel > 0 ? Math.min(92, Math.max(8, Math.round((my.rel / totRel) * 100))) : 50;
     const pct = (weekEnded || tugVoided) ? 50 : myPct;
-    const [minP, maxP] = P.tugBounds;
+    const [minP, maxP] = Array.isArray(P.tugBounds) ? P.tugBounds : [20, 80];
     const visualPos = tugVoided ? 50 : Math.max(minP, Math.min(maxP, pct));
     $('#tugLeftBar').style.width = visualPos + '%';
     $('#tugRightBar').style.width = (100 - visualPos) + '%';
@@ -7520,7 +7531,7 @@ function computeLeagueRangeStats(s, dStart, dEnd, ymFilter) {
   });
 
   const kg = getLatestWeight() || +D.p.kg || 70;
-  const rel = Math.round((((Math.round(volRaw) + cardioEq) / kg) * P.relBoost) * 10) / 10;
+  const rel = Math.round((((Math.round(volRaw) + cardioEq) / kg) * (+P.relBoost || 1)) * 10) / 10;
   return {
     rel,
     xp: Math.round(xp),
@@ -9311,12 +9322,23 @@ function R() {
   renderBnav();
 
   const views = { h: vHero, t: vTreino, a: vArena, p: vProgresso, d: vDados };
-  $('#m').innerHTML = (views[V] || vHero)();
-
-  if (V === 'h') ap();
-  if (V === 'a') mountArena();
-  if (V === 't' && subT === 'log') { pm0 = pmul(); upd(); }
-  if (V === 'p' && subP === 'ev') dc();
+  try {
+    $('#m').innerHTML = (views[V] || vHero)();
+    if (V === 'h') ap();
+    if (V === 'a') mountArena();
+    if (V === 't' && subT === 'log') { pm0 = pmul(); upd(); }
+    if (V === 'p' && subP === 'ev') dc();
+  } catch (err) {
+    const msg = (err && (err.message || String(err))) || 'Erro desconhecido';
+    $('#m').innerHTML = `<div class="c c-danger col">
+      <b class="t-red">⚠️ Erro ao abrir este separador (${esc(APP_VER)})</b>
+      <div class="subbox t-xs" style="word-break:break-word">${esc(msg)}</div>
+      <div class="row">
+        <button class="b btn-sm f1" onclick="R()">🔄 Tentar novamente</button>
+        <button class="g btn-sm" onclick="localStorage.removeItem(DUO_KEY);localStorage.removeItem(LEAGUE_KEY);location.reload()">🧹 Limpar cache Arena</button>
+      </div>
+    </div>`;
+  }
 }
 
 let _booted = false;
