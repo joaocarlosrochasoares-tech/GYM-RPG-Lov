@@ -1,5 +1,5 @@
 /* ==========================================================================
-   GYM RPG v8.9 — Motor Partilhado (João, Midina & Liga de Amigos)
+   GYM RPG v9.0 — Motor Partilhado (João, Midina & Liga de Amigos)
    Lê toda a configuração específica a partir de window.PROFILE (config.js)
    ========================================================================== */
 'use strict';
@@ -18,15 +18,15 @@ const sharedMedia = f => MEDIA_BASE + f;
 const IC = ['🛡️', '🦵', '⚓', '🔥'];
 const LG = P.legacyDays || {};
 const EMB = 'embutido';
-const APP_VER = 'v8.9';
+const APP_VER = 'v9.0';
 const APP_CHANGELOG = {
   ver: APP_VER,
   date: '24/12/2026',
   title: 'Novidades da Atualização',
   items: [
-    '👁️ Visitar Heróis melhorado: visor do Avatar corrigido em 2:3 sem cortes + estatísticas e últimas corridas do amigo.',
-    '🔔 Notificações Push na Liga de Amigos: ativa em Dados para receber avisos de Casal, Liga e Provas.',
-    '🏋️ 4 Exercícios 1RM à escolha (Amigos): escolhe os 4 exercícios de destaque na tua janela do Herói.'
+    '⚡ Arranque & Navegação Turbo: abertura instantânea da cache, fontes sem bloqueio e cálculos de treino otimizados em O(1).',
+    '🎬 Avatares & Vídeos Instantâneos: cache persistente de vídeos MP4 + pré-carregamento em RAM para abrir Herói, Arena e Visitar Herói sem esperas.',
+    '📋 Histórico paginado e animações de fundo em pausa inteligente durante modais para máxima fluidez no telemóvel.'
   ]
 };
 
@@ -71,8 +71,8 @@ if (!D.p || !D.p.kg) D.p = Object.assign({}, P.defaultProfile);
 delete D.p.refKg; delete D.p.peakLc;
 
 /* ===== CACHE DE ESTADO S() ===== */
-let _sCache = null, _sDirty = true;
-const invS = () => { _sDirty = true; _sCache = null; };
+let _sCache = null, _sDirty = true, _whSorted = null;
+const invS = () => { _sDirty = true; _sCache = null; _whSorted = null; };
 
 const save = () => {
   invS();
@@ -100,7 +100,7 @@ let nxType = 'weight';
 let day = getDays()[0], face = 'video', pe = 0, rng = 0, draft = {}, dvByDay = {}, rs = 0;
 let ch = null, pm0 = 1, CK = 1, tmpEx = {}, cPick = 0;
 let runOff = 0, runMode = 'm';
-let hf = '', hdi = -1, editIdx = -1, exChart = '__MAIN__', raceEditId = '';
+let hf = '', histLim = 35, hdi = -1, editIdx = -1, exChart = '__MAIN__', raceEditId = '';
 const getDayDate = d => (dvByDay && dvByDay[d]) || td();
 
 const CARDIO_OPTS = ['ESTEIRA', 'BICICLETA', 'ELÍPTICA', 'ESCADAS', 'CORRIDA'];
@@ -366,8 +366,14 @@ const dnum = d => Math.round(Date.parse(d) / DAY);
 const wkn = n => Math.floor((n + 3) / 7);
 const dstr = n => new Date(n * DAY).toISOString().slice(0, 10);
 
+function getWhSorted() {
+  if (!_whSorted) {
+    _whSorted = (D.wh || []).filter(x => x && +x.kg > 0).sort((a, b) => a.d < b.d ? -1 : 1);
+  }
+  return _whSorted;
+}
 function getLatestWeight() {
-  const h = (D.wh || []).filter(x => +x.kg > 0).sort((a, b) => a.d < b.d ? -1 : 1);
+  const h = getWhSorted();
   return h.length ? +h[h.length - 1].kg : (+D.p.kg || 0);
 }
 
@@ -499,7 +505,16 @@ function xpE(e, kg) {
   return 0;
 }
 
-const sd = () => { try { localStorage.setItem(P.draftKey, JSON.stringify({ draft, dvByDay, tmpEx })); } catch (e) {} };
+let _sdT = null;
+function flushDraftNow() {
+  clearTimeout(_sdT); _sdT = null;
+  try { localStorage.setItem(P.draftKey, JSON.stringify({ draft, dvByDay, tmpEx })); } catch (e) {}
+}
+const sd = immediate => {
+  if (immediate) return flushDraftNow();
+  clearTimeout(_sdT);
+  _sdT = setTimeout(flushDraftNow, 220);
+};
 
 /* Provas Militares (João) */
 const TIERS = [100, 150, 200, 250, 300], MARKS = [50, 100, 150, 200, 250, 300];
@@ -692,16 +707,22 @@ function S() {
   const W = {}, M = {}, Y = {}, pb = {};
   let vol = 0, mv = 0, ms = 0;
   const Z = { sup: {}, agach: {}, dead: {}, hip: {} }, QW = {}, rc = {}, rcAll = {};
+  const exBest1RM = {}, exLast = {};
 
   D.ss.forEach(s => {
     let v = 0, n = 0;
     const sKg = swt(s);
     s.ex.forEach(e => {
-      const k = mk(e.n), c = cd(e.n);
+      const en = nz(e.n), k = mk(e.n), c = cd(e.n);
+      if (en && e.s && e.s.length) exLast[en] = { d: s.d, e };
       v += volE(e, sKg);
       e.s.forEach(([w, r]) => {
         n++;
         if (c) return;
+        if (w > 0 && r >= 1 && r <= 15) {
+          const o15 = rm(w, r);
+          if (o15 > (exBest1RM[en] || 0)) exBest1RM[en] = o15;
+        }
         if (k) {
           const o = rm(w, r);
           b[k] = Math.max(b[k], o);
@@ -890,7 +911,8 @@ function S() {
     yr: ds.length ? Math.floor((Math.max(...ds) - Math.min(...ds)) / 315576e5) : 0,
     full: Object.values(Y).some(x => x.size >= (P.customPlans ? 4 : 5)), t: rank(lv),
     racesMeta, maxMonthKm, maxSingleDmg, doublePR, phoenix, perfectWk,
-    achXP, mchXP, monthStats: { ym: curYM, tr: moTr, km: curMoKm, pr: moPR }
+    achXP, mchXP, monthStats: { ym: curYM, tr: moTr, km: curMoKm, pr: moPR },
+    exBest1RM, exLast
   };
   _sDirty = false;
   return _sCache;
@@ -1196,9 +1218,58 @@ const IDB = (() => {
 })();
 
 const VU = {}, VX = new Set(), VBAD = new Set();
+const _vidBlobMap = new Map(), _vidBlobPend = new Map(), _imgWarmed = new Set();
+const MAX_VID_BLOBS = 10;
+
+function warmImage(url) {
+  if (!url || url.startsWith('data:') || _imgWarmed.has(url)) return;
+  _imgWarmed.add(url);
+  const im = new Image();
+  im.decoding = 'async';
+  im.src = url;
+}
+
+function getCachedVideoSync(url) {
+  if (!url) return '';
+  if (url.startsWith('blob:') || url.startsWith('data:')) return url;
+  return _vidBlobMap.get(url) || '';
+}
+
+function getFastVideoUrl(url) {
+  if (!url) return Promise.resolve(null);
+  if (url.startsWith('blob:') || url.startsWith('data:')) return Promise.resolve(url);
+  if (_vidBlobMap.has(url)) {
+    const val = _vidBlobMap.get(url);
+    _vidBlobMap.delete(url);
+    _vidBlobMap.set(url, val);
+    return Promise.resolve(val);
+  }
+  if (_vidBlobPend.has(url)) return _vidBlobPend.get(url);
+  const prom = fetch(url)
+    .then(r => (r && r.ok ? r.blob() : null))
+    .then(blob => {
+      if (!blob || !blob.size) return null;
+      const objUrl = URL.createObjectURL(blob);
+      _vidBlobMap.set(url, objUrl);
+      if (_vidBlobMap.size > MAX_VID_BLOBS) {
+        const oldestKey = _vidBlobMap.keys().next().value;
+        const oldestVal = _vidBlobMap.get(oldestKey);
+        _vidBlobMap.delete(oldestKey);
+        // Só liberta se não estiver a ser usado num elemento <video> ativo
+        const inUse = [...document.querySelectorAll('video')].some(v => v.src === oldestVal);
+        if (!inUse && oldestVal) try { URL.revokeObjectURL(oldestVal); } catch (e) {}
+      }
+      return objUrl;
+    })
+    .catch(() => null)
+    .finally(() => _vidBlobPend.delete(url));
+  _vidBlobPend.set(url, prom);
+  return prom;
+}
+
 const hasV = k => !VBAD.has(k) && (VX.has(k) || !!P.avatarVideos[k]);
 async function vsrc(k) {
-  if (k in VU) return VU[k];
+  if (k in VU && VU[k]) return VU[k];
   let u = null;
   if (VX.has(k)) {
     try {
@@ -1206,7 +1277,10 @@ async function vsrc(k) {
       if (x) u = typeof x === 'string' ? x : URL.createObjectURL(x);
     } catch (e) {}
   }
-  if (!u) u = P.avatarVideos[k] || null;
+  if (!u && P.avatarVideos[k]) {
+    const raw = P.avatarVideos[k];
+    u = (await getFastVideoUrl(raw)) || raw;
+  }
   return VU[k] = u;
 }
 
@@ -1257,6 +1331,13 @@ function ap() {
     v.onloadeddata = () => { if (face === 'video' && $('#iV') === v) vis(); };
     v.onplaying = () => { if (face === 'video' && !scanMode && $('#iV') === v) { v.style.opacity = '1'; if ($('#iF')) $('#iF').style.opacity = '0'; } };
     v.onerror = () => { VBAD.add(k); vis(); };
+  }
+  const fastU = (k in VU && VU[k]) ? VU[k] : (!VX.has(k) && P.avatarVideos[k] ? getCachedVideoSync(P.avatarVideos[k]) : '');
+  if (v && fastU && hasV(k)) {
+    if (v.getAttribute('src') !== fastU) v.src = fastU;
+    vis();
+    if (face === 'video' && !scanMode) v.play().catch(() => {});
+    return;
   }
   vis();
   if (hasV(k)) {
@@ -2085,7 +2166,7 @@ function openVisitHeroModal(source, key) {
       ${skinObj ? `<div class="visit-aura-tag">${skinObj.ico} ${esc(skinObj.name)}</div>` : ''}
       <img id="vHeroF" alt="${esc(pData.name)}" class="${imgCls}" src="${avInfo.frente}" onerror="this.onerror=null;this.style.opacity='0.2'">
       <img id="vHeroB" alt="${esc(pData.name)} costas" class="${imgCls}" src="${avInfo.costas}" style="opacity:0" onerror="this.onerror=null;this.style.opacity='0.2'">
-      <video id="vHeroV" class="${vidCls}" data-hasvid="${avInfo.video ? '1' : '0'}" ${avInfo.video ? `src="${avInfo.video}"` : ''} poster="${avInfo.frente}" muted loop playsinline autoplay preload="metadata" disablepictureinpicture style="opacity:0;transform:${avInfo.videoTransform}"></video>
+      <video id="vHeroV" class="${vidCls}" data-hasvid="${avInfo.video ? '1' : '0'}" poster="${avInfo.frente}" muted loop playsinline autoplay preload="auto" disablepictureinpicture style="opacity:0;transform:${avInfo.videoTransform}"></video>
     </div>
 
     <div class="visit-hero-modes">
@@ -2199,7 +2280,25 @@ function openVisitHeroModal(source, key) {
     v.muted = true; v.defaultMuted = true; v.playsInline = true;
     v.onplaying = () => { if (_visitFace === 'video' && $('#vHeroV') === v) { v.style.opacity = '1'; const fEl = $('#vHeroF'); if (fEl) fEl.style.opacity = '0'; } };
     v.onerror = () => { v.dataset.hasvid = '0'; setVisitFace('frente'); };
-    setVisitFace('video');
+    const cachedV = getCachedVideoSync(avInfo.video);
+    if (cachedV) {
+      v.src = cachedV;
+      setVisitFace('video');
+    } else {
+      _visitFace = 'video';
+      const fEl = $('#vHeroF');
+      if (fEl) fEl.style.opacity = '1';
+      [['vBtnV', 'video'], ['vBtnF', 'frente'], ['vBtnC', 'costas']].forEach(([id, k]) => {
+        const b = $('#' + id);
+        if (b) b.className = (k === 'video' ? 'b' : 'g') + ' btn-xs btn-sq';
+      });
+      getFastVideoUrl(avInfo.video).then(u => {
+        if ($('#vHeroV') !== v) return;
+        const finalSrc = u || avInfo.video;
+        v.src = finalSrc;
+        if (_visitFace === 'video') setVisitFace('video');
+      });
+    }
   } else {
     setVisitFace('frente');
   }
@@ -2249,7 +2348,7 @@ function vHero() {
       <button type="button" class="hero-prof-btn" onclick="pe=!pe;R()" title="Editar perfil">${inf}</button>
       <img id="iF" alt="Avatar de frente" class="${imgCls}">
       <img id="iB" alt="Avatar de costas" class="${imgCls}" style="opacity:0">
-      <video id="iV" class="${vidCls}" muted loop playsinline autoplay preload="metadata" disablepictureinpicture style="opacity:0;transform:${P.videoTransform}"></video>
+      <video id="iV" class="${vidCls}" muted loop playsinline autoplay preload="auto" disablepictureinpicture style="opacity:0;transform:${P.videoTransform}"></video>
       <canvas id="heroAuraCv" class="hero-layer"></canvas>
       <svg id="scanSvg" viewBox="0 0 200 300" class="hero-layer hidden"></svg>
       <div id="scanHud" class="hidden"></div>
@@ -2501,25 +2600,17 @@ function updateRestUI() {
 }
 
 function last(n) {
-  const z = nz(n), c = cd(n);
-  for (let j = D.ss.length - 1; j >= 0; j--) {
-    const s = D.ss[j], e = s.ex.find(x => nz(x.n) === z);
-    if (e) {
-      const [w, r] = c ? e.s[0] : e.s.reduce((a, b) => rm(...b) > rm(...a) ? b : a);
-      const df = (Date.now() - Date.parse(s.d)) / 864e5;
-      return `${df >= 5 && df <= 9 ? 'Semana passada' : fd(s.d)}: ${c ? c[2](w, r) : `${fm(w)}kg × ${r}`}`;
-    }
-  }
-  return '';
+  const z = nz(n), rec = S().exLast[z];
+  if (!rec || !rec.e || !rec.e.s || !rec.e.s.length) return '';
+  const c = cd(n), e = rec.e;
+  const [w, r] = c ? e.s[0] : e.s.reduce((a, b) => rm(...b) > rm(...a) ? b : a);
+  const df = (Date.now() - Date.parse(rec.d)) / 864e5;
+  return `${df >= 5 && df <= 9 ? 'Semana passada' : fd(rec.d)}: ${c ? c[2](w, r) : `${fm(w)}kg × ${r}`}`;
 }
 
 function bestEx1RM(n) {
   if (car(n) || cd(n) === BW) return 0;
-  const z = nz(n); let best = 0;
-  D.ss.forEach(s => (s.ex || []).forEach(e => {
-    if (nz(e.n) === z) (e.s || []).forEach(([w, r]) => { if (w > 0 && r >= 1 && r <= 15) best = Math.max(best, rm(w, r)); });
-  }));
-  return best;
+  return S().exBest1RM[nz(n)] || 0;
 }
 
 function prTargetTxt(n) {
@@ -2662,7 +2753,18 @@ function vLog() {
 }
 
 function pmul() {
-  const t = { d: ($('#dt') && $('#dt').value) || getDayDate(day), day, ex: [] };
+  const dVal = ($('#dt') && $('#dt').value) || getDayDate(day);
+  const s = S(), dnVal = dnum(dVal);
+  if (!isFinite(dnVal)) return 1;
+  if (s.last == null) return 1;
+  if (dnVal >= s.last) {
+    if (dnVal === s.last) return s.mult ? STK_MULT : 1;
+    const g0 = eg(s.last, dnVal);
+    const keeps = g0 <= STK_GAP || (g0 <= STK_SHIELD_GAP && s.shields > 0);
+    const nextCn = keeps ? (s.wkc + 1) : 1;
+    return nextCn >= STK_META ? STK_MULT : 1;
+  }
+  const t = { d: dVal, day, ex: [] };
   D.ss.push(t);
   invS();
   let m = 1;
@@ -3671,7 +3773,7 @@ function fin(opts) {
     }
   }
   const dVal = ($('#dt') && $('#dt').value) || getDayDate(day);
-  delete draft[day]; delete tmpEx[day]; delete dvByDay[day]; cPick = 0; sd();
+  delete draft[day]; delete tmpEx[day]; delete dvByDay[day]; cPick = 0; sd(true);
   commitWorkoutSession(day, dVal, sum.validEx, isEdit, oldS, false);
 }
 
@@ -3757,19 +3859,20 @@ function hDel(i, b) {
 
 function vHist() {
   const s = S(), T = dnum(td());
-  const tv = D.ss.reduce((a, x) => a + x.ex.reduce((b, e) => b + volE(e, swt(x)), 0), 0);
   const list = D.ss.map((x, i) => [x, i]).filter(([x]) => !hf || x.day === hf).reverse();
+  const shown = list.slice(0, histLim);
+  const more = list.length - shown.length;
   return `<div class="c">
     <b class="t-acc">📋 Treinos registados</b>
-    <div class="t-xs t-dim mt1 num">${D.ss.length} treinos · volume total ${fx(tv)} kg${s.lastD ? ` · último ${fd(s.lastD)} (${quando(T - dnum(s.lastD))})` : ''}</div>
+    <div class="t-xs t-dim mt1 num">${D.ss.length} treinos · volume total ${fx(s.vol)} kg${s.lastD ? ` · último ${fd(s.lastD)} (${quando(T - dnum(s.lastD))})` : ''}</div>
     <div class="row mt2 row-wrap">
       <button class="g btn-xs" onclick="dlf('${P.exportPrefix}.csv',csvT(),'text/csv')">⬇ CSV</button>
       <button class="g btn-xs" onclick="dlf('${P.exportPrefix}.json',jsonT(),'application/json')">⬇ JSON</button>
     </div>
   </div>
-  <div class="g3">${['', ...getDays()].map(d => `<button onclick="hf='${jsEsc(d)}';R()" class="day-btn trunc ${d.includes('Corrida') ? 'day-btn-wide' : ''} ${d === hf ? 'b' : 'g'}">${esc(d) || 'Todos'}</button>`).join('')}</div>` +
-  (list.length ? list.map(([x, i]) => {
-    const q = s.sx.get(x), v = x.ex.reduce((a, e) => a + volE(e, swt(x)), 0);
+  <div class="g3">${['', ...getDays()].map(d => `<button onclick="hf='${jsEsc(d)}';histLim=35;R()" class="day-btn trunc ${d.includes('Corrida') ? 'day-btn-wide' : ''} ${d === hf ? 'b' : 'g'}">${esc(d) || 'Todos'}</button>`).join('')}</div>` +
+  (shown.length ? shown.map(([x, i]) => {
+    const q = s.sx.get(x), v = q ? q.v : x.ex.reduce((a, e) => a + volE(e, swt(x)), 0);
     return `<details class="c">
       <summary>
         <div class="row-between">
@@ -3784,7 +3887,7 @@ function vHist() {
         <button class="g btn-sm btn-danger" onclick="hDel(${i},this)">🗑️ Apagar</button>
       </div>
     </details>`;
-  }).join('') : '<div class="c t-xs t-mut">Sem treinos registados neste filtro.</div>');
+  }).join('') + (more > 0 ? `<button class="g btn-sm btn-full" onclick="histLim+=40;R()">⬇ Mostrar mais treinos (${more} restantes)</button>` : '') : '<div class="c t-xs t-mut">Sem treinos registados neste filtro.</div>');
 }
 
 /* ===== SECÇÃO 4: PROGRESSO (EVOLUÇÃO + RESUMO + PROVAS + CONQUISTAS) ===== */
@@ -4544,14 +4647,19 @@ function wInit() {
   wCur();
 }
 function wAt(d) {
-  const h = (D.wh || []).filter(x => +x.kg > 0).sort((a, b) => a.d < b.d ? -1 : 1);
+  const h = getWhSorted();
+  if (!h.length) return +D.p.kg || 0;
   let v = null;
-  h.forEach(x => { if (x.d <= d) v = +x.kg; });
-  return v != null ? v : (h[0] ? +h[0].kg : (+D.p.kg || 0));
+  for (let i = 0; i < h.length; i++) {
+    if (h[i].d <= d) v = +h[i].kg;
+    else break;
+  }
+  return v != null ? v : +h[0].kg;
 }
 function swt(s) { return +s.kg > 0 ? +s.kg : wAt(s.d); }
 function wCur() {
-  const h = (D.wh || []).filter(x => +x.kg > 0).sort((a, b) => a.d < b.d ? -1 : 1);
+  _whSorted = null;
+  const h = getWhSorted();
   if (h.length) D.p.kg = +h[h.length - 1].kg;
 }
 function mergeWh(a, b, whDel) {
@@ -4943,9 +5051,12 @@ function syncBgMode() {
   try { const s = S(); BG.mode = s.gl > ATR_DIAS ? 'atrophy' : dlAct() ? 'deload' : s.mult ? 'streak' : 'normal'; } catch (e) {}
   if (typeof syncHeroMode === 'function') syncHeroMode();
 }
+function hasOpenModal() {
+  return !!document.querySelector('.modal-bg');
+}
 function renderAppBg(ts) {
   requestAnimationFrame(renderAppBg);
-  if (document.hidden) return;
+  if (document.hidden || hasOpenModal()) return;
   if (ts - BG.lastFrame < 45) return; // ~22 FPS leve e fluido
   BG.lastFrame = ts;
 
@@ -5060,7 +5171,7 @@ function bindHeroCanvas() {
 function initHeroAura() { if (HA.running) return; HA.running = true; requestAnimationFrame(renderHeroAura); }
 function renderHeroAura(ts) {
   requestAnimationFrame(renderHeroAura);
-  if (document.hidden || V !== 'h') return;
+  if (document.hidden || V !== 'h' || hasOpenModal()) return;
   if (ts - HA.lastFrame < 42) return; // ~24 FPS suave
   HA.lastFrame = ts;
   HA.tick++;
@@ -6792,7 +6903,14 @@ async function duoPoll(force) {
     const prevTrophySig = mkTrSig(DUO.trophies);
     const prevVoidSig = mkVdSig(DUO.tugVoid);
     const prevPresSig = mkPrSig(DUO.presence);
-    if (peerKey) DUO.peer = players[peerKey];
+    if (peerKey) {
+      DUO.peer = players[peerKey];
+      try {
+        const pg = DUO.peer.gender ? (DUO.peer.gender === 'f' ? 'f' : 'm') : (!P.isMidina ? 'f' : 'm');
+        const pAv = getRemoteAvatarInfo(pg, +DUO.peer.lv || 1);
+        warmImage(pAv.frente);
+      } catch (e) {}
+    }
 
     // Auto-alinhamento seguro da Arena: nunca publica zeros antes do backup Firebase carregar
     try {
@@ -7116,7 +7234,17 @@ const TIER_STYLES = [
   { name: 'APEX',       col: '#f43f5e', glow: 'rgba(244,63,94,.75)',  sparks: 70, speed: 2.35 }
 ];
 let _bossAnimId = null, _bossEnraged = false, _bossDead = false;
-const _mediaCache = {};
+const MEDIA_MAP_KEY = 'gymrpg_media_map_v1';
+const _mediaCache = (() => {
+  try {
+    const raw = JSON.parse(localStorage.getItem(MEDIA_MAP_KEY) || 'null');
+    if (raw && raw.ts && (Date.now() - raw.ts) < 7 * 864e5 && raw.map) return raw.map;
+  } catch (e) {}
+  return {};
+})();
+function saveMediaCache() {
+  try { localStorage.setItem(MEDIA_MAP_KEY, JSON.stringify({ ts: Date.now(), map: _mediaCache })); } catch (e) {}
+}
 
 const getTierStyle = tier => TIER_STYLES[Math.max(0, Math.min(TIER_STYLES.length - 1, (tier || 1) - 1))];
 
@@ -7130,20 +7258,65 @@ function keepVideoAlive(vid) {
   vid.addEventListener('pause', () => setTimeout(nudge, 150));
 }
 
+async function resolveFirstMedia(cacheKey, candidates) {
+  if (_mediaCache[cacheKey]) return _mediaCache[cacheKey];
+  // Proba em paralelo via HEAD para evitar 8+ 404s em sequência
+  const checks = await Promise.all(candidates.map(c =>
+    fetch(c.src, { method: 'HEAD' }).then(r => (r && r.ok ? c : null)).catch(() => null)
+  ));
+  const hit = checks.find(Boolean) || null;
+  if (hit) {
+    _mediaCache[cacheKey] = hit;
+    saveMediaCache();
+  }
+  return hit;
+}
+
+function attachArenaVideo(vid, img, rawSrc, isBoss) {
+  const syncUrl = getCachedVideoSync(rawSrc);
+  const apply = u => {
+    if (!document.body.contains(vid)) return;
+    const src = u || rawSrc;
+    vid.onloadeddata = () => {
+      if (!document.body.contains(vid)) return;
+      img.style.display = 'none';
+      vid.style.display = 'block';
+      if (isBoss && _bossDead) vid.pause();
+      else vid.play().catch(() => {});
+    };
+    if (vid.getAttribute('src') !== src) { vid.src = src; }
+    if (vid.readyState >= 2) {
+      img.style.display = 'none';
+      vid.style.display = 'block';
+    }
+    if (isBoss && _bossDead) vid.pause();
+    else vid.play().catch(() => {});
+  };
+  if (syncUrl) { apply(syncUrl); return; }
+  getFastVideoUrl(rawSrc).then(apply);
+}
+
 function loadBossMedia(bossNumber, tier) {
   const vid = $('#arBossVid'), img = $('#arBossImg');
   if (!vid || !img) return;
   keepVideoAlive(vid);
 
+  // Poster imediato enquanto o vídeo abre (zero ecrã preto)
+  const posterWebp = sharedMedia(`boss_${bossNumber}_t1.webp`);
+  const posterJpg = sharedMedia(`boss_${bossNumber}_t1.jpg`);
+  img.onerror = () => { img.onerror = null; img.src = posterJpg; };
+  img.src = posterWebp;
+  img.style.display = 'block';
+
   const cacheKey = `boss_${bossNumber}_${tier}`;
-  if (_mediaCache[cacheKey]) {
-    const c = _mediaCache[cacheKey];
-    if (c.type === 'vid') {
-      img.style.display = 'none';
-      if (vid.getAttribute('src') !== c.src) { vid.src = c.src; vid.load(); }
-      vid.style.display = 'block'; if (!_bossDead) vid.play().catch(() => {}); else vid.pause();
+  const cached = _mediaCache[cacheKey];
+  if (cached) {
+    if (cached.type === 'vid') {
+      attachArenaVideo(vid, img, cached.src, true);
     } else {
-      vid.style.display = 'none'; img.src = c.src; img.style.display = 'block';
+      vid.style.display = 'none';
+      img.src = cached.src;
+      img.style.display = 'block';
     }
     return;
   }
@@ -7155,21 +7328,11 @@ function loadBossMedia(bossNumber, tier) {
     candidates.push({ type: 'img', src: sharedMedia(`boss_${bossNumber}_t${t}.jpg`) });
     candidates.push({ type: 'img', src: sharedMedia(`boss_${bossNumber}_t${t}.png`) });
   }
-  let i = 0;
-  function tryNext() {
-    if (i >= candidates.length) return;
-    const c = candidates[i++];
-    if (c.type === 'vid') {
-      vid.onerror = tryNext;
-      vid.onloadeddata = () => { _mediaCache[cacheKey] = c; img.style.display = 'none'; vid.style.display = 'block'; if (!_bossDead) vid.play().catch(() => {}); else vid.pause(); };
-      vid.src = c.src; vid.load();
-    } else {
-      img.onerror = tryNext;
-      img.onload = () => { _mediaCache[cacheKey] = c; vid.style.display = 'none'; img.style.display = 'block'; };
-      img.src = c.src;
-    }
-  }
-  tryNext();
+  resolveFirstMedia(cacheKey, candidates).then(hit => {
+    if (!hit || $('#arBossVid') !== vid) return;
+    if (hit.type === 'vid') attachArenaVideo(vid, img, hit.src, true);
+    else { vid.style.display = 'none'; img.src = hit.src; img.style.display = 'block'; }
+  });
 }
 
 function loadFighterMedia(vidId, imgId, basePath, fallbackPhoto, mirror) {
@@ -7179,14 +7342,12 @@ function loadFighterMedia(vidId, imgId, basePath, fallbackPhoto, mirror) {
   vid.classList.toggle('mirror', !!mirror);
   img.classList.toggle('mirror', !!mirror);
 
-  if (_mediaCache[basePath]) {
-    const c = _mediaCache[basePath];
-    if (c.type === 'vid') {
-      img.style.display = 'none';
-      if (vid.getAttribute('src') !== c.src) { vid.src = c.src; vid.load(); }
-      vid.style.display = 'block'; vid.play().catch(() => {});
+  const cached = _mediaCache[basePath];
+  if (cached) {
+    if (cached.type === 'vid') {
+      attachArenaVideo(vid, img, cached.src, false);
     } else {
-      vid.style.display = 'none'; img.src = c.src; img.style.display = 'block';
+      vid.style.display = 'none'; img.src = cached.src; img.style.display = 'block';
     }
     return;
   }
@@ -7200,24 +7361,15 @@ function loadFighterMedia(vidId, imgId, basePath, fallbackPhoto, mirror) {
     { type: 'img', src: basePath + '.jpg' },
     { type: 'img', src: basePath + '.png' }
   ];
-  let i = 0;
-  function tryNext() {
-    if (i >= candidates.length) {
+  resolveFirstMedia(basePath, candidates).then(hit => {
+    if ($('#' + vidId) !== vid) return;
+    if (!hit) {
       if (fallbackPhoto) { img.src = fallbackPhoto; img.style.display = 'block'; }
       return;
     }
-    const c = candidates[i++];
-    if (c.type === 'vid') {
-      vid.onerror = tryNext;
-      vid.onloadeddata = () => { _mediaCache[basePath] = c; img.style.display = 'none'; vid.style.display = 'block'; vid.play().catch(() => {}); };
-      vid.src = c.src; vid.load();
-    } else {
-      img.onerror = tryNext;
-      img.onload = () => { _mediaCache[basePath] = c; vid.style.display = 'none'; img.style.display = 'block'; };
-      img.src = c.src;
-    }
-  }
-  tryNext();
+    if (hit.type === 'vid') attachArenaVideo(vid, img, hit.src, false);
+    else { vid.style.display = 'none'; img.src = hit.src; img.style.display = 'block'; }
+  });
 }
 
 function stopBossCanvas() { if (_bossAnimId) { cancelAnimationFrame(_bossAnimId); _bossAnimId = null; } }
@@ -7256,14 +7408,40 @@ function startBossCanvas(tier, enraged, dead) {
   tick();
 }
 
+let _mediaPreloaded = false;
 function preloadArenaMedia() {
-  if (!DUO || !DUO.url) return;
+  if (!hasCoupleRoom()) return;
   const wk = wkn(dnum(td()));
   const bossNum = (Math.abs(wk) % BOSSES.length) + 1;
   const tier = Math.min(5, getActiveBossTier(wk));
-  [sharedMedia('tug_joao.mp4'), sharedMedia('tug_midina.mp4'), sharedMedia(`boss_${bossNum}_t${tier}.mp4`)].forEach(src => {
-    fetch(src, { cache: 'force-cache' }).catch(() => {});
+  warmImage(sharedMedia(`boss_${bossNum}_t1.webp`));
+  const bossKey = `boss_${bossNum}_${tier}`;
+  const maxT = Math.min(5, Math.max(1, tier || 1)), cands = [];
+  for (let t = maxT; t >= 1; t--) {
+    cands.push({ type: 'vid', src: sharedMedia(`boss_${bossNum}_t${t}.mp4`) });
+    cands.push({ type: 'img', src: sharedMedia(`boss_${bossNum}_t${t}.webp`) });
+    cands.push({ type: 'img', src: sharedMedia(`boss_${bossNum}_t${t}.jpg`) });
+  }
+  resolveFirstMedia(bossKey, cands).then(hit => {
+    if (hit && hit.type === 'vid') getFastVideoUrl(hit.src);
+    else if (hit) warmImage(hit.src);
   });
+  [sharedMedia('tug_joao'), sharedMedia('tug_midina')].forEach(bp => {
+    resolveFirstMedia(bp, [{ type: 'vid', src: bp + '.mp4' }, { type: 'img', src: bp + '.webp' }, { type: 'img', src: bp + '.jpg' }])
+      .then(hit => { if (hit && hit.type === 'vid') getFastVideoUrl(hit.src); else if (hit) warmImage(hit.src); });
+  });
+}
+
+function preloadKeyMedia() {
+  if (_mediaPreloaded || isOnboardingNeeded()) return;
+  _mediaPreloaded = true;
+  try {
+    const s = S(), k = stg(s.lv)[0];
+    warmImage(asrc('frente', s.lv));
+    warmImage(asrc('costas', s.lv));
+    if (hasV(k)) vsrc(k);
+    if (hasCoupleRoom()) setTimeout(preloadArenaMedia, 650);
+  } catch (e) {}
 }
 
 function renderPrevWeekTugHTML(curWk, peerName) {
@@ -8480,7 +8658,7 @@ async function gFind() {
 }
 async function cloudPullInner() {
   const f = await gFind(), lk = P.gLinkedPrefix + (CL.email || 'g');
-  if (!f) { CL.dirty = D.ss.length > 0; CL.gCount = 0; lss(lk, '1'); return; }
+  if (!f) { CL.dirty = D.ss.length > 0; CL.gCount = 0; lss(lk, '1'); return false; }
   CL.fid = f.id;
   const rd = await (await gapi(GA + 'drive/v3/files/' + f.id + '?alt=media')).json();
   CL.mt = f.modifiedTime;
@@ -8499,6 +8677,7 @@ async function cloudPullInner() {
     duoPushWorkout(null, null, S());
   }
   lss(lk, '1');
+  return !!res.localChanged;
 }
 async function doPushInner() {
   if (!CL.dirty || !CL.tok || !CL.ready) return;
@@ -8533,12 +8712,13 @@ async function cloudPoll() {
 }
 async function startSync() {
   setSt('sync'); CL.ready = false;
+  let changed = false;
   try {
-    await cloudPull(); CL.ready = true;
+    changed = !!(await cloudPull()); CL.ready = true;
     if (CL.dirty) await doPush(); else setSt('ok');
     clearInterval(CL.pl); CL.pl = setInterval(cloudPoll, 20000);
   } catch (e) { if (CL.st !== 'expired') setSt('err', e.message); }
-  R();
+  if (changed || V === 'd') R();
 }
 function savedGoogleEmail() {
   const acc = CL.email || lsg(P.gAccKey) || '';
@@ -8623,7 +8803,7 @@ function cloudInit() {
     if (DUO.url && fbSyncEnabled()) fbCloudPull(false);
     if (CL.tok) startSync();
   });
-  window.addEventListener('pagehide', () => flushFbKeepalive());
+  window.addEventListener('pagehide', () => { flushDraftNow(); flushFbKeepalive(); });
   if (!okId) { setSt('off'); return; }
   const go = n => {
     if (window.google && google.accounts && google.accounts.oauth2) {
@@ -9047,7 +9227,7 @@ async function forceRefreshApp() {
     const prefix = `gymrpg_${dir.replace(/[^a-z0-9]/gi, '_') || 'root'}_`;
     if ('caches' in window) {
       const ks = await caches.keys();
-      await Promise.all(ks.filter(k => k.startsWith(prefix) || k.startsWith('gymrpg-')).map(k => caches.delete(k)));
+      await Promise.all(ks.filter(k => k !== 'gymrpg_media_v1' && (k.startsWith(prefix) || k.startsWith('gymrpg-'))).map(k => caches.delete(k)));
     }
     if ('serviceWorker' in navigator) {
       const regs = await navigator.serviceWorker.getRegistrations();
@@ -9494,6 +9674,7 @@ function boot() {
     duoPoll(true);
     leaguePoll(true);
     initPush();
+    setTimeout(preloadKeyMedia, 500);
     setTimeout(checkPendingRacePushes, 3000);
     IDB.keys().then(ks => {
       let n = 0;
@@ -9514,6 +9695,7 @@ function boot() {
 
   document.addEventListener('visibilitychange', () => {
     if (document.hidden) {
+      flushDraftNow();
       flushFbKeepalive();
     } else {
       onOpen();
