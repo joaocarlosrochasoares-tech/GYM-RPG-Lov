@@ -1,10 +1,10 @@
 /* ==========================================================================
-   GYM RPG v7.6 — Service Worker Partilhado (João & Midina)
-   Exatamente igual nos dois repositórios (GYM-RPG e GYM-RPG-Lov).
-   Isola a cache por repositório, evita entradas duplicadas e bloqueio HTTP cache.
+   GYM RPG v8.7 — Service Worker Partilhado (João, Midina & Liga de Amigos)
+   Network-First nos ficheiros de código (atualização imediata na 1.ª abertura,
+   com fallback automático para cache offline ou rede lenta >2,5s).
    ========================================================================== */
 
-const VERSION = 'v7.6';
+const VERSION = 'v8.7';
 
 function getCachePrefix() {
   try {
@@ -22,7 +22,6 @@ const CORE_ASSETS = [
   './config.js',
   './app.js',
   './manifest.json',
-  './icon-192.png'
 ];
 
 self.addEventListener('install', event => {
@@ -54,6 +53,19 @@ self.addEventListener('activate', event => {
   );
 });
 
+function fetchWithTimeout(reqUrl, ms) {
+  return new Promise((resolve, reject) => {
+    const ctrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
+    const tid = setTimeout(() => {
+      if (ctrl) try { ctrl.abort(); } catch (e) {}
+      reject(new Error('timeout'));
+    }, ms);
+    fetch(reqUrl, { cache: 'no-cache', ...(ctrl ? { signal: ctrl.signal } : {}) })
+      .then(res => { clearTimeout(tid); resolve(res); })
+      .catch(err => { clearTimeout(tid); reject(err); });
+  });
+}
+
 self.addEventListener('fetch', event => {
   const req = event.request;
   if (req.method !== 'GET' || req.headers.has('range')) return;
@@ -83,32 +95,28 @@ self.addEventListener('fetch', event => {
     url.pathname.endsWith('/')
   );
 
-  // Código (HTML/CSS/JS/JSON): Stale-While-Revalidate -> abre instantaneamente da cache e atualiza em segundo plano
+  // Código (HTML/CSS/JS/JSON): Network-First (timeout 2,5s) -> versão nova logo na 1.ª abertura + fallback offline
   if (isCoreFile) {
     const cleanUrl = url.origin + url.pathname;
     event.respondWith(
       caches.open(cacheName).then(cache =>
-        cache.match(cleanUrl).then(cached => {
-          const netFetch = fetch(req.url, { cache: 'no-cache' })
-            .then(res => {
-              if (res && res.ok && res.status === 200) {
-                cache.put(cleanUrl, res.clone()).catch(() => {});
-              }
+        fetchWithTimeout(req.url, 2500)
+          .then(res => {
+            if (res && res.ok && res.status === 200) {
+              cache.put(cleanUrl, res.clone()).catch(() => {});
               return res;
-            })
-            .catch(() => cached || (req.mode === 'navigate' ? cache.match(new URL('./index.html', self.registration.scope).href) : undefined));
-          if (cached) {
-            event.waitUntil(netFetch);
-            return cached;
-          }
-          return netFetch;
-        })
+            }
+            return cache.match(cleanUrl).then(c => c || res);
+          })
+          .catch(() =>
+            cache.match(cleanUrl).then(c => c || (req.mode === 'navigate' ? cache.match(new URL('./index.html', self.registration.scope).href) : undefined))
+          )
       )
     );
     return;
   }
 
-  // Imagens, fontes e Chart.js: Cache primeiro -> Rede em segundo plano
+  // Imagens, fontes e Chart.js: Cache primeiro -> Rede
   const isStaticAsset =
     (isSameOrigin && /\.(png|jpg|jpeg|webp|svg|ico)(\?|$)/i.test(url.pathname)) ||
     host === 'fonts.googleapis.com' ||

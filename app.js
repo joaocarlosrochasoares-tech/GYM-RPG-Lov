@@ -1,5 +1,5 @@
 /* ==========================================================================
-   GYM RPG v7.6 — Motor Partilhado (João & Midina)
+   GYM RPG v8.7 — Motor Partilhado (João, Midina & Liga de Amigos)
    Lê toda a configuração específica a partir de window.PROFILE (config.js)
    ========================================================================== */
 'use strict';
@@ -11,18 +11,45 @@ if (P.theme === 'midina') document.documentElement.setAttribute('data-theme', 'm
 
 const $ = s => document.querySelector(s);
 const KEY = P.storageKey;
-const L = P.lifts;
+const DEFAULT_FB_URL = P.defaultFbUrl || 'https://gym-rpg-casal-default-rtdb.europe-west1.firebasedatabase.app';
+const LEAGUE_ROOM = P.leagueRoom || 'liga-amigos';
+const MEDIA_BASE = P.sharedMediaBase || 'media/';
+const sharedMedia = f => MEDIA_BASE + f;
 const IC = ['🛡️', '🦵', '⚓', '🔥'];
-const DN = P.days;
 const LG = P.legacyDays || {};
-const PL = P.plans;
-const RK2 = P.ranks;
 const EMB = 'embutido';
-const APP_VER = 'v7.6';
+const APP_VER = 'v8.7';
+const APP_CHANGELOG = {
+  ver: APP_VER,
+  date: '24/12/2026',
+  title: 'Novidades da Atualização',
+  items: [
+    '👁️ Visitar Heróis: toca no nome de qualquer amigo na Liga ou no Cabo de Guerra para ver o Avatar, Fase, Aura e 1RM.',
+    '🏋️ 4 Exercícios 1RM à escolha (Amigos): escolhe os 4 exercícios de destaque na tua janela do Herói.',
+    '🆕 Aviso de Atualizações: resumo das novidades na 1.ª abertura após cada atualização (sempre disponível em Dados).'
+  ]
+};
 
+let L = P.lifts;
+let DN = P.days;
+let PL = P.plans;
+let RK2 = P.ranks;
+
+function getDays() {
+  if (P.customPlans && D && D.plans && Array.isArray(D.plans.days) && D.plans.days.length) return D.plans.days;
+  return DN;
+}
+function getPlanMap() {
+  if (P.customPlans && D && D.plans && D.plans.map && typeof D.plans.map === 'object') return D.plans.map;
+  return PL;
+}
+function getPlanEx(d) {
+  return (getPlanMap()[d] || []);
+}
 const dn = v => {
+  const days = getDays();
   const q = nz(String(v || '')).replace(/\s/g, '');
-  return DN.find(x => nz(x).replace(/\s/g, '') === q) || LG[parseInt(q.replace(/\D/g, ''), 10)] || DN[0];
+  return days.find(x => nz(x).replace(/\s/g, '') === q) || LG[parseInt(q.replace(/\D/g, ''), 10)] || days[0];
 };
 const stg = lv => RK2.filter(x => x[0] <= lv).pop() || RK2[0];
 const rank = lv => stg(lv)[1];
@@ -31,13 +58,14 @@ const fase = lv => RK2.indexOf(stg(lv)) + 1;
 let IM = {};
 try { IM = JSON.parse(localStorage.getItem(P.imgKey) || '{}'); } catch (e) {}
 
-let D = { p: {}, ss: [], ssDel: {}, wh: [], whDel: {}, cx: {}, u: {}, races: [], racesDel: [], mch: {} };
+let D = { p: {}, ss: [], ssDel: {}, wh: [], whDel: {}, cx: {}, exTypes: {}, u: {}, races: [], racesDel: [], mch: {} };
 try { D = Object.assign(D, JSON.parse(localStorage.getItem(KEY) || '{}')); } catch (e) {}
 if (!Array.isArray(D.races)) D.races = [];
 if (!Array.isArray(D.racesDel)) D.racesDel = [];
 if (!D.ssDel || typeof D.ssDel !== 'object') D.ssDel = {};
 if (!D.whDel || typeof D.whDel !== 'object') D.whDel = {};
 if (!D.mch || typeof D.mch !== 'object') D.mch = {};
+if (!D.exTypes || typeof D.exTypes !== 'object') D.exTypes = {};
 D.ss.forEach(s => { if (LG[s.day]) s.day = LG[s.day]; });
 if (!D.p || !D.p.kg) D.p = Object.assign({}, P.defaultProfile);
 delete D.p.refKg; delete D.p.peakLc;
@@ -65,7 +93,11 @@ let V = 'h';          // 'h' Herói | 't' Treino | 'a' Arena | 'p' Progresso | '
 let subT = 'log';     // 'log' Registar | 'hist' Histórico
 let subP = 'ev';      // 'ev' Evolução | 'res' Resumo | 'pv' Provas | 'ach' Conquistas
 let subA = 'trophy';  // 'trophy' Troféus | 'feed' Atividade
-let day = DN[0], face = 'video', pe = 0, rng = 0, draft = {}, dvByDay = {}, rs = 0;
+let arenaTab = P.isFriendsApp ? 'league' : 'couple'; // 'couple' | 'league'
+let lgPeriod = 'wk';  // 'wk' | 'prev' | 'mo'
+let lgMetric = 'rel'; // 'rel' | 'xp' | 'km' | 'tr'
+let nxType = 'weight';
+let day = getDays()[0], face = 'video', pe = 0, rng = 0, draft = {}, dvByDay = {}, rs = 0;
 let ch = null, pm0 = 1, CK = 1, tmpEx = {}, cPick = 0;
 let runOff = 0, runMode = 'm';
 let hf = '', hdi = -1, editIdx = -1, exChart = '__MAIN__', raceEditId = '';
@@ -77,6 +109,8 @@ const isCardioExtra = n => ['esteira', 'passadeira', 'bicicleta', 'eliptica', 'e
 const esc = s => String(s).replace(/[&<>"']/g, c => '&#' + c.charCodeAt(0) + ';');
 const jsEsc = s => esc(String(s ?? '').replace(/\\/g, '\\\\').replace(/'/g, "\\'").replace(/\r?\n/g, ' '));
 const nz = s => String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim();
+const slugify = s => nz(s).replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '') || 'atleta';
+const makeCoupleRoom = (a, b) => [slugify(a), slugify(b)].sort().join('-');
 const mk = n => {
   n = nz(n);
   if (/^supino( reto)?$/.test(n)) return 'sup';
@@ -103,7 +137,45 @@ const TIME_MIN_EX = new Set([
   'series 400m', 'sprints 100m', 'sprints 80m', 'corrida de 80 m',
   'cardio (20/30min)', 'esteira', 'passadeira', 'bicicleta', 'eliptica', 'escadas'
 ]);
-const isTimeMinEx = n => TIME_MIN_EX.has(nz(n));
+const EX_TYPES = {
+  weight: { lbl: '🏋️ Peso + Reps',      short: 'Peso × Reps',  ico: '🏋️' },
+  bw:     { lbl: '🤸 Peso Corporal',     short: 'Corpo + Reps', ico: '🤸' },
+  sec:    { lbl: '⏱️ Segundos',          short: 'Segundos',     ico: '⏱️' },
+  dist:   { lbl: '🏃 Distância + Tempo', short: 'km + mm:ss',   ico: '🏃' },
+  time:   { lbl: '⏲️ Só Tempo',          short: 'mm:ss',        ico: '⏲️' }
+};
+const SEC_CD = ['lastro kg (opcional)', 'segundos', (w, r) => `${r} s${w ? ` +${fm(w)} kg` : ''}`];
+const DIST_CD = ['km', 'mm:ss (ex: 30:00)', (w, r) => `${fmKm(w)} km em ${fmtMin(r)}`];
+const TIME_CD = ['nível (opcional)', 'mm:ss (ex: 20:00)', (w, r) => w ? `${fmtMin(r)} (nv ${fm(w)})` : `${fmtMin(r)}`];
+
+function inferExTypeFromName(name) {
+  const n = nz(name);
+  if (!n) return 'weight';
+  if (D && D.exTypes && D.exTypes[n]) return D.exTypes[n];
+  if (n === 'prancha' || n === 'prancha/abdu' || /prancha|plank|wall ?sit|dead ?hang|isometr|hollow|l-?sit/.test(n)) return 'sec';
+  if (/corrida|cooper|marcha|series 400|sprint|caminh|remo|rower|natac/.test(n)) return 'dist';
+  if (/esteira|passadeira|bicicleta|eliptica|escadas|cardio|hiit|boxe|spinning|saltar corda/.test(n)) return 'time';
+  if (BW_PCT[n] || /flexo|flexao|barra|tracao|abdom|crunch|fundo|dip|burpee|pull ?up|push ?up|chin ?up/.test(n)) return 'bw';
+  return 'weight';
+}
+
+function getExType(name) {
+  const n = nz(name);
+  if (D && D.exTypes && D.exTypes[n]) return D.exTypes[n];
+  const base = CD[n];
+  if (!base) return 'weight';
+  if (base === BW) return 'bw';
+  if (n === 'prancha' || n === 'prancha/abdu') return 'sec';
+  if (['corrida', 'corrida continua', 'cooper', 'marcha', 'series 400m', 'sprints 100m', 'sprints 80m', 'corrida de 80 m'].includes(n)) return 'dist';
+  if (TIME_MIN_EX.has(n)) return 'time';
+  return 'weight';
+}
+
+const isTimeMinEx = n => {
+  const z = nz(n);
+  if (D && D.exTypes && D.exTypes[z]) return D.exTypes[z] === 'dist' || D.exTypes[z] === 'time';
+  return TIME_MIN_EX.has(z);
+};
 
 function normTimeStr(str) {
   return String(str || '').replace(/[,.]/g, ':');
@@ -231,19 +303,30 @@ const CD = {
   'cardio (20/30min)': ['km (ou nível)', 'mm:ss (ex: 25:00)', (w, r) => `${fmtMin(r)}${w ? ` · ${fmKm(w)} km` : ''}`],
   'prancha': ['lastro kg (opcional)', 'segundos', (w, r) => `${r} s${w ? ` +${fm(w)} kg` : ''}`],
   'prancha/abdu': ['lastro kg (opcional)', 'segundos', (w, r) => `${r} s${w ? ` +${fm(w)} kg` : ''}`],
-  'barras': BW, 'tracao': BW, 'flexoes diamante': BW, 'abdominais 1min/1min': BW,
-  'flexoes 2min/1min': BW, 'flexao': BW, 'crunch abdominal': BW, 'hiperextensao lombar': BW,
+  'barras': BW, 'tracao': BW, 'flexoes diamante': BW, 'flexoes': BW, 'abdominais 1min/1min': BW,
+  'abdominais': BW, 'flexoes 2min/1min': BW, 'flexao': BW, 'crunch abdominal': BW, 'hiperextensao lombar': BW,
   'esteira': ['km (opcional)', 'mm:ss (ex: 25:30)', (w, r) => w ? `${fmKm(w)} km em ${fmtMin(r)}` : `${fmtMin(r)}`],
   'passadeira': ['km (opcional)', 'mm:ss (ex: 25:30)', (w, r) => w ? `${fmKm(w)} km em ${fmtMin(r)}` : `${fmtMin(r)}`],
   'bicicleta': ['km (opcional)', 'mm:ss (ex: 30:00)', (w, r) => w ? `${fmKm(w)} km em ${fmtMin(r)}` : `${fmtMin(r)}`],
   'eliptica': ['km (opcional)', 'mm:ss (ex: 20:00)', (w, r) => w ? `${fmKm(w)} km em ${fmtMin(r)}` : `${fmtMin(r)}`],
   'escadas': ['nível (opcional)', 'mm:ss (ex: 15:00)', (w, r) => w ? `${fmtMin(r)} (nv ${fm(w)})` : `${fmtMin(r)}`]
 };
-const cd = n => CD[nz(n)];
+const cd = n => {
+  const z = nz(n);
+  if (D && D.exTypes && D.exTypes[z]) {
+    const t = D.exTypes[z];
+    if (t === 'weight') return undefined;
+    if (t === 'bw') return BW;
+    if (t === 'sec') return SEC_CD;
+    if (t === 'dist') return DIST_CD;
+    if (t === 'time') return TIME_CD;
+  }
+  return CD[z];
+};
 const car = n => { const c = cd(n); return !!c && c !== BW; };
 const td = () => new Date(Date.now() - new Date().getTimezoneOffset() * 6e4).toISOString().slice(0, 10);
 const fd = d => d ? d.slice(8) + '/' + d.slice(5, 7) + '/' + d.slice(2, 4) : '';
-const EX = d => (PL[d] || []).concat((D.cx && D.cx[d]) || []).concat((tmpEx && tmpEx[d]) || []);
+const EX = d => getPlanEx(d).concat((D.cx && D.cx[d]) || []).concat((tmpEx && tmpEx[d]) || []);
 
 function toast(t) {
   const box = $('#t');
@@ -290,23 +373,24 @@ function getLatestWeight() {
 
 function volE(e, kg) {
   const n = nz(e.n), c = cd(e.n), pKg = +kg || getLatestWeight() || +D.p.kg || 0;
-  if (n === 'prancha' || n === 'prancha/abdu') return e.s.reduce((a, [w, r]) => a + (pKg * 0.65 + (+w || 0)) * ((+r || 0) / 6), 0);
+  const customT = D && D.exTypes && D.exTypes[n];
+  if (customT === 'sec' || n === 'prancha' || n === 'prancha/abdu') return e.s.reduce((a, [w, r]) => a + (pKg * 0.65 + (+w || 0)) * ((+r || 0) / 6), 0);
   if (n === 'box jump') return e.s.reduce((a, [w, r]) => a + pKg * ((+w || 0) / 50) * (+r || 0), 0);
   if (n === 'salto comprimento') return e.s.reduce((a, [w, r]) => { const raw = +w || 0, cm = raw > 20 ? raw : raw * 100; return a + pKg * (cm / 125) * (+r || 0); }, 0);
   if (n === 'sprints 100m' || n === 'sprints 80m' || n === 'corrida de 80 m') return e.s.reduce((a, [w, r]) => { const d = normSprint(w, r); return (d.secPer100 > 0 && d.reps > 0) ? a + pKg * (100 / Math.max(9.5, d.secPer100)) * d.reps : a; }, 0);
   if (c && c !== BW) return 0;
-  const pct = BW_PCT[n] ?? (c === BW ? 1 : 0);
+  const pct = BW_PCT[n] ?? (c === BW ? 0.70 : 0);
   const bw = pct > 0 ? pKg * pct : 0;
   return e.s.reduce((a, [w, r]) => a + (bw + (+w || 0)) * (+r || 0), 0);
 }
 
-const XA = 30, XP2 = 2.8, XM = 100;
+const XA = 265, XB = 2800, XM = 100;
 const fx = n => Math.round(n).toLocaleString('pt-PT');
-const CXP = lv => XA * (lv - 1) ** XP2;
-const LV = x => Math.min(XM, Math.floor((x / XA) ** (1 / XP2) + 1e-9) + 1);
+const CXP = lv => { const n = Math.max(0, lv - 1); return XB * n + XA * n * n; };
+const LV = x => { const v = Math.max(0, x); return Math.min(XM, Math.floor((Math.sqrt(XB * XB + 4 * XA * v) - XB) / (2 * XA) + 1e-9) + 1); };
 const TXP = { 100: 100, 150: 150, 200: 250, 250: 400, 300: 600 };
 
-const LT = P.limits;
+let LT = P.limits;
 const MET = {
   'corrida': [11, (w, r) => r],
   'saltar corda': [11, (w, r) => w],
@@ -332,18 +416,21 @@ const MUL = n => {
   return /panturrilha|trapezio/.test(n) ? 0.5 : /mesa|leg ext|cadeira extensora|abdu|pulley/.test(n) ? 0.6 : /lateral|rosca|tricep|bicep/.test(n) ? 0.8 : 1;
 };
 
+const MARCHA_VEST_KG = 10;
+
 function runPaceXP(km, mins, kg, isMarcha, withKmBonus) {
   const refSpd = isMarcha ? 6.5 : 11.0;
   const baseCoef = isMarcha ? 0.65 : 0.85;
+  const effKg = isMarcha ? (kg + MARCHA_VEST_KG) : kg;
   const kmBonus = (withKmBonus && km > 0) ? (km * 25) : 0;
   if (km > 0 && mins > 0) {
     const spd = (km * 60) / mins;
     const ratio = Math.max(0.55, Math.min(2.2, spd / refSpd));
     const paceMult = Math.pow(ratio, 0.55);
-    return baseCoef * kg * km * paceMult + kmBonus;
+    return baseCoef * effKg * km * paceMult + kmBonus;
   }
-  if (km > 0) return baseCoef * kg * km + kmBonus;
-  if (mins > 0) return (isMarcha ? 7 : 11) * kg * (mins / 60);
+  if (km > 0) return baseCoef * effKg * km + kmBonus;
+  if (mins > 0) return (isMarcha ? 7 : 11) * effKg * (mins / 60);
   return 0;
 }
 
@@ -394,6 +481,13 @@ function xpE(e, kg) {
         const mins = d.mins > 0 ? d.mins : d.km * 4.5;
         return a + runPaceXP(d.km, mins, kg, false, true);
       }, 0);
+    }
+    const customT = D && D.exTypes && D.exTypes[nm];
+    if (customT === 'dist') {
+      return e.s.reduce((a, [w, r]) => a + runPaceXP(+w || 0, +r || 0, kg, nm === 'marcha', true), 0);
+    }
+    if (customT === 'time') {
+      return e.s.reduce((a, [w, r]) => a + 8.5 * kg * Math.max(0, +r || 0) / 60, 0);
     }
     const m = MET[nm];
     if (!m) return 0;
@@ -574,6 +668,11 @@ function extractRunMetrics(exList) {
         const d = normSprint(w, r);
         if (d.km > 0) { ek += d.km; km += d.km; min += d.mins; }
       });
+    } else if (D && D.exTypes && D.exTypes[n] === 'dist' && !/bicicleta|ciclism|remo|rower|natac/.test(n)) {
+      (e.s || []).forEach(([w, r]) => {
+        const k = +w || 0;
+        if (k > 0) { ek += k; km += k; min += (+r || 0); }
+      });
     }
     if (ek > 0 && !names.includes(e.n)) names.push(e.n);
   });
@@ -592,7 +691,7 @@ function S() {
   const h = { sup: {}, agach: {}, dead: {}, hip: {} };
   const W = {}, M = {}, Y = {}, pb = {};
   let vol = 0, mv = 0, ms = 0;
-  const Z = { sup: {}, agach: {}, dead: {}, hip: {} }, QW = {}, rc = {};
+  const Z = { sup: {}, agach: {}, dead: {}, hip: {} }, QW = {}, rc = {}, rcAll = {};
 
   D.ss.forEach(s => {
     let v = 0, n = 0;
@@ -668,10 +767,16 @@ function S() {
       const prLifts = [];
       s.ex.forEach(e => {
         const k = mk(e.n);
-        if (!k) return;
-        const o = Math.max(...e.s.map(([w, r]) => r <= maxReps ? rm(w, r) : 0));
-        if (rc[k] && o > rc[k] * 1.0001) { pr = 1; prCount++; prLifts.push(L[k]); }
-        rc[k] = Math.max(rc[k] || 0, o);
+        if (k) {
+          const o = Math.max(...e.s.map(([w, r]) => r <= maxReps ? rm(w, r) : 0));
+          if (rc[k] && o > rc[k] * 1.0001) { pr = 1; prCount++; prLifts.push(L[k]); }
+          rc[k] = Math.max(rc[k] || 0, o);
+        } else if (P.customPlans && !cd(e.n)) {
+          const en = nz(e.n);
+          const o = Math.max(...e.s.map(([w, r]) => (w > 0 && r >= 1 && r <= 15) ? rm(w, r) : 0));
+          if (rcAll[en] && o > rcAll[en] * 1.0001) { pr = 1; prCount++; prLifts.push(e.n); }
+          rcAll[en] = Math.max(rcAll[en] || 0, o);
+        }
       });
       if (prCount >= 2) doublePR = true;
       if (pr && comebackStart != null && ok && (n - comebackStart) <= 14) phoenix = true;
@@ -682,9 +787,14 @@ function S() {
       if (sessionDmg > maxSingleDmg) maxSingleDmg = sessionDmg;
       if (rec > 0) { const q = Math.min(rec, g * 0.5); xp += q; rec -= q; }
       const qk = wkn(n), Q = QW[qk] = QW[qk] || { f: new Set(), p: 0, d: 0 };
-      if ((P.missionForceDays || []).includes(s.day)) Q.f.add(s.day);
+      if (P.customPlans) {
+        Q.f.add(s.d + '|' + s.day);
+        if (Q.f.size >= 4 || getSessionRunKm(s) > 0 || s.ex.some(e => car(e.n))) Q.d = 1;
+      } else {
+        if ((P.missionForceDays || []).includes(s.day)) Q.f.add(s.day);
+        if ((P.missionBonusDays || []).includes(s.day)) Q.d = 1;
+      }
       if (pr) Q.p = 1;
-      if ((P.missionBonusDays || []).includes(s.day)) Q.d = 1;
       sx.set(s, { v, b: v / XP_DIV, m, x: g, prCrit, st, pr, prCount, prLifts });
       if (P.hasProvas) s.ex.forEach(e => e.s.forEach(([w2, r]) => PBU(pb, e.n, w2, r, s.day)));
 
@@ -754,10 +864,16 @@ function S() {
     fi.push(Math.min(1, vv / LT[k]));
   }
   const fs = fi.length ? fi.reduce((p, q) => p + q, 0) / fi.length : 0;
-  const Ld = Math.min(100, (xpd / XA) ** (1 / XP2) + 1);
-  const LcRaw = Math.min(XM, Math.max(1, 85 * fs ** 2.6 + 0.15 * Ld));
-  const lcBase = D.ss.length ? Math.max(LcRaw, +D.p.peakLc74 || 1) : LcRaw;
-  xp = CXP(lcBase);
+  // v8.1: Nível 100% por XP de todos os treinos (2.800·n + 265·n², ×1,35 equilíbrio feminino) + migração suave sem alterar níveis atuais
+  const xpdEff = Math.round(xpd * bossMult());
+  let v8Off = (D.p && D.p.v81XpOff != null && isFinite(+D.p.v81XpOff)) ? +D.p.v81XpOff : null;
+  if (v8Off === null && !P.isFriendsApp && D.ss.length > 0 && (+D.p.peakLc74 > 1 || +D.lv > 1)) {
+    const prevLc = Math.max(+D.p.peakLc74 || 1, +D.lv || 1);
+    v8Off = Math.round(CXP(prevLc) - xpdEff);
+  }
+  const rawLvXp = Math.max(0, xpdEff + (v8Off || 0));
+  const xpBase = (D.ss.length || (D.races && D.races.length)) ? Math.max(rawLvXp, +D.p.peakXp81 || 0) : rawLvXp;
+  xp = xpBase;
   if (atr) {
     const pc = Math.min(0.25, (gl - ATR_DIAS) * 0.005), x0 = xp;
     xp = x0 * (1 - pc);
@@ -768,11 +884,11 @@ function S() {
   const run = a => { let t = 0, c = 0; a.forEach((k, i) => { c = i && k === a[i - 1] + 1 ? c + 1 : 1; t = Math.max(t, c); }); return t; };
 
   _sCache = {
-    b, h, pb, xpd, fs, lcBase, qw: QW[wkn(T)], vol, mv, ms, xp, lv, sx, LOG, atr, gl, last,
+    b, h, pb, xpd, xpdEff, fs, xpBase, v8Off, qw: QW[wkn(T)], vol, mv, ms, xp, lv, sx, LOG, atr, gl, last,
     lastD: last == null ? null : dstr(last), stk, wkc, shields, shieldsUsed, shieldProtecting, nextShieldDays, mult: stk >= 1, n: D.ss.length,
     wk: run(f(W, 3)), mo: run(f(M, 4)),
     yr: ds.length ? Math.floor((Math.max(...ds) - Math.min(...ds)) / 315576e5) : 0,
-    full: Object.values(Y).some(x => x.size >= 5), t: rank(lv),
+    full: Object.values(Y).some(x => x.size >= (P.customPlans ? 4 : 5)), t: rank(lv),
     racesMeta, maxMonthKm, maxSingleDmg, doublePR, phoenix, perfectWk,
     achXP, mchXP, monthStats: { ym: curYM, tr: moTr, km: curMoKm, pr: moPR }
   };
@@ -781,18 +897,23 @@ function S() {
 }
 
 function syncPeakLc(s) {
-  if (!s || !D.ss.length) return;
-  const cur = Math.round((+s.lcBase || 1) * 10000) / 10000;
-  if (cur > (+D.p.peakLc74 || 0)) D.p.peakLc74 = cur;
+  if (!s || (!D.ss.length && !(D.races && D.races.length))) return;
+  if (D.p.v81XpOff == null) {
+    D.p.v81XpOff = (s.v8Off != null && isFinite(s.v8Off)) ? Math.round(s.v8Off) : 0;
+  }
+  const cur = Math.round(+s.xpBase || 0);
+  if (cur > (+D.p.peakXp81 || 0)) D.p.peakXp81 = cur;
 }
 
-/* ===== CONQUISTAS v4.4 (Raridades, XP, Progresso, Títulos & Desafios do Mês) ===== */
+/* ===== CONQUISTAS v4.4+ (Raridades, XP, Progresso, Títulos & Desafios do Mês) ===== */
 const B = [];
-const AC = P.achievements;
-const mkB = (obj) => {
-  const rar = ACH_RARITY[obj.rarity] || ACH_RARITY.bronze;
-  B.push(Object.assign({ xp: rar.xp }, obj));
-};
+function rebuildAchievements() {
+  B.length = 0;
+  const AC = P.achievements;
+  const mkB = (obj) => {
+    const rar = ACH_RARITY[obj.rarity] || ACH_RARITY.bronze;
+    B.push(Object.assign({ xp: rar.xp }, obj));
+  };
 
 // 1. Força Bruta
 Object.keys(L).forEach((k, ki) => AC.liftThresholds.forEach((t, i) => {
@@ -897,6 +1018,19 @@ AC.secrets.forEach(([n, d, f], i) => mkB({
   rarity: i === 1 ? 'lendaria' : 'ouro',
   title: i === 0 ? 'Trio de Aço' : i === 1 ? 'Totalista de Elite' : i === 5 ? 'Titã do Ferro' : ''
 }));
+}
+rebuildAchievements();
+
+function syncProfileRefs() {
+  L = P.lifts;
+  DN = P.days;
+  PL = P.plans;
+  RK2 = P.ranks;
+  LT = P.limits;
+  if (!getDays().includes(day)) day = getDays()[0];
+  rebuildAchievements();
+  invS();
+}
 
 function getMonthlyDefs() {
   const kmGoal = P.isMidina ? 20 : 30;
@@ -1515,7 +1649,7 @@ function vMiss(s) {
     [P.missionLabels[2], !!q.d, (q.d ? 1 : 0) + '/1', 100]
   ];
   return `<div class="c col-sm">
-    <div class="t-xs t-dim">💪 Força relativa <b class="t-acc">${Math.round(s.fs * 100)}%</b> · Dedicação <b class="t-acc">${fx(s.xpd)} XP</b> · nível = 85% força + 15% dedicação</div>
+    <div class="t-xs t-dim">⚡ Nível <b>100% por XP de todos os treinos</b> · Dedicação <b class="t-acc">${fx(s.xpd)} XP</b>${bossMult() > 1 ? ' (×1,35)' : ''} · Força <b class="t-soft">${Math.round(s.fs * 100)}%</b></div>
     <b class="t-acc mt2">🎯 Missões da semana</b>
     ${M.map(([n, ok, p, x]) => `<div class="row-between t-sm mt1 ${ok ? 't-soft' : ''}"><span>${ok ? '✅' : '⬜'} ${n}</span><span class="t-xs t-dim num">${p} · +${x} XP</span></div>`).join('')}
   </div>`;
@@ -1548,6 +1682,449 @@ function vHeroMissionsCompact(s) {
       <span class="t-xxs ${ok ? 't-acc fw-b' : 't-dim'} num shrink0">${p} · +${x} XP</span>
     </div>`).join('')}
   </div>`;
+}
+
+/* ===== 4 EXERCÍCIOS NA JANELA DO HERÓI (PERSONALIZÁVEIS NOS AMIGOS) ===== */
+const HERO_LIFT_MAX = 4;
+
+function getDefaultHeroLifts() {
+  return Object.values(L).slice(0, HERO_LIFT_MAX);
+}
+
+function getHeroLiftsList() {
+  if (!P.customPlans) return getDefaultHeroLifts();
+  const saved = D && D.p && Array.isArray(D.p.heroLifts) ? D.p.heroLifts.filter(x => typeof x === 'string' && x.trim()) : [];
+  if (saved.length) return saved.slice(0, HERO_LIFT_MAX);
+  return getDefaultHeroLifts();
+}
+
+function computeEx1RM(exName, sObj) {
+  const s = sObj || S();
+  const z = nz(exName);
+  if (!z) return 0;
+  let best = 0;
+  const mkKey = mk(exName);
+  if (mkKey && s && s.b && s.b[mkKey] > 0) best = Math.max(best, +s.b[mkKey]);
+  D.ss.forEach(sess => (sess.ex || []).forEach(e => {
+    if (cd(e.n)) return;
+    if (nz(e.n) === z || (mkKey && mk(e.n) === mkKey)) {
+      (e.s || []).forEach(([w, r]) => {
+        if (+w > 0 && +r >= 1) best = Math.max(best, rm(+w, +r));
+      });
+    }
+  }));
+  return best;
+}
+
+function getHeroShowcaseCards(sObj) {
+  const s = sObj || S();
+  if (!P.customPlans) {
+    return Object.keys(L).map((k, i) => ({
+      name: L[k],
+      rm: s.b[k] || 0,
+      icon: IC[i % IC.length]
+    }));
+  }
+  return getHeroLiftsList().map((name, i) => ({
+    name,
+    rm: computeEx1RM(name, s),
+    icon: IC[i % IC.length]
+  }));
+}
+
+let _hlDraft = [];
+
+function getWeightedExCandidates() {
+  const map = new Map();
+  const add = n => {
+    const clean = String(n || '').trim();
+    const k = nz(clean);
+    if (!k || cd(clean)) return;
+    if (!map.has(k)) map.set(k, clean);
+  };
+  Object.values(getPlanMap()).flat().forEach(add);
+  Object.values(D.cx || {}).flat().forEach(add);
+  D.ss.forEach(s => (s.ex || []).forEach(e => add(e.n)));
+  Object.values(L).forEach(add);
+  (_hlDraft || []).forEach(add);
+  return [...map.values()].sort((a, b) => a.localeCompare(b, 'pt-PT'));
+}
+
+function renderHeroLiftsModalBody() {
+  const body = $('#hlModalBody');
+  if (!body) return;
+  const s = S();
+  const all = getWeightedExCandidates();
+  const selNorms = new Set(_hlDraft.map(nz));
+  body.innerHTML = `
+    <div class="subbox col-sm">
+      <div class="row-between t-xs">
+        <b class="t-acc">Selecionados (${_hlDraft.length}/${HERO_LIFT_MAX})</b>
+        <button class="g btn-xs" onclick="hlResetDefault()">↩ 4 Padrão</button>
+      </div>
+      ${_hlDraft.length ? `<div class="g2 mt1">${_hlDraft.map((name, i) => {
+        const val = computeEx1RM(name, s);
+        return `<div class="hl-sel-pill">
+          <span class="trunc"><b>${IC[i % IC.length]} ${esc(name)}</b> <span class="t-acc num">${val ? fm(val) + ' kg' : '—'}</span></span>
+          <button type="button" class="hl-rm-btn" onclick="hlToggle('${jsEsc(name)}')" title="Remover">✕</button>
+        </div>`;
+      }).join('')}</div>` : `<div class="t-xxs t-mut">Escolhe 1 a ${HERO_LIFT_MAX} exercícios abaixo.</div>`}
+    </div>
+
+    <div class="row">
+      <input id="hlCustomInp" class="i i-sm f1" placeholder="Ou escreve outro exercício (ex: Leg Press)..." onkeydown="if(event.key==='Enter')hlAddCustom()">
+      <button class="b btn-xs shrink0" onclick="hlAddCustom()">+ Escolher</button>
+    </div>
+
+    <div class="col-sm">
+      <div class="t-xxs upper t-dim">Os teus exercícios com carga (toca para selecionar/remover):</div>
+      <div class="hl-pick-grid">
+        ${all.map(name => {
+          const on = selNorms.has(nz(name));
+          const val = computeEx1RM(name, s);
+          return `<button type="button" class="hl-pick-chip ${on ? 'on' : ''}" onclick="hlToggle('${jsEsc(name)}')">
+            <span class="trunc">${on ? '✅ ' : ''}${esc(name)}</span>
+            <span class="t-xxs ${on ? 't-acc fw-b' : 't-mut'} num shrink0">${val ? fm(val) + ' kg' : '—'}</span>
+          </button>`;
+        }).join('')}
+      </div>
+    </div>`;
+}
+
+function openHeroLiftsModal() {
+  if (!P.customPlans) return;
+  _hlDraft = getHeroLiftsList().slice(0, HERO_LIFT_MAX);
+  const old = $('#hlModal'); if (old) old.remove();
+  const o = document.createElement('div');
+  o.id = 'hlModal';
+  o.className = 'modal-bg';
+  o.setAttribute('role', 'dialog');
+  o.innerHTML = `<div class="c c-hi modal-box tl col" style="max-width:440px;max-height:88vh;overflow-y:auto">
+    <div class="row-between">
+      <div>
+        <div class="t-xxs upper t-acc fw-b">🏋️ Janela do Herói</div>
+        <div class="t-lg fw-b hud-font">Escolher 4 Exercícios (1RM)</div>
+      </div>
+      <button class="g btn-xs btn-sq" onclick="document.getElementById('hlModal').remove()">✕</button>
+    </div>
+    <p class="t-xs t-dim">Escolhe até <b>4 exercícios com carga</b> para mostrar na tua janela do Herói e no teu perfil quando os teus amigos te visitam. O <b>1RM estimado</b> é calculado automaticamente pelos teus treinos.</p>
+    <div id="hlModalBody" class="col"></div>
+    <div class="row mt2">
+      <button class="g btn-sm f1" onclick="document.getElementById('hlModal').remove()">Cancelar</button>
+      <button class="b btn-sm f1" onclick="hlSave()">💾 Guardar destaques</button>
+    </div>
+  </div>`;
+  document.body.append(o);
+  renderHeroLiftsModalBody();
+}
+
+function hlToggle(name) {
+  const z = nz(name);
+  const idx = _hlDraft.findIndex(x => nz(x) === z);
+  if (idx >= 0) {
+    _hlDraft.splice(idx, 1);
+  } else {
+    if (_hlDraft.length >= HERO_LIFT_MAX) {
+      return toast(`Máximo de ${HERO_LIFT_MAX} exercícios — desmarca um primeiro.`);
+    }
+    _hlDraft.push(name);
+  }
+  renderHeroLiftsModalBody();
+}
+
+function hlAddCustom() {
+  const inp = $('#hlCustomInp');
+  const raw = (inp?.value || '').trim().toUpperCase();
+  if (!raw) return;
+  if (cd(raw)) return toast('O cálculo de 1RM só se aplica a exercícios com carga (peso × reps).');
+  const z = nz(raw);
+  if (_hlDraft.some(x => nz(x) === z)) {
+    if (inp) inp.value = '';
+    return toast('Esse exercício já está selecionado.');
+  }
+  if (_hlDraft.length >= HERO_LIFT_MAX) return toast(`Máximo de ${HERO_LIFT_MAX} exercícios — desmarca um primeiro.`);
+  _hlDraft.push(raw);
+  if (inp) inp.value = '';
+  renderHeroLiftsModalBody();
+}
+
+function hlResetDefault() {
+  _hlDraft = getDefaultHeroLifts();
+  renderHeroLiftsModalBody();
+}
+
+function hlSave() {
+  if (!_hlDraft.length) return toast('Escolhe pelo menos 1 exercício para a janela do Herói.');
+  D.p.heroLifts = _hlDraft.slice(0, HERO_LIFT_MAX);
+  save();
+  flushCloudNow();
+  duoPushWorkout(null, null, S());
+  const modal = $('#hlModal'); if (modal) modal.remove();
+  R();
+  toast('🏋️ Exercícios do Herói atualizados!');
+}
+
+/* ===== VISITAR A JANELA DO HERÓI DOS AMIGOS ===== */
+const VISIT_RANKS_M = [
+  [1, 'Recruta Franzino'], [11, 'Aspirante de Ferro'], [21, 'Aprendiz Definido'], [31, 'Atleta de Ginásio'],
+  [41, 'Guerreiro Musculado'], [51, 'Gladiador Robusto'], [61, 'Gladiador de Elite'], [71, 'Campeão do Ferro'],
+  [81, 'Titã'], [91, 'Colosso Fisiculturista']
+];
+const VISIT_RANKS_F = [
+  [1, 'Iniciante Determinada'], [11, 'Amazonas de Ferro'], [21, 'Atleta em Ascensão'], [31, 'Guerreira Esculpida'],
+  [41, 'Valquíria Robusta'], [51, 'Deusa do Foco'], [61, 'Titã de Elite'], [71, 'Imperatriz do Aço'],
+  [81, 'Deusa da Força'], [91, 'Colosso Lendária']
+];
+
+function getRemoteAvatarInfo(gender, lv) {
+  const isF = gender === 'f';
+  const ranks = isF ? VISIT_RANKS_F : VISIT_RANKS_M;
+  const row = ranks.filter(x => x[0] <= (lv || 1)).pop() || ranks[0];
+  const stLv = row[0];
+  const fIdx = ranks.indexOf(row) + 1;
+  const sameProfile = (isF === !!P.isMidina);
+  let frente = '', costas = '', video = null;
+  if (sameProfile && P.avatarStages && P.avatarStages[stLv]) {
+    frente = P.avatarStages[stLv].frente;
+    costas = P.avatarStages[stLv].costas;
+    video = (P.avatarVideos && P.avatarVideos[stLv]) || null;
+  } else if (isF) {
+    const base = '/GYM-RPG-Lov/media/';
+    const ext = fIdx <= 7 ? 'webp' : 'jpg';
+    frente = `${base}f${fIdx}_frente.${ext}`;
+    costas = `${base}f${fIdx}_costas.${ext}`;
+    video = fIdx <= 5 ? `${base}f${fIdx}_video.mp4` : null;
+  } else {
+    const base = '/GYM-RPG/media/';
+    frente = `${base}f${fIdx}_frente.jpg`;
+    costas = `${base}f${fIdx}_costas.jpg`;
+    video = `${base}f${fIdx}_video.mp4`;
+  }
+  return {
+    isF,
+    stLv,
+    fase: fIdx,
+    rank: row[1],
+    frente,
+    costas,
+    video,
+    cover: isF,
+    blue: isF,
+    videoTransform: isF ? 'scale(2.8) translateY(-0.46%)' : 'scale(1.03) translateY(-7%)',
+    accentHex: isF ? '#38bdf8' : '#39ff88',
+    accentRgb: isF ? '56, 189, 248' : '57, 255, 136'
+  };
+}
+
+function buildHeroSnapshot(sObj) {
+  const s = sObj || S();
+  const cards = getHeroShowcaseCards(s);
+  return {
+    fase: fase(s.lv),
+    auraSkin: (D.p && D.p.auraSkin) || '',
+    totTr: s.n,
+    totVol: Math.round(s.vol || 0),
+    achCnt: B.filter(b => D.u && D.u[b.id]).length,
+    achTot: B.length,
+    racesCnt: (s.racesMeta && s.racesMeta.count) || 0,
+    heroLifts: cards.map(c => ({ n: c.name, rm: Math.round((+c.rm || 0) * 10) / 10 }))
+  };
+}
+
+let _visitFace = 'video';
+
+function setVisitFace(mode) {
+  const v = $('#vHeroV'), elF = $('#vHeroF'), elB = $('#vHeroB');
+  if (!elF || !elB) return;
+  const hasVid = !!(v && v.dataset.hasvid === '1');
+  const m = (mode === 'video' && !hasVid) ? 'frente' : mode;
+  _visitFace = m;
+
+  if (m === 'video' && v) {
+    elB.style.opacity = '0';
+    if (v.readyState >= 2 && !v.paused) { v.style.opacity = '1'; elF.style.opacity = '0'; }
+    else {
+      elF.style.opacity = '1'; v.style.opacity = '0';
+      v.play().then(() => { if (_visitFace === 'video' && $('#vHeroV') === v) { v.style.opacity = '1'; elF.style.opacity = '0'; } }).catch(() => {});
+    }
+  } else {
+    if (v) { v.pause(); v.style.opacity = '0'; }
+    elF.style.opacity = (m === 'frente') ? '1' : '0';
+    elB.style.opacity = (m === 'costas') ? '1' : '0';
+  }
+  [['vBtnV', 'video'], ['vBtnF', 'frente'], ['vBtnC', 'costas']].forEach(([id, k]) => {
+    const b = $('#' + id);
+    if (b) {
+      b.className = (m === k ? 'b' : 'g') + ' btn-xs btn-sq';
+      if (id === 'vBtnV') b.style.display = hasVid ? '' : 'none';
+    }
+  });
+}
+
+function closeVisitHeroModal() {
+  const v = $('#vHeroV');
+  if (v) { try { v.pause(); v.removeAttribute('src'); v.load(); } catch (e) {} }
+  const el = $('#visitHeroModal');
+  if (el) el.remove();
+}
+
+function openVisitHeroModal(source, key) {
+  const myS = getMySlug();
+  const s = S();
+  let pData = null;
+  let isMe = false;
+
+  if (source === 'me' || (source === 'league' && key === myS)) {
+    isMe = true;
+    const lg = getMyLeagueStats(s);
+    pData = Object.assign({
+      slug: myS, name: DUO.me || P.defaultName, gender: P.isMidina ? 'f' : 'm',
+      lv: s.lv, rank: s.t, title: D.p.title || '', xp: Math.round(s.xp), stk: s.stk,
+      coupleLabel: getCoupleLabel(),
+      wk: lg.wk, wkRel: lg.cur.rel, wkXP: lg.cur.xp, wkKm: lg.cur.km, wkTrades: lg.cur.trades,
+      mo: lg.ym, moRel: lg.mo.rel, moXP: lg.mo.xp, moKm: lg.mo.km, moTrades: lg.mo.trades
+    }, buildHeroSnapshot(s));
+  } else if (source === 'couple') {
+    const peer = DUO.peer;
+    const lgMatch = Object.values(LEAGUE.players || {}).find(x => x && (nz(x.name) === nz(key) || (peer && nz(x.name) === nz(peer.name))));
+    pData = Object.assign({}, lgMatch || {}, peer || {});
+    if (lgMatch && lgMatch.heroLifts && (!pData.heroLifts || !pData.heroLifts.length)) pData.heroLifts = lgMatch.heroLifts;
+    if (!pData.name) pData.name = key || getPeerFallbackName();
+  } else {
+    const raw = (LEAGUE.players && LEAGUE.players[key]) || null;
+    const hMatch = !raw && LEAGUE.hist ? Object.values(LEAGUE.hist).map(o => o && o[key]).find(Boolean) : null;
+    pData = raw || hMatch;
+    if (pData && DUO.peer && nz(DUO.peer.name) === nz(pData.name)) {
+      pData = Object.assign({}, DUO.peer, pData);
+      if (!pData.heroLifts && DUO.peer.heroLifts) pData.heroLifts = DUO.peer.heroLifts;
+    }
+  }
+
+  if (!pData || !pData.name) return toast('Perfil do Herói ainda não disponível.');
+
+  const lv = Math.max(1, +pData.lv || 1);
+  const inferredFem = (pData.slug === 'midina' || nz(pData.name) === 'midina' || (source === 'couple' && !P.isFriendsApp && !P.isMidina));
+  const gender = pData.gender ? (pData.gender === 'f' ? 'f' : 'm') : (inferredFem ? 'f' : 'm');
+  const avInfo = getRemoteAvatarInfo(gender, lv);
+  const rankName = pData.rank || avInfo.rank;
+  const fNum = +pData.fase || avInfo.fase;
+  const skinObj = pData.auraSkin ? BOSS_AURA_SKINS.find(x => x.id === pData.auraSkin) : null;
+  const glowRgb = skinObj ? skinObj.rgb : avInfo.accentRgb;
+  const accHex = avInfo.accentHex;
+
+  const xpVal = +pData.xp || Math.round(CXP(lv));
+  const curXp = CXP(lv), nxXp = lv >= XM ? curXp : CXP(lv + 1);
+  const xpPct = lv >= XM ? 100 : Math.min(100, Math.max(0, ((xpVal - curXp) / Math.max(1, nxXp - curXp)) * 100));
+
+  const lifts = Array.isArray(pData.heroLifts) ? pData.heroLifts.slice(0, HERO_LIFT_MAX) : [];
+  const curWk = wkn(dnum(td()));
+  const wkOn = +pData.wk === curWk;
+  const wkTr = wkOn ? (pData.wkAllTrades != null ? +pData.wkAllTrades : (+pData.wkTrades || 0)) : 0;
+  const wkKm = wkOn ? (+pData.wkKm || 0) : 0;
+  const wkRel = wkOn ? (+pData.wkRel || +pData.rel || 0) : 0;
+  const totVolT = (+pData.totVol || 0) / 1000;
+  const imgCls = `hero-layer av ${avInfo.cover ? 'av-cover' : ''} ${avInfo.blue ? 'av-blue' : ''}`;
+  const vidCls = `hero-layer av ${avInfo.blue ? 'av-blue' : ''}`;
+
+  closeVisitHeroModal();
+  const o = document.createElement('div');
+  o.id = 'visitHeroModal';
+  o.className = 'modal-bg';
+  o.setAttribute('role', 'dialog');
+  o.onclick = e => { if (e.target === o) closeVisitHeroModal(); };
+
+  o.innerHTML = `<div class="c c-hi hud-frame modal-box visit-hero-box tl col" style="--v-acc:${accHex};--v-rgb:${glowRgb}">
+    <div class="row-between">
+      <div style="min-width:0">
+        <div class="t-xxs upper fw-b" style="color:${accHex}">${isMe ? '👁️ Pré-visualização do Teu Herói' : '⚔️ A Visitar Herói'}</div>
+        <div class="t-lg fw-b hud-font trunc">${esc(pData.name)}${pData.coupleLabel ? ` <span class="t-xxs t-dim">· 💞 ${esc(pData.coupleLabel)}</span>` : ''}</div>
+      </div>
+      <button class="g btn-xs btn-sq shrink0" onclick="closeVisitHeroModal()">✕</button>
+    </div>
+
+    <div class="visit-hero-stage" style="--aura-glow:rgba(${glowRgb},.55);--aura-bot:rgba(${glowRgb},.32);border-color:rgba(${glowRgb},.48)">
+      <div class="hero-hud-top">
+        <div class="hero-hud-pill tl" style="border-color:rgba(${glowRgb},.42)">
+          <div class="t-xxs upper t-dim">Nível</div>
+          <div class="hero-lv-hud num" style="color:${accHex}">${lv}</div>
+        </div>
+        <div class="hero-hud-pill tr" style="border-color:rgba(${glowRgb},.42)">
+          <div class="t-xxs upper t-dim">Fase ${fNum}/10</div>
+          <div class="hero-rank-hud">${esc(rankName)}</div>
+          ${pData.title ? `<div class="hero-title-badge">👑 ${esc(pData.title)}</div>` : ''}
+        </div>
+      </div>
+      ${skinObj ? `<div class="visit-aura-tag">${skinObj.ico} ${esc(skinObj.name)}</div>` : ''}
+      <img id="vHeroF" alt="${esc(pData.name)}" class="${imgCls}" src="${avInfo.frente}" onerror="this.onerror=null;this.style.opacity='0.2'">
+      <img id="vHeroB" alt="${esc(pData.name)} costas" class="${imgCls}" src="${avInfo.costas}" style="opacity:0" onerror="this.onerror=null;this.style.opacity='0.2'">
+      <video id="vHeroV" class="${vidCls}" data-hasvid="${avInfo.video ? '1' : '0'}" ${avInfo.video ? `src="${avInfo.video}"` : ''} poster="${avInfo.frente}" muted loop playsinline autoplay preload="metadata" disablepictureinpicture style="opacity:0;transform:${avInfo.videoTransform}"></video>
+    </div>
+
+    <div class="visit-hero-modes">
+      <button id="vBtnV" class="g btn-xs btn-sq" onclick="setVisitFace('video')">▶ VÍDEO</button>
+      <button id="vBtnF" class="g btn-xs btn-sq" onclick="setVisitFace('frente')">FRENTE</button>
+      <button id="vBtnC" class="g btn-xs btn-sq" onclick="setVisitFace('costas')">COSTAS</button>
+    </div>
+
+    <div>
+      <div class="row-between t-xxs t-dim">
+        <span>${lv >= XM ? 'Nível máximo' : `Nível ${lv} → ${lv + 1}`}</span>
+        <span class="num">${fx(xpVal)} XP${lv < XM ? ` (${Math.round(xpPct)}%)` : ''}</span>
+      </div>
+      <div class="bar-track"><div class="bar-fill" style="width:${xpPct}%;background:linear-gradient(90deg,rgba(${glowRgb},.75),${accHex})"></div></div>
+    </div>
+
+    <div class="g4 tc">
+      <div class="subbox" style="padding:7px 4px">
+        <div class="t-xxs t-dim">Streak</div>
+        <div class="t-sm fw-b hud-font num mt1" style="color:${(+pData.stk || 0) >= STK_META ? accHex : 'var(--text)'}">🔥 ${+pData.stk || 0}d</div>
+      </div>
+      <div class="subbox" style="padding:7px 4px">
+        <div class="t-xxs t-dim">Treinos</div>
+        <div class="t-sm fw-b hud-font num mt1">${pData.totTr != null ? fx(pData.totTr) : '—'}</div>
+      </div>
+      <div class="subbox" style="padding:7px 4px">
+        <div class="t-xxs t-dim">Volume</div>
+        <div class="t-sm fw-b hud-font num mt1">${pData.totVol != null ? (totVolT >= 1 ? fm(totVolT) + ' t' : fx(pData.totVol) + ' kg') : '—'}</div>
+      </div>
+      <div class="subbox" style="padding:7px 4px">
+        <div class="t-xxs t-dim">Conquistas</div>
+        <div class="t-sm fw-b t-gold hud-font num mt1">${pData.achCnt != null ? `${pData.achCnt}/${pData.achTot || B.length}` : '—'}</div>
+      </div>
+    </div>
+
+    <div>
+      <div class="row-between mb2">
+        <span class="t-xxs upper t-dim fw-b">🏋️ Destaques 1RM Estimado</span>
+        ${isMe && P.customPlans ? `<button class="g btn-xs" onclick="closeVisitHeroModal();openHeroLiftsModal()">✏️ Escolher</button>` : ''}
+      </div>
+      ${lifts.length ? `<div class="g2">
+        ${lifts.map((x, i) => `<div class="subbox">
+          <div class="row-between"><span class="t-sm">${IC[i % IC.length]}</span><span class="t-xxs upper t-dim">1RM Est.</span></div>
+          <div class="t-xs t-dim mt1 trunc" title="${esc(x.n)}">${esc(x.n)}</div>
+          <div class="t-lg fw-b hud-font num" style="color:${accHex}">${+x.rm > 0 ? fm(+x.rm) : '—'}<span class="t-xs"> kg</span></div>
+        </div>`).join('')}
+      </div>` : `<div class="subbox t-xs t-mut tc">Os 4 exercícios de 1RM aparecem aqui assim que ${esc(pData.name)} atualizar para a versão ${APP_VER}.</div>`}
+    </div>
+
+    <div class="subbox row-between t-xs num">
+      <span class="t-dim">Esta semana:</span>
+      <span><b>${wkTr}</b> tr · <b>${fm(wkKm)}</b> km · <b class="t-gold">${fm(wkRel)}×</b></span>
+    </div>
+
+    <button class="b btn-sm btn-full" onclick="closeVisitHeroModal()">Fechar</button>
+  </div>`;
+
+  document.body.append(o);
+  const v = $('#vHeroV');
+  if (v && avInfo.video) {
+    v.muted = true; v.defaultMuted = true; v.playsInline = true;
+    v.onplaying = () => { if (_visitFace === 'video' && $('#vHeroV') === v) { v.style.opacity = '1'; const fEl = $('#vHeroF'); if (fEl) fEl.style.opacity = '0'; } };
+    v.onerror = () => { v.dataset.hasvid = '0'; setVisitFace('frente'); };
+    setVisitFace('video');
+  } else {
+    setVisitFace('frente');
+  }
 }
 
 function vHero() {
@@ -1619,11 +2196,15 @@ function vHero() {
 
   ${vStk(s)}
 
+  ${P.customPlans ? `<div class="row-between">
+    <span class="t-xxs upper t-dim fw-b">🏋️ Os Teus 4 Exercícios (1RM)</span>
+    <button class="g btn-xs" onclick="openHeroLiftsModal()">✏️ Escolher exercícios</button>
+  </div>` : ''}
   <div class="g2">
-    ${Object.keys(L).map((k, i) => `<div class="c">
-      <div class="row-between"><span class="t-lg">${IC[i]}</span><span class="t-xxs upper t-dim">1RM Est.</span></div>
-      <div class="t-xs t-dim mt1">${L[k]}</div>
-      <div class="t-xl fw-b t-acc hud-font num">${s.b[k] ? fm(s.b[k]) : '—'}<span class="t-xs"> kg</span></div>
+    ${getHeroShowcaseCards(s).map(c => `<div class="c">
+      <div class="row-between"><span class="t-lg">${c.icon}</span><span class="t-xxs upper t-dim">1RM Est.</span></div>
+      <div class="t-xs t-dim mt1 trunc" title="${esc(c.name)}">${esc(c.name)}</div>
+      <div class="t-xl fw-b t-acc hud-font num">${c.rm ? fm(c.rm) : '—'}<span class="t-xs"> kg</span></div>
     </div>`).join('')}
   </div>
 
@@ -1893,12 +2474,14 @@ function getDraftSummary(d) {
 }
 
 function getOtherDraftDays(curDay) {
-  return DN.filter(d => d !== curDay).map(d => ({ d, ...getDraftSummary(d) })).filter(x => x.validEx.length > 0);
+  return getDays().filter(d => d !== curDay).map(d => ({ d, ...getDraftSummary(d) })).filter(x => x.validEx.length > 0);
 }
 
 function vLog() {
+  const days = getDays();
+  if (!days.includes(day)) day = days[0];
   const isEditing = editIdx >= 0 && D.ss[editIdx];
-  const dr = draft[day] = draft[day] || {}, baseLen = (PL[day] || []).length;
+  const dr = draft[day] = draft[day] || {}, baseLen = getPlanEx(day).length;
   const otherDrafts = isEditing ? [] : getOtherDraftDays(day);
   let h = isEditing
     ? `<div class="c c-warn row-between">
@@ -1908,10 +2491,10 @@ function vLog() {
         </div>
         <button class="g btn-xs" onclick="cancelEdit()">Cancelar</button>
       </div>`
-    : `<div class="day-grid">${DN.map(d => {
+    : `<div class="day-grid"${P.customPlans ? ` style="--day-cols:${Math.min(4, Math.max(2, days.filter(x => !x.includes('Corrida')).length || days.length))}"` : ''}>${days.map(d => {
         const hasDr = getDraftSummary(d).hasData;
-        return `<button onclick="day='${d}';R()" class="day-btn ${d.includes('Corrida') ? 'day-btn-wide' : ''} ${d === day ? 'b' : 'g'}">${d.includes('Corrida') ? '🏃 ' + d : d}${hasDr ? '<span class="day-draft-dot" title="Treino preenchido por guardar"></span>' : ''}</button>`;
-      }).join('')}</div>`;
+        return `<button onclick="day='${jsEsc(d)}';R()" class="day-btn ${d.includes('Corrida') ? 'day-btn-wide' : ''} ${d === day ? 'b' : 'g'}">${d.includes('Corrida') ? '🏃 ' + esc(d) : esc(d)}${hasDr ? '<span class="day-draft-dot" title="Treino preenchido por guardar"></span>' : ''}</button>`;
+      }).join('')}</div>${P.customPlans ? `<div class="row-between"><span class="t-xxs t-dim">Personaliza os teus dias e tipos de exercício</span><button class="g btn-xs" onclick="openPlanManager()">⚙️ Gerir treinos</button></div>` : ''}`;
   if (otherDrafts.length) {
     h += `<div class="draft-banner">
       <span>📝 Tens por guardar: <b>${otherDrafts.map(x => `${esc(x.d)} (${x.validEx.length} ex.)`).join(', ')}</b></span>
@@ -1928,16 +2511,21 @@ function vLog() {
     const k = mk(n), c = cd(n), bw = c === BW, cx = car(n);
     const st = dr[n] = dr[n] || [['', ''], ['', ''], ['', '']];
     const l = last(n), isCustom = i >= baseLen;
+    const canRemove = P.customPlans || isCustom;
+    const exT = getExType(n), tMeta = EX_TYPES[exT] || EX_TYPES.weight;
     const isTm = isTimeMinEx(n), isTmW = isTimeWEx(n);
     const h1 = isTmW ? 'Tempo (mm:ss)' : cx ? c[0] : bw ? 'Lastro (kg)' : 'Peso (kg)';
     const h2 = isTm ? 'Tempo (mm:ss)' : cx ? c[1] : 'Repetições';
 
     h += `<div class="c">
       <div class="row-between row-wrap">
-        <button type="button" class="ex-chart-btn" onclick="openExChart('${jsEsc(n)}')" title="Ver gráfico de evolução deste exercício">${esc(n)}${k ? ' ★' : ''} <span class="ex-chart-ico">📈</span></button>
+        <div class="row" style="gap:5px;min-width:0">
+          <button type="button" class="ex-chart-btn" onclick="openExChart('${jsEsc(n)}')" title="Ver gráfico de evolução deste exercício">${esc(n)}${k ? ' ★' : ''} <span class="ex-chart-ico">📈</span></button>
+          ${P.customPlans ? `<span class="ex-type-pill">${tMeta.ico} ${tMeta.short}</span>` : ''}
+        </div>
         <div class="row">
           <span class="t-xxs t-mut">${l || 'Sem registo anterior'}</span>
-          ${isCustom ? `<button class="g btn-xs btn-sq btn-danger" onclick="delx(${i - baseLen})" title="Remover">✕</button>` : ''}
+          ${canRemove ? `<button class="g btn-xs btn-sq btn-danger" onclick="${isCustom ? `delx(${i - baseLen})` : `delPlanEx('${jsEsc(day)}',${i})`}" title="Remover">✕</button>` : ''}
         </div>
       </div>
       ${prTargetTxt(n)}
@@ -1960,11 +2548,17 @@ function vLog() {
 
   h += `<div class="c col">
     <div class="row">
-      <input id="nx" class="i i-sm f1" placeholder="Nome do exercício extra...">
-      <button class="g btn-sm shrink0" onclick="addx()">+ Exercício</button>
+      <input id="nx" class="i i-sm f1" placeholder="Nome do exercício (ex: Prancha, Supino, Remo...)" oninput="onNxInput(this.value)" onkeydown="if(event.key==='Enter')addx()">
+      <button class="b btn-sm shrink0" onclick="addx()">+ Adicionar</button>
     </div>
-    <div class="row row-between">
-      <button class="g btn-xs btn-full" onclick="cPick=cPick?0:1;R()">🏃 ${cPick ? 'Esconder opções de cardio' : '+ Adicionar Corrida / Cardio a este treino'}</button>
+    <div class="col-sm">
+      <div class="t-xxs upper t-dim">Como é contado este exercício?</div>
+      <div id="nxTypeRow" class="ex-type-row">
+        ${Object.entries(EX_TYPES).map(([tk, tm]) => `<button type="button" class="ex-type-chip ${nxType === tk ? 'on' : ''}" onclick="setNxType('${tk}')">${tm.lbl}</button>`).join('')}
+      </div>
+    </div>
+    <div class="row row-between pt2">
+      <button class="g btn-xs btn-full" onclick="cPick=cPick?0:1;R()">🏃 ${cPick ? 'Esconder opções de cardio' : '+ Adicionar Corrida / Cardio só hoje'}</button>
     </div>
     ${cPick ? `<div class="pt2">
       <div class="t-xxs upper t-dim mb2">Cardio extra neste treino (fica guardado junto com os exercícios acima):</div>
@@ -2029,7 +2623,7 @@ function upd() {
       if (!car(n) || v > 0) {
         const pct = BW_PCT[nmL];
         o.className = 't-xxs tr t-soft num';
-        let extra = pct ? ` (${Math.round(pct * 100)}% corpo · ${fm(kg * pct)} kg)` : (cd(n) === BW ? ` (corpo ${fm(kg)} kg + lastro)` : '');
+        let extra = pct ? ` (${Math.round(pct * 100)}% corpo · ${fm(kg * pct)} kg)` : (cd(n) === BW ? ` (70% corpo · ${fm(kg * 0.70)} kg + lastro)` : '');
         if ((nmL === 'sprints 100m' || nmL === 'sprints 80m' || nmL === 'corrida de 80 m') && e.s[0]) {
           const sp0 = normSprint(e.s[0][0], e.s[0][1]);
           if (sp0.km > 0 && sp0.mins > 0) extra = ` · ${fmtPace(sp0.km, sp0.mins * 60)} · ${fm((sp0.km * 60) / sp0.mins)} km/h`;
@@ -2043,14 +2637,16 @@ function upd() {
           else if (nmL === 'cooper') { dist0 = cooperKm(s0[0]); min0 = s0[1]; }
           else { dist0 = s0[0]; min0 = s0[1]; }
         }
-        const isRunLike = ['esteira', 'passadeira', 'corrida', 'corrida continua', 'marcha', 'cooper', 'cardio (20/30min)', 'series 400m'].includes(nmL);
+        const isCustomDist = !!(D.exTypes && D.exTypes[nmL] === 'dist');
+        const isRunLike = isCustomDist || ['esteira', 'passadeira', 'corrida', 'corrida continua', 'marcha', 'cooper', 'cardio (20/30min)', 'series 400m'].includes(nmL);
         const paceTxt = (s0 && dist0 > 0 && min0 > 0 && isRunLike) ? ` · ${fmtPace(dist0, min0 * 60)}` : '';
-        const spd = (s0 && dist0 > 0 && min0 > 0 && ['esteira', 'passadeira', 'bicicleta', 'eliptica', 'corrida', 'corrida continua', 'cooper', 'cardio (20/30min)', 'series 400m'].includes(nmL)) ? ` · ${fm((dist0 * 60) / min0)} km/h` : '';
+        const spd = (s0 && dist0 > 0 && min0 > 0 && (isRunLike || ['bicicleta', 'eliptica'].includes(nmL))) ? ` · ${fm((dist0 * 60) / min0)} km/h` : '';
+        const vestTxt = nmL === 'marcha' ? ` · colete +${MARCHA_VEST_KG} kg` : '';
         o.className = 't-xxs tr t-soft num';
-        o.textContent = `Cardio · +${fx(cxp)} XP${paceTxt}${spd}`;
+        o.textContent = `Cardio · +${fx(cxp)} XP${paceTxt}${spd}${vestTxt}`;
       } else {
         o.className = 't-xxs tr t-mut';
-        o.textContent = 'Cardio · XP pelas kcal estimadas';
+        o.textContent = nmL === 'marcha' ? `Cardio · colete +${MARCHA_VEST_KG} kg incluído` : 'Cardio · XP pelas kcal estimadas';
       }
     }
   });
@@ -2087,14 +2683,70 @@ function addCardio(name) {
   cPick = 0; R();
 }
 
+function setNxType(t) {
+  if (!EX_TYPES[t]) return;
+  nxType = t;
+  const row = $('#nxTypeRow');
+  if (row) {
+    row.querySelectorAll('.ex-type-chip').forEach((btn, idx) => {
+      btn.classList.toggle('on', Object.keys(EX_TYPES)[idx] === t);
+    });
+  }
+}
+
+function onNxInput(val) {
+  if (!val || !val.trim()) return;
+  const inf = inferExTypeFromName(val);
+  if (inf !== nxType) setNxType(inf);
+}
+
+function ensureCustomPlansInit() {
+  if (!D.plans || !Array.isArray(D.plans.days) || !D.plans.days.length) {
+    D.plans = {
+      days: P.days.slice(),
+      map: JSON.parse(JSON.stringify(P.plans))
+    };
+  }
+}
+
 function addx() {
   const el = $('#nx'), n = (el ? el.value : '').trim().toUpperCase();
   if (!n) { cPick = cPick ? 0 : 1; R(); return; }
-  if (isCardioExtra(n)) return addCardio(n);
-  D.cx = D.cx || {};
-  const list = D.cx[day] = D.cx[day] || [];
-  if (!EX(day).some(x => nz(x) === nz(n))) { list.push(n); save(); toast('➕ ' + n + ' adicionado a ' + day); }
+  D.exTypes = D.exTypes || {};
+  const z = nz(n);
+  if (nxType && EX_TYPES[nxType]) D.exTypes[z] = nxType;
+  if (!P.customPlans && isCardioExtra(n) && (nxType === 'dist' || nxType === 'time')) return addCardio(n);
+  if (P.customPlans) {
+    ensureCustomPlansInit();
+    const list = D.plans.map[day] = D.plans.map[day] || [];
+    if (!EX(day).some(x => nz(x) === z)) {
+      list.push(n);
+      save();
+      toast(`➕ ${n} (${EX_TYPES[nxType]?.short || ''}) adicionado a ${day}`);
+    }
+  } else {
+    D.cx = D.cx || {};
+    const list = D.cx[day] = D.cx[day] || [];
+    if (!EX(day).some(x => nz(x) === z)) {
+      list.push(n);
+      save();
+      toast(`➕ ${n} (${EX_TYPES[nxType]?.short || ''}) adicionado a ${day}`);
+    }
+  }
   cPick = 0; R();
+}
+
+function delPlanEx(dName, idx) {
+  if (!P.customPlans) return;
+  ensureCustomPlansInit();
+  const list = D.plans.map[dName] || [];
+  if (idx >= 0 && idx < list.length) {
+    const rem = list.splice(idx, 1)[0];
+    if (draft[dName]) delete draft[dName][rem];
+    sd(); save();
+    toast('Removido: ' + rem);
+    R();
+  }
 }
 
 function delx(idx) {
@@ -2108,6 +2760,202 @@ function delx(idx) {
   }
 }
 
+const PLAN_TEMPLATES = {
+  ppl: {
+    label: '🏋️ Push / Pull / Legs + Corrida',
+    desc: 'Peito/Ombro/Trícep · Costas/Bícep · Pernas/Glúteo · Corrida',
+    days: ['Push', 'Pull', 'Pernas', 'Corrida'],
+    map: {
+      'Push': ['SUPINO', 'DESENVOLVIMENTO', 'ELEVAÇÃO LATERAL', 'TRICEP', 'FLEXÕES'],
+      'Pull': ['PULLDOWN', 'REMADA BAIXA', 'REMADA CURVADA', 'ROSCA BICEP', 'PRANCHA'],
+      'Pernas': ['AGACHAMENTO', 'LEG PRESS', 'ELEVAÇÃO PÉLVICA', 'MESA FLEXORA', 'PANTURRILHA'],
+      'Corrida': ['CORRIDA']
+    }
+  },
+  ul: {
+    label: '💪 Upper / Lower + Corrida',
+    desc: 'Superior A · Inferior A · Superior B · Inferior B · Corrida',
+    days: ['Superior A', 'Inferior A', 'Superior B', 'Inferior B', 'Corrida'],
+    map: {
+      'Superior A': ['SUPINO', 'REMADA CURVADA', 'DESENVOLVIMENTO', 'ROSCA BICEP', 'TRICEP'],
+      'Inferior A': ['AGACHAMENTO', 'ELEVAÇÃO PÉLVICA', 'LEG EXTENSION', 'MESA FLEXORA', 'PRANCHA'],
+      'Superior B': ['SUPINO INCLINADO', 'PULLDOWN', 'ELEVAÇÃO LATERAL', 'FLEXÕES', 'ABDOMINAIS'],
+      'Inferior B': ['DEADLIFT', 'LEG PRESS', 'BÚLGAROS', 'PANTURRILHA', 'PRANCHA'],
+      'Corrida': ['CORRIDA']
+    }
+  },
+  fb: {
+    label: '⚡ Full Body (3 dias) + Corrida',
+    desc: 'Treino A · Treino B · Treino C · Corrida',
+    days: ['Treino A', 'Treino B', 'Treino C', 'Corrida'],
+    map: {
+      'Treino A': ['AGACHAMENTO', 'SUPINO', 'REMADA BAIXA', 'ELEVAÇÃO LATERAL', 'PRANCHA'],
+      'Treino B': ['DEADLIFT', 'DESENVOLVIMENTO', 'PULLDOWN', 'ELEVAÇÃO PÉLVICA', 'ABDOMINAIS'],
+      'Treino C': ['LEG PRESS', 'SUPINO INCLINADO', 'REMADA CURVADA', 'ROSCA BICEP', 'TRICEP'],
+      'Corrida': ['CORRIDA']
+    }
+  },
+  empty: {
+    label: '✨ Começar do zero',
+    desc: 'Cria os teus próprios dias e exercícios livres',
+    days: ['Treino 1'],
+    map: { 'Treino 1': [] }
+  }
+};
+
+function pmApplyTemplate(key) {
+  const tpl = PLAN_TEMPLATES[key];
+  if (!tpl) return;
+  if (D.plans && D.plans.days && D.plans.days.length && !confirm(`Substituir o teu plano atual pelo modelo "${tpl.label}"?
+(O histórico de treinos já guardados não se perde!)`)) return;
+  D.plans = { days: tpl.days.slice(), map: JSON.parse(JSON.stringify(tpl.map)) };
+  day = D.plans.days[0];
+  save();
+  toast('✅ Modelo aplicado!');
+  openPlanManager();
+  R();
+}
+
+function pmAddDay() {
+  const inp = $('#pmNewDay');
+  const name = (inp?.value || '').trim();
+  if (!name) return toast('Escreve o nome do novo dia (ex: Pernas, Push, Cardio).');
+  ensureCustomPlansInit();
+  if (D.plans.days.some(d => nz(d) === nz(name))) return toast('Já existe um dia com esse nome.');
+  D.plans.days.push(name);
+  D.plans.map[name] = [];
+  day = name;
+  save();
+  openPlanManager();
+  R();
+}
+
+function pmRenameDay(idx) {
+  ensureCustomPlansInit();
+  const oldName = D.plans.days[idx];
+  if (!oldName) return;
+  const nw = (prompt('Novo nome para este dia de treino:', oldName) || '').trim();
+  if (!nw || nw === oldName) return;
+  if (D.plans.days.some((d, i) => i !== idx && nz(d) === nz(nw))) return toast('Já existe um dia com esse nome.');
+  D.plans.days[idx] = nw;
+  D.plans.map[nw] = D.plans.map[oldName] || [];
+  delete D.plans.map[oldName];
+  if (draft[oldName]) { draft[nw] = draft[oldName]; delete draft[oldName]; sd(); }
+  if (day === oldName) day = nw;
+  save();
+  openPlanManager();
+  R();
+}
+
+function pmDelDay(idx) {
+  ensureCustomPlansInit();
+  if (D.plans.days.length <= 1) return toast('Tem de ficar pelo menos 1 dia de treino.');
+  const name = D.plans.days[idx];
+  if (!confirm(`Apagar o dia "${name}" do teu plano?
+(Os treinos já guardados no Histórico mantêm-se.)`)) return;
+  D.plans.days.splice(idx, 1);
+  delete D.plans.map[name];
+  if (day === name) day = D.plans.days[0];
+  save();
+  openPlanManager();
+  R();
+}
+
+function pmAddEx(dIdx) {
+  ensureCustomPlansInit();
+  const dName = D.plans.days[dIdx];
+  const inp = $(`#pmExInp_${dIdx}`), sel = $(`#pmExType_${dIdx}`);
+  const name = (inp?.value || '').trim().toUpperCase();
+  const t = (sel?.value && EX_TYPES[sel.value]) ? sel.value : inferExTypeFromName(name);
+  if (!name) return toast('Escreve o nome do exercício.');
+  D.exTypes = D.exTypes || {};
+  D.exTypes[nz(name)] = t;
+  const list = D.plans.map[dName] = D.plans.map[dName] || [];
+  if (!list.some(x => nz(x) === nz(name))) list.push(name);
+  save();
+  openPlanManager();
+  R();
+}
+
+function pmDelEx(dIdx, exIdx) {
+  ensureCustomPlansInit();
+  const dName = D.plans.days[dIdx];
+  const list = D.plans.map[dName] || [];
+  if (exIdx >= 0 && exIdx < list.length) {
+    list.splice(exIdx, 1);
+    save();
+    openPlanManager();
+    R();
+  }
+}
+
+function pmAutoType(dIdx, val) {
+  const sel = $(`#pmExType_${dIdx}`);
+  if (sel && val && val.trim()) sel.value = inferExTypeFromName(val);
+}
+
+function openPlanManager() {
+  ensureCustomPlansInit();
+  const old = $('#pmModal'); if (old) old.remove();
+  const o = document.createElement('div');
+  o.id = 'pmModal';
+  o.className = 'modal-bg';
+  o.setAttribute('role', 'dialog');
+  o.innerHTML = `<div class="c c-hi modal-box tl col" style="max-width:440px;max-height:88vh;overflow-y:auto">
+    <div class="row-between">
+      <div>
+        <div class="t-xxs upper t-acc fw-b">⚙️ Personalização</div>
+        <div class="t-lg fw-b hud-font">Os Meus Treinos</div>
+      </div>
+      <button class="g btn-xs btn-sq" onclick="document.getElementById('pmModal').remove()">✕</button>
+    </div>
+
+    <div class="row">
+      <input id="pmNewDay" class="i i-sm f1" placeholder="Novo dia (ex: Costas, Pernas, HIIT...)" onkeydown="if(event.key==='Enter')pmAddDay()">
+      <button class="b btn-xs shrink0" onclick="pmAddDay()">+ Dia</button>
+    </div>
+
+    <div class="col-sm">
+      ${D.plans.days.map((dName, dIdx) => {
+        const exs = D.plans.map[dName] || [];
+        return `<div class="pm-day-card">
+          <div class="row-between">
+            <b class="t-acc">${esc(dName)} <span class="t-xxs t-dim">(${exs.length})</span></b>
+            <div class="row" style="gap:4px">
+              <button class="g btn-xs btn-sq" style="padding:3px 7px" onclick="pmRenameDay(${dIdx})" title="Renomear">✏️</button>
+              <button class="g btn-xs btn-sq btn-danger" style="padding:3px 7px" onclick="pmDelDay(${dIdx})" title="Apagar dia">🗑️</button>
+            </div>
+          </div>
+          ${exs.length ? exs.map((ex, ei) => {
+            const tm = EX_TYPES[getExType(ex)] || EX_TYPES.weight;
+            return `<div class="pm-ex-row">
+              <span class="trunc"><b>${esc(ex)}</b> <span class="t-xxs t-dim">· ${tm.ico} ${tm.short}</span></span>
+              <button class="g btn-xs btn-sq btn-danger" style="padding:2px 6px" onclick="pmDelEx(${dIdx},${ei})">✕</button>
+            </div>`;
+          }).join('') : `<div class="t-xxs t-mut">Sem exercícios ainda — adiciona abaixo.</div>`}
+          <div class="row mt1">
+            <input id="pmExInp_${dIdx}" class="i i-sm f1" placeholder="Adicionar exercício..." oninput="pmAutoType(${dIdx},this.value)" onkeydown="if(event.key==='Enter')pmAddEx(${dIdx})">
+            <select id="pmExType_${dIdx}" class="i i-sm" style="max-width:118px">
+              ${Object.entries(EX_TYPES).map(([k, m]) => `<option value="${k}">${m.ico} ${m.short}</option>`).join('')}
+            </select>
+            <button class="b btn-xs btn-sq shrink0" onclick="pmAddEx(${dIdx})">+</button>
+          </div>
+        </div>`;
+      }).join('')}
+    </div>
+
+    <details class="pt2">
+      <summary class="t-xs t-gold fw-b">📋 Carregar um modelo pronto</summary>
+      <div class="col-sm mt2">
+        ${Object.entries(PLAN_TEMPLATES).map(([k, t]) => `<button type="button" class="ob-tpl-btn" onclick="pmApplyTemplate('${k}')"><b class="t-xs">${t.label}</b><span class="t-xxs t-dim">${t.desc}</span></button>`).join('')}
+      </div>
+    </details>
+
+    <button class="b btn-sm btn-full mt1" onclick="document.getElementById('pmModal').remove()">Concluir</button>
+  </div>`;
+  document.body.append(o);
+}
+
 function openExChart(name) {
   exChart = name || '__MAIN__';
   V = 'p';
@@ -2117,7 +2965,7 @@ function openExChart(name) {
 }
 
 function getPartnerLastWorkoutTs() {
-  if (!DUO || !DUO.url) return 0;
+  if (!hasCoupleRoom()) return 0;
   const me = DUO.me || P.defaultName;
   let best = (DUO.peer && +DUO.peer.lastWorkoutTs) || 0;
   (DUO.feed || []).forEach(e => {
@@ -2137,7 +2985,7 @@ function getCoupleComboRemainingHrs() {
 }
 
 function isCoupleComboActiveToday() {
-  if (!DUO || !DUO.url) return false;
+  if (!hasCoupleRoom()) return false;
   const today = td(), me = DUO.me || P.defaultName;
   if ((DUO.feed || []).some(e => e && e.who !== me && (e.type === 'workout' || e.type === 'race') && e.d === today)) {
     return true;
@@ -2151,7 +2999,7 @@ function isCoupleComboActiveToday() {
 }
 
 function checkCoupleCombo(dateStr) {
-  if (!DUO || !DUO.url) return false;
+  if (!hasCoupleRoom()) return false;
   const now = Date.now(), me = DUO.me || P.defaultName;
   const recentPartner = (DUO.feed || []).find(e =>
     e && e.who !== me && (e.type === 'workout' || e.type === 'race') &&
@@ -2217,7 +3065,7 @@ function getOverkillInfo(dmgTotal, maxHP) {
 }
 
 function getBossSnapshot(s) {
-  if (!DUO || !DUO.url) return null;
+  if (!hasCoupleRoom()) return null;
   const my = getMyWeekStats(s), p = DUO.peer;
   if (isWeekDeload(my.wk)) return null;
   const peerActive = p && p.wk === my.wk;
@@ -2235,7 +3083,7 @@ function getBossSnapshot(s) {
 }
 
 function getTugSnapshot(s) {
-  if (!DUO || !DUO.url) return null;
+  if (!hasCoupleRoom()) return null;
   const dow = new Date().getDay();
   if (dow === 6 || dow === 0) return null;
   const my = getMyWeekStats(s);
@@ -2243,7 +3091,7 @@ function getTugSnapshot(s) {
   const p = DUO.peer;
   const peerActive = p && p.wk === my.wk;
   const pRel = peerActive ? (+p.rel || 0) : 0;
-  const peerName = (p && p.name) ? p.name : (P.isMidina ? 'João' : 'Midina');
+  const peerName = (p && p.name) ? p.name : getPeerFallbackName();
   const tot = my.rel + pRel;
   const pct = tot > 0 ? Math.min(92, Math.max(8, Math.round((my.rel / tot) * 100))) : 50;
   return { wk: my.wk, myRel: my.rel, pRel, pct, peerName };
@@ -2356,7 +3204,7 @@ function showVictoryModal(info) {
     const killedNow = bossBefore.hp > 0 && bossAfter.hp === 0;
     bossHtml = `<div class="vic-boss-box vic-boss-hit">
       <div class="row">
-        <img class="vic-boss-thumb" src="media/boss_${bossAfter.bossNum}_t1.webp" onerror="this.onerror=null;this.src='media/boss_${bossAfter.bossNum}_t1.jpg'" alt="">
+        <img class="vic-boss-thumb" src="${sharedMedia('boss_' + bossAfter.bossNum + '_t1.webp')}" onerror="this.onerror=null;this.src='${sharedMedia('boss_' + bossAfter.bossNum + '_t1.jpg')}'" alt="">
         <div class="f1" style="min-width:0">
           <div class="row-between">
             <b class="t-xs trunc">${esc(bossAfter.name)}</b>
@@ -2641,7 +3489,7 @@ function commitWorkoutSession(saveDay, dVal, ex, isEdit, oldS, silentModal) {
     }
     D.ss.splice(editIdx, 1);
     editIdx = -1;
-    delete D.p.peakLc74;
+    delete D.p.peakXp81;
   }
   delete D.ssDel[ns._id];
   delete D.ssDel[dVal + '|' + saveDay];
@@ -2681,7 +3529,7 @@ function commitWorkoutSession(saveDay, dVal, ex, isEdit, oldS, silentModal) {
     R();
   } else {
     duoPushWorkout(ns, g, s1);
-    if (awakened && DUO.url) {
+    if (awakened && hasCoupleRoom()) {
       sendPartnerPush('⚡ DESPERTAR DE FASE!', `🔥 ${DUO.me} despertou para a Fase ${fase(s1.lv)}/10 (${s1.t} · Nível ${s1.lv})!`);
     }
     R();
@@ -2753,7 +3601,7 @@ function fin(opts) {
 const WD = ['Dom', 'Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb'];
 const fmt = (e, z) => { const c = cd(e.n); return c ? c[2](z[0], z[1]) : `${fm(z[0])} kg × ${z[1]}`; };
 const csvT = () => 'data;dia;exercicio;peso;reps\n' + D.ss.flatMap(s => s.ex.flatMap(e => e.s.map(([w, r]) => [s.d, s.day, e.n, fmKm(w), isTimeMinEx(e.n) ? fmtMin(r) : r].join(';')))).join('\n');
-const jsonT = () => JSON.stringify({ v: 10, p: D.p, ss: D.ss, ssDel: D.ssDel || {}, whDel: D.whDel || {}, races: D.races || [], racesDel: D.racesDel || [], mch: D.mch || {}, cx: D.cx, pm: D.pm, px: D.px, wh: D.wh, duo: D.duo }, null, 1);
+const jsonT = () => JSON.stringify({ v: 11, p: D.p, ss: D.ss, ssDel: D.ssDel || {}, whDel: D.whDel || {}, races: D.races || [], racesDel: D.racesDel || [], mch: D.mch || {}, cx: D.cx, exTypes: D.exTypes || {}, plans: D.plans, pm: D.pm, px: D.px, wh: D.wh, duo: D.duo }, null, 1);
 
 function dlf(n, t, m) {
   try {
@@ -2771,7 +3619,7 @@ function hEdit(i) {
   day = dn(s.day);
   dvByDay[day] = s.d;
   tmpEx[day] = [];
-  const baseAndCustom = (PL[day] || []).concat((D.cx && D.cx[day]) || []);
+  const baseAndCustom = getPlanEx(day).concat((D.cx && D.cx[day]) || []);
   const dr = {};
   (s.ex || []).forEach(e => {
     const match = baseAndCustom.find(x => nz(x) === nz(e.n));
@@ -2823,7 +3671,7 @@ function hDel(i, b) {
   }
   if (editIdx === i) editIdx = -1;
   else if (editIdx > i) editIdx--;
-  D.ss.splice(i, 1); hdi = -1; delete D.p.peakLc74; invS(); const _sd = S(); syncPeakLc(_sd); D.lv = _sd.lv; save();
+  D.ss.splice(i, 1); hdi = -1; delete D.p.peakXp81; invS(); const _sd = S(); syncPeakLc(_sd); D.lv = _sd.lv; save();
   flushCloudNow();
   duoDeleteWorkoutEvent(rem).then(() => duoPushWorkout(null, null, S())).then(() => duoPoll(true));
   toast('Treino apagado e Arena sincronizada'); R();
@@ -2841,7 +3689,7 @@ function vHist() {
       <button class="g btn-xs" onclick="dlf('${P.exportPrefix}.json',jsonT(),'application/json')">⬇ JSON</button>
     </div>
   </div>
-  <div class="g3">${['', ...DN].map(d => `<button onclick="hf='${d}';R()" class="day-btn trunc ${d.includes('Corrida') ? 'day-btn-wide' : ''} ${d === hf ? 'b' : 'g'}">${d || 'Todos'}</button>`).join('')}</div>` +
+  <div class="g3">${['', ...getDays()].map(d => `<button onclick="hf='${jsEsc(d)}';R()" class="day-btn trunc ${d.includes('Corrida') ? 'day-btn-wide' : ''} ${d === hf ? 'b' : 'g'}">${esc(d) || 'Todos'}</button>`).join('')}</div>` +
   (list.length ? list.map(([x, i]) => {
     const q = s.sx.get(x), v = x.ex.reduce((a, e) => a + volE(e, swt(x)), 0);
     return `<details class="c">
@@ -2881,7 +3729,7 @@ function vProgresso() {
 const myAppUrl = () => location.href.split('#')[0].split('?')[0];
 
 function sendScheduledPush(toId, title, body, sendAfterISO, targetUrl) {
-  if (!PUSH_WORKER_URL || !body || !toId || !sendAfterISO) return Promise.resolve(false);
+  if (P.isFriendsApp || !PUSH_WORKER_URL || !body || !toId || !sendAfterISO) return Promise.resolve(false);
   return fetch(PUSH_WORKER_URL, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
@@ -2897,7 +3745,7 @@ function sendScheduledPush(toId, title, body, sendAfterISO, targetUrl) {
 
 // Agenda notificação OneSignal para as 08:30 da manhã do dia da prova (janela máx. 29 dias do OneSignal)
 async function scheduleRacePush(r, alsoForPartner) {
-  if (!r || !r.d || +r.sec > 0) return false;
+  if (P.isFriendsApp || !r || !r.d || +r.sec > 0) return false;
   const target = new Date(r.d + 'T08:30:00');
   const diffMs = target.getTime() - Date.now();
   // OneSignal aceita send_after até 30 dias no futuro; se for hoje depois das 08:30, não agenda passado
@@ -3013,7 +3861,7 @@ function finalizeCompletedRace(rObj, s0, bossBefore, wasAlreadyCompleted) {
   const rAwakened = stg(s1.lv)[0] > stg(s0.lv)[0];
   if (rAwakened) {
     face = 'video';
-    if (DUO.url) sendPartnerPush('⚡ DESPERTAR DE FASE!', `🔥 ${DUO.me} despertou para a Fase ${fase(s1.lv)}/10 (${s1.t} · Nível ${s1.lv})!`);
+    if (hasCoupleRoom()) sendPartnerPush('⚡ DESPERTAR DE FASE!', `🔥 ${DUO.me} despertou para a Fase ${fase(s1.lv)}/10 (${s1.t} · Nível ${s1.lv})!`);
   }
   syncPeakLc(s1);
   D.lv = s1.lv;
@@ -3100,10 +3948,10 @@ function raceDel(id) {
   D.racesDel = Array.isArray(D.racesDel) ? D.racesDel : [];
   if (id && !D.racesDel.includes(id)) D.racesDel.push(id);
   if (raceEditId === id) raceEditId = '';
-  if (target && !(+target.sec > 0) && target.together && DUO.url) {
+  if (target && !(+target.sec > 0) && target.together && hasCoupleRoom()) {
     fetch(`${DUO.url}/rooms/${DUO.room}/upcomingRaces/${encodeURIComponent(id)}.json`, { method: 'DELETE' }).catch(() => {});
   }
-  delete D.p.peakLc74;
+  delete D.p.peakXp81;
   invS();
   const _sr = S();
   syncPeakLc(_sr);
@@ -3159,7 +4007,7 @@ async function raceSave() {
   // Modo Agendamento (sem tempo)
   if (!sec) {
     await scheduleRacePush(rObj, true);
-    if (together && DUO.url) {
+    if (together && hasCoupleRoom()) {
       try {
         await fetch(`${DUO.url}/rooms/${DUO.room}/upcomingRaces/${encodeURIComponent(rObj.id)}.json`, {
           method: 'PUT', headers: { 'Content-Type': 'application/json' },
@@ -3176,7 +4024,7 @@ async function raceSave() {
     }
     invS(); save(); flushCloudNow(); R();
     const daysLeft = dnum(rObj.d) - dnum(td());
-    const pushMsg = rObj.pushScheduled ? ' 🔔 Notificação OneSignal agendada para o dia da prova!' : (daysLeft > 29 ? ' 🔔 Notificação será agendada automaticamente a 29 dias da prova.' : '');
+    const pushMsg = P.isFriendsApp ? '' : (rObj.pushScheduled ? ' 🔔 Notificação OneSignal agendada para o dia da prova!' : (daysLeft > 29 ? ' 🔔 Notificação será agendada automaticamente a 29 dias da prova.' : ''));
     toast(`📅 Prova "${rObj.name}" agendada!${pushMsg}`);
     return;
   }
@@ -3217,9 +4065,9 @@ function vRaces() {
       const isDue = r.d <= todayStr;
       const typeIco = r.type === 'Trail' ? '⛰️' : r.type === 'Obstáculos' ? '🧱' : '🏃';
       const daysLeft = dnum(r.d) - dnum(todayStr);
-      const pushBadge = r.pushScheduled
+      const pushBadge = P.isFriendsApp ? '' : (r.pushScheduled
         ? '<span class="race-tag" style="color:var(--accent-soft)">🔔 Push agendado</span>'
-        : (daysLeft > 29 ? '<span class="race-tag">⏳ Push ativa a 29d</span>' : '');
+        : (daysLeft > 29 ? '<span class="race-tag">⏳ Push ativa a 29d</span>' : ''));
       return `<div class="race-up-card ${isDue ? 'race-up-due' : ''}">
         <div class="row-between">
           <b class="hud-font trunc">${esc(r.name)}</b>
@@ -3302,7 +4150,7 @@ function vRaces() {
 function getAllExercises() {
   const map = new Map();
   const add = n => { const k = nz(n); if (k && !map.has(k)) map.set(k, n); };
-  Object.values(PL).flat().forEach(add);
+  Object.values(getPlanMap()).flat().forEach(add);
   Object.values(D.cx || {}).flat().forEach(add);
   D.ss.forEach(s => (s.ex || []).forEach(e => add(e.n)));
   return [...map.values()].sort((a, b) => a.localeCompare(b, 'pt-PT'));
@@ -3316,7 +4164,7 @@ function vG0() {
     <div class="row-between mb2 row-wrap">
       <b class="t-xs t-acc">📈 Evolução por exercício</b>
       <select id="exChartSel" class="i i-sm" style="max-width:240px" onchange="exChart=this.value;R()">
-        <option value="__MAIN__" ${exChart === '__MAIN__' ? 'selected' : ''}>⭐ 4 Levantamentos Principais (1RM)</option>
+        <option value="__MAIN__" ${exChart === '__MAIN__' ? 'selected' : ''}>${P.customPlans ? '⭐ 4 Exercícios do Herói (1RM)' : '⭐ 4 Levantamentos Principais (1RM)'}</option>
         <optgroup label="Exercícios individuais">
           ${allEx.map(n => `<option value="${esc(n)}" ${nz(exChart) === nz(n) ? 'selected' : ''}>${esc(n)}</option>`).join('')}
         </optgroup>
@@ -3360,6 +4208,36 @@ function dc() {
 
   if (exChart === '__MAIN__') {
     const s = S(), col = [P.accentHex, '#a855f7', '#f5d90a', '#ff6bd6'];
+    if (P.customPlans) {
+      const picks = getHeroLiftsList();
+      const series = picks.map(name => {
+        const z = nz(name), mkKey = mk(name), byD = {};
+        D.ss.forEach(sess => {
+          if (rng && Date.parse(sess.d) < cutoff) return;
+          (sess.ex || []).forEach(e => {
+            if (cd(e.n)) return;
+            if (nz(e.n) === z || (mkKey && mk(e.n) === mkKey)) {
+              const best = Math.max(...(e.s || []).map(([w, r]) => (+w > 0 && +r >= 1) ? rm(+w, +r) : 0));
+              if (best > 0) byD[sess.d] = Math.max(byD[sess.d] || 0, best);
+            }
+          });
+        });
+        return { name, byD };
+      });
+      const ds = [...new Set(series.flatMap(x => Object.keys(x.byD)))].sort();
+      ch = new Chart(cv, {
+        type: 'line',
+        data: {
+          labels: ds.map(fd),
+          datasets: series.map((x, i) => ({
+            label: x.name, data: ds.map(d => x.byD[d] ? +x.byD[d].toFixed(1) : null),
+            borderColor: col[i % col.length], backgroundColor: col[i % col.length], tension: 0.3, spanGaps: true, pointRadius: 3
+          }))
+        },
+        options: { responsive: true, maintainAspectRatio: false, scales: { x: ax, y: ax }, plugins: { legend: { labels: { color: '#e4e4e7' } } } }
+      });
+      return;
+    }
     let ds = [...new Set(Object.values(s.h).flatMap(o => Object.keys(o)))].sort();
     if (rng) ds = ds.filter(d => Date.parse(d) >= cutoff);
     ch = new Chart(cv, {
@@ -3409,9 +4287,9 @@ function dc() {
         } else if (target === 'series 400m') {
           const vals = e.s.map(([w, r]) => normSeries400(w, r).secPer400).filter(x => x > 0);
           v = vals.length ? Math.min(...vals) : 0;
-        } else if (target === 'prancha' || target === 'prancha/abdu' || target === 'saltar corda') {
+        } else if (target === 'prancha' || target === 'prancha/abdu' || target === 'saltar corda' || (D.exTypes && D.exTypes[target] === 'sec')) {
           v = Math.max(...e.s.map(([, r]) => +r || 0));
-        } else if ((target === 'esteira' || target === 'passadeira') && e.s.some(([w]) => +w > 0)) {
+        } else if ((D.exTypes && D.exTypes[target] === 'dist') || ((target === 'esteira' || target === 'passadeira') && e.s.some(([w]) => +w > 0))) {
           v = e.s.reduce((a, [w]) => a + (+w || 0), 0);
         } else {
           v = e.s.reduce((a, [, r]) => a + (+r || 0), 0);
@@ -3438,12 +4316,12 @@ function dc() {
   if (isBW) { lbl1 = 'Máx. reps/série'; lbl2 = 'Lastro (kg)'; unit = 'reps'; }
   else if (isCar) {
     lbl2 = '';
-    if (target === 'corrida' || target === 'corrida continua' || target === 'marcha' || target === 'cooper') { lbl1 = 'Distância (km)'; unit = 'km'; }
+    if (target === 'corrida' || target === 'corrida continua' || target === 'marcha' || target === 'cooper' || (D.exTypes && D.exTypes[target] === 'dist')) { lbl1 = 'Distância (km)'; unit = 'km'; }
     else if (target === 'box jump') { lbl1 = 'Altura (cm)'; unit = 'cm'; }
     else if (target === 'salto comprimento') { lbl1 = 'Distância (m)'; unit = 'm'; }
     else if (isSprintChart) { lbl1 = 'Tempo / 0,1 km (mm:ss)'; unit = 'mm:ss'; }
     else if (is400Chart) { lbl1 = 'Tempo / 0,4 km (mm:ss)'; unit = 'mm:ss'; }
-    else if (target === 'prancha' || target === 'prancha/abdu') { lbl1 = 'Tempo (s)'; unit = 's'; }
+    else if (target === 'prancha' || target === 'prancha/abdu' || (D.exTypes && D.exTypes[target] === 'sec')) { lbl1 = 'Tempo (s)'; unit = 's'; }
     else if (target === 'saltar corda') { lbl1 = 'Saltos'; unit = 'saltos'; }
     else if ((target === 'esteira' || target === 'passadeira') && ds.some(d => byDate[d].p1 < 25)) { lbl1 = 'Distância / Tempo'; unit = ''; }
     else { lbl1 = 'Duração (mm:ss)'; unit = 'min:ss'; }
@@ -3802,9 +4680,22 @@ function vR() {
   const v = vol(ss), pv = vol(ps), days = new Set(ss.map(x => x.d)).size;
   const xp = ss.reduce((t, x) => t + ((s.sx.get(x) || {}).x || 0), 0);
   const maxReps = P.maxRmReps || 10;
-  const best = (list, k) => { let m = 0; list.forEach(x => x.ex.forEach(e => { if (mk(e.n) === k) e.s.forEach(([w, r]) => { if (r <= maxReps) m = Math.max(m, rm(w, r)); }); })); return m; };
+  const bestByKey = (list, k) => { let m = 0; list.forEach(x => x.ex.forEach(e => { if (mk(e.n) === k) e.s.forEach(([w, r]) => { if (r <= maxReps) m = Math.max(m, rm(w, r)); }); })); return m; };
+  const bestByName = (list, name) => {
+    const z = nz(name), mkKey = mk(name);
+    let m = 0;
+    list.forEach(x => x.ex.forEach(e => {
+      if (cd(e.n)) return;
+      if (nz(e.n) === z || (mkKey && mk(e.n) === mkKey)) {
+        e.s.forEach(([w, r]) => { if (+w > 0 && +r >= 1 && r <= maxReps) m = Math.max(m, rm(+w, +r)); });
+      }
+    }));
+    return m;
+  };
   const before = D.ss.filter(x => dnum(x.d) < a);
-  const recs = Object.keys(L).map(k => [k, best(before, k), best(ss, k)]).filter(([, p, q]) => p > 0 && q > p * 1.0001);
+  const recs = P.customPlans
+    ? getHeroLiftsList().map(name => [name, bestByName(before, name), bestByName(ss, name)]).filter(([, p, q]) => p > 0 && q > p * 1.0001)
+    : Object.keys(L).map(k => [L[k], bestByKey(before, k), bestByKey(ss, k)]).filter(([, p, q]) => p > 0 && q > p * 1.0001);
   const T = dnum(td()), w0 = wAt(dstr(a)), w1 = wAt(dstr(Math.min(b, T)));
   const dl = dlWin().some(([x, y]) => x <= b && y >= a), dv = pv ? Math.round((v - pv) / pv * 100) : null;
   const ev = {}; ss.forEach(x => x.ex.forEach(e => { ev[e.n] = (ev[e.n] || 0) + volE(e, swt(x)); }));
@@ -3826,11 +4717,11 @@ function vR() {
     ${tl('Treinos', ss.length, days + ' dias treinados')}
     ${tl('Volume', fx(v) + ' kg', dv == null ? '' : (dv >= 0 ? '▲ ' : '▼ ') + Math.abs(dv) + '% vs anterior')}
     ${tl('XP ganho', '+' + fx(xp), '')}
-    ${tl('Recordes', recs.length, 'nos 4 levantamentos')}
+    ${tl('Recordes', recs.length, P.customPlans ? 'nos teus 4 do Herói' : 'nos 4 levantamentos')}
   </div>
   <div class="c col-sm">
     <b class="t-acc">🏅 Recordes (1RM estimado)</b>
-    ${recs.length ? recs.map(([k, p, q]) => `<div class="row-between t-xs mt1"><span>${L[k]}</span><span class="num"><b>${fm(q)} kg</b> <span class="t-soft">+${fm(q - p)} kg</span></span></div>`).join('') : '<div class="t-xxs t-mut">Sem recordes neste período.</div>'}
+    ${recs.length ? recs.map(([lbl, p, q]) => `<div class="row-between t-xs mt1"><span>${esc(lbl)}</span><span class="num"><b>${fm(q)} kg</b> <span class="t-soft">+${fm(q - p)} kg</span></span></div>`).join('') : '<div class="t-xxs t-mut">Sem recordes neste período.</div>'}
     ${top ? `<div class="t-xxs t-dim mt2">Mais volume: <b>${esc(top[0])}</b> (${fx(top[1])} kg)</div>` : ''}
   </div>
   <div class="c t-xs">
@@ -3887,6 +4778,7 @@ function equipAuraSkin(id) {
   }
   HA.pts = []; HA.baseKey = '';
   save();
+  duoPushWorkout(null, null, S());
   R();
   if ($('#auraModal')) openAuraModal();
 }
@@ -4208,9 +5100,48 @@ const DEFAULT_LOOT_POOL = [
   { id: 'def_4', name: 'Jantar fora', rarity: 'epico', by: 'Casal' }
 ];
 
-let DUO = { url: '', room: 'joao-midina', me: P.defaultName, lastTs: 0, seenTs: 0, peer: null, feed: [], stake: '', claims: {}, hist: {}, bossTier: 1, bossTiers: {}, bossPressure: 0, lastBossUpWk: 0, lastBossEscWk: 0, seasonRewards: {}, presence: {}, trophies: [], lootPool: null, tugVoid: {} };
+let DUO = { url: DEFAULT_FB_URL, room: P.isFriendsApp ? '' : 'joao-midina', me: P.defaultName, partnerName: '', lastTs: 0, seenTs: 0, peer: null, feed: [], stake: '', claims: {}, hist: {}, bossTier: 1, bossTiers: {}, bossPressure: 0, lastBossUpWk: 0, lastBossEscWk: 0, seasonRewards: {}, presence: {}, trophies: [], lootPool: null, tugVoid: {} };
 try { DUO = Object.assign(DUO, JSON.parse(localStorage.getItem(DUO_KEY) || '{}')); } catch (e) {}
+if (!DUO.url) DUO.url = DEFAULT_FB_URL;
+if (!P.isFriendsApp && !DUO.room) DUO.room = 'joao-midina';
+if (!DUO.me) DUO.me = P.defaultName;
 if (!DUO.seenTs) DUO.seenTs = DUO.lastTs || Date.now();
+if (DUO.room) arenaTab = 'couple';
+
+const LEAGUE_KEY = P.duoKey + '_league';
+let LEAGUE = { enabled: true, players: {}, hist: {}, feed: [], seenTs: 0, lastTs: 0, _lastAutoPush: 0 };
+try { LEAGUE = Object.assign(LEAGUE, JSON.parse(localStorage.getItem(LEAGUE_KEY) || '{}')); } catch (e) {}
+if (!LEAGUE.seenTs) LEAGUE.seenTs = LEAGUE.lastTs || Date.now();
+
+function getFriendProfile() {
+  if (!P.isFriendsApp) return null;
+  try { return JSON.parse(localStorage.getItem(P.friendProfileKey) || 'null'); } catch (e) { return null; }
+}
+function isOnboardingNeeded() {
+  if (!P.isFriendsApp) return false;
+  const fp = getFriendProfile();
+  return !(fp && fp.onboarded && fp.name);
+}
+function getMySlug() {
+  if (!P.isFriendsApp) return P.theme;
+  const fp = getFriendProfile();
+  return (fp && fp.slug) || slugify(DUO.me || P.defaultName);
+}
+function getCoupleLabel() {
+  if (!DUO.room) return '';
+  if (!P.isFriendsApp) return 'João & Midina';
+  const me = DUO.me || P.defaultName;
+  const partner = (DUO.peer && DUO.peer.name) || DUO.partnerName || '';
+  if (!partner) return '';
+  return [me, partner].sort((a, b) => a.localeCompare(b, 'pt-PT')).join(' & ');
+}
+function hasCoupleRoom() {
+  return !!(DUO.url && DUO.room);
+}
+function getPeerFallbackName() {
+  if (P.isFriendsApp) return DUO.partnerName || 'Parceiro';
+  return P.isMidina ? 'João' : 'Midina';
+}
 
 function normalizeLootPool(raw) {
   if (!raw) return [];
@@ -4326,7 +5257,7 @@ function showLootModal(loot, bossName, tier) {
 }
 
 async function duoAddLoot() {
-  if (!DUO.url) return toast('Liga primeiro a Arena de Casal acima!');
+  if (!hasCoupleRoom()) return toast('Liga primeiro a Arena de Casal acima!');
   const inp = $('#lootNameInp'), sel = $('#lootRaritySel');
   const name = (inp?.value || '').trim();
   const rarity = LOOT_RARITY[sel?.value] ? sel.value : 'comum';
@@ -4356,7 +5287,7 @@ async function duoAddLoot() {
 }
 
 async function duoDelLoot(id) {
-  if (!DUO.url) return;
+  if (!hasCoupleRoom()) return;
   const cur = getLootPool();
   if (cur.length <= 1) return toast('Tem de ficar pelo menos 1 recompensa no Baú.');
   const nextPool = cur.filter(x => x.id !== id);
@@ -4373,7 +5304,7 @@ async function duoDelLoot(id) {
 }
 
 async function duoResetLootDefaults() {
-  if (!DUO.url) return toast('Liga primeiro a Arena de Casal!');
+  if (!hasCoupleRoom()) return toast('Liga primeiro a Arena de Casal!');
   const cur = getLootPool();
   const existingNames = new Set(cur.map(x => nz(x.name)));
   const merged = cur.concat(DEFAULT_LOOT_POOL.filter(x => !existingNames.has(nz(x.name))));
@@ -4396,7 +5327,7 @@ async function duoToggleLootUsed(wk) {
   t.loot.used = nextUsed;
   localStorage.setItem(DUO_KEY, JSON.stringify(DUO));
   if (!updateArenaDOM()) R();
-  if (DUO.url) {
+  if (hasCoupleRoom()) {
     try {
       await fetch(`${DUO.url}/rooms/${DUO.room}/trophies/${wk}/loot/used.json`, {
         method: 'PUT', headers: { 'Content-Type': 'application/json' },
@@ -4468,7 +5399,7 @@ function isWeekDeload(wk) {
 }
 
 async function tugVoidRequest(wk, mode) {
-  if (!DUO.url) return toast('Configura primeiro a Arena em Dados!');
+  if (!hasCoupleRoom()) return toast('Configura primeiro a Arena em Dados!');
   const m = mode === 'deload' ? 'deload' : 'illness';
   const cur = getWeekVoid(wk);
   if (cur && cur.status === 'accepted') return toast('Esta semana já está em pausa/anulada.');
@@ -4498,7 +5429,7 @@ async function tugVoidRequest(wk, mode) {
 }
 
 async function tugVoidAccept(wk) {
-  if (!DUO.url) return;
+  if (!hasCoupleRoom()) return;
   const me = DUO.me || P.defaultName;
   const cur = getWeekVoid(wk);
   if (!cur || cur.status !== 'pending') return;
@@ -4527,7 +5458,7 @@ async function tugVoidAccept(wk) {
 }
 
 async function tugVoidDecline(wk) {
-  if (!DUO.url) return;
+  if (!hasCoupleRoom()) return;
   const me = DUO.me || P.defaultName;
   const cur = getWeekVoid(wk);
   if (!cur || cur.status !== 'pending') return;
@@ -4554,7 +5485,7 @@ async function tugVoidDecline(wk) {
 }
 
 async function tugVoidReqReactivate(wk) {
-  if (!DUO.url) return;
+  if (!hasCoupleRoom()) return;
   const me = DUO.me || P.defaultName;
   const cur = getWeekVoid(wk);
   if (!cur || cur.status !== 'accepted') return;
@@ -4581,7 +5512,7 @@ async function tugVoidReqReactivate(wk) {
 }
 
 async function tugVoidAcceptReactivate(wk) {
-  if (!DUO.url) return;
+  if (!hasCoupleRoom()) return;
   const me = DUO.me || P.defaultName;
   const cur = getWeekVoid(wk);
   if (!cur || cur.status !== 'accepted' || !cur.reactivateBy || cur.reactivateBy === me) return;
@@ -4605,7 +5536,7 @@ async function tugVoidAcceptReactivate(wk) {
 }
 
 async function tugVoidCancelReactivate(wk) {
-  if (!DUO.url) return;
+  if (!hasCoupleRoom()) return;
   const cur = getWeekVoid(wk);
   if (!cur || cur.status !== 'accepted') return;
   const obj = { status: 'accepted', mode: cur.mode || 'illness', requestedBy: cur.requestedBy, acceptedBy: cur.acceptedBy, ts: cur.ts, acceptedTs: cur.acceptedTs };
@@ -4624,7 +5555,7 @@ async function tugVoidCancelReactivate(wk) {
 
 function renderTugVoidHTML(wk, peerName) {
   const me = DUO.me || P.defaultName;
-  const outro = peerName || (me === 'João' ? 'Midina' : 'João');
+  const outro = peerName || getPeerFallbackName();
   const v = getWeekVoid(wk);
 
   if (!v) {
@@ -4721,7 +5652,7 @@ function getSeasonWeeksLeft(curWk) {
 
 function getCoupleWeekStreak(my, p) {
   const me = DUO.me || P.defaultName;
-  const outro = (p && p.name) ? p.name : (P.isMidina ? 'João' : 'Midina');
+  const outro = (p && p.name) ? p.name : getPeerFallbackName();
   const metEntry = e => {
     if (!e) return false;
     if (e.trades != null) return (+e.trades || 0) >= 3;
@@ -4743,7 +5674,7 @@ function getCoupleWeekStreak(my, p) {
 }
 
 async function saveSeasonReward(seasonKey) {
-  if (!DUO.url) return;
+  if (!hasCoupleRoom()) return;
   const inp = $('#seasonRewInp_' + seasonKey);
   const txt = (inp?.value || '').trim();
   if (!txt) return toast('Escreve a recompensa / atividade escolhida!');
@@ -4765,7 +5696,7 @@ function openCupHistoryModal() {
   const old = $('#cupModal'); if (old) old.remove();
   const s = S(), my = getMyWeekStats(s), p = DUO.peer;
   const me = DUO.me || P.defaultName;
-  const outro = (p && p.name) ? p.name : (P.isMidina ? 'João' : 'Midina');
+  const outro = (p && p.name) ? p.name : getPeerFallbackName();
   const dow = new Date().getDay(), weekEnded = (dow === 6 || dow === 0);
   const wins = getCupWins(my, p, weekEnded);
   const coupleStk = getCoupleWeekStreak(my, p);
@@ -4884,7 +5815,7 @@ function openCupHistoryModal() {
 
 let _lastPresTs = 0;
 function pingTrainingPresence(force) {
-  if (!DUO || !DUO.url) return;
+  if (!hasCoupleRoom()) return;
   const now = Date.now();
   if (!force && (now - _lastPresTs) < 180000) return;
   _lastPresTs = now;
@@ -4897,7 +5828,7 @@ function pingTrainingPresence(force) {
 
 function clearTrainingPresence() {
   _lastPresTs = 0;
-  if (!DUO || !DUO.url) return;
+  if (!hasCoupleRoom()) return;
   const me = DUO.me || P.defaultName;
   fetch(`${DUO.url}/rooms/${DUO.room}/presence/${encodeURIComponent(me)}.json`, { method: 'DELETE' }).catch(() => {});
 }
@@ -4928,7 +5859,7 @@ function renderLivePresenceHTML() {
 }
 
 async function duoSendSupportBuff(btn) {
-  if (!DUO.url) return;
+  if (!hasCoupleRoom()) return;
   if (btn) { btn.disabled = true; btn.textContent = '⚡ Enviado!'; }
   const msg = `⚡ ${DUO.me} enviou-te um Buff de Apoio a meio do treino! Força máxima! 💪`;
   await duoPushWorkout(null, null, S(), { type: 'buff', who: DUO.me, text: msg, d: td(), ts: Date.now() });
@@ -4936,7 +5867,12 @@ async function duoSendSupportBuff(btn) {
 }
 
 function hasArenaAlert() {
-  if (!DUO.url) return false;
+  if (LEAGUE.enabled && DUO.url) {
+    const myS = getMySlug();
+    const lgEv = (LEAGUE.feed || []).find(e => e && e.slug !== myS && e.who !== (DUO.me || P.defaultName));
+    if (lgEv && +lgEv.ts > (+LEAGUE.seenTs || 0)) return true;
+  }
+  if (!hasCoupleRoom()) return false;
   try {
     const s = S(), my = getMyWeekStats(s), p = DUO.peer;
     const peerActive = p && p.wk === my.wk;
@@ -5030,7 +5966,7 @@ const partnerPushId = () => myPushId() === 'joao' ? 'midina' : 'joao';
 let pushInitErr = '';
 
 function initPush() {
-  if (!ONESIGNAL_APP_ID) return;
+  if (P.isFriendsApp || !ONESIGNAL_APP_ID) return;
   window.OneSignalDeferred = window.OneSignalDeferred || [];
   OneSignalDeferred.push(async function (OneSignal) {
     try {
@@ -5064,7 +6000,7 @@ function enablePush() {
 }
 
 function sendPartnerPush(title, body) {
-  if (!PUSH_WORKER_URL || !body) return;
+  if (P.isFriendsApp || !PUSH_WORKER_URL || !body) return;
   fetch(PUSH_WORKER_URL, {
     method: 'POST', headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ to: partnerPushId(), title: title || 'GYM RPG · Arena de Casal', body, url: PARTNER_URL || undefined })
@@ -5092,7 +6028,8 @@ function buildWorkoutEvent(ns, g, s1, ts) {
 }
 
 async function duoUpdateEditedWorkout(ns, g, s1, oldS) {
-  if (!DUO.url) return;
+  if (typeof leagueUpdateEditedWorkout === 'function') leagueUpdateEditedWorkout(ns, g, s1, oldS);
+  if (!hasCoupleRoom()) return;
   await duoPushWorkout(null, null, s1);
   if (!ns || !g) return;
   try {
@@ -5121,7 +6058,8 @@ async function duoUpdateEditedWorkout(ns, g, s1, oldS) {
 }
 
 async function duoDeleteWorkoutEvent(rem) {
-  if (!DUO.url || !rem) return;
+  if (typeof leagueDeleteWorkoutEvent === 'function') leagueDeleteWorkoutEvent(rem);
+  if (!hasCoupleRoom() || !rem) return;
   try {
     const base = `${DUO.url}/rooms/${DUO.room}`;
     let evList = Array.isArray(DUO.feed) ? DUO.feed.slice() : [];
@@ -5142,16 +6080,19 @@ async function duoDeleteWorkoutEvent(rem) {
 }
 
 async function duoPushWorkout(ns, g, s1, customEv, isRaceActivity) {
-  if (!DUO.url) return;
+  if (typeof leaguePush === 'function' && (!customEv || customEv.type === 'race')) {
+    leaguePush(ns, g, s1, customEv && customEv.type === 'race' ? customEv : null);
+  }
+  if (!hasCoupleRoom()) return;
   const st = getMyWeekStats(s1);
   if (ns || isRaceActivity) { DUO.myLastWorkoutTs = Date.now(); localStorage.setItem(DUO_KEY, JSON.stringify(DUO)); }
-  const payload = {
-    name: DUO.me, lv: s1.lv, rank: s1.t, title: D.p.title || '', xp: Math.round(s1.xp), stk: s1.stk,
+  const payload = Object.assign({
+    name: DUO.me, gender: P.isMidina ? 'f' : 'm', lv: s1.lv, rank: s1.t, title: D.p.title || '', xp: Math.round(s1.xp), stk: s1.stk,
     kg: st.kg, wk: st.wk, wkTrades: st.wkTrades, wkAllTrades: st.wkAllTrades, wkVol: st.wkVol, wkXP: st.wkXP, wkKm: st.wkKm, rel: st.rel,
     wkHasRace: !!st.wkHasRace,
     lastWorkoutTs: DUO.myLastWorkoutTs || 0,
     ts: Date.now()
-  };
+  }, buildHeroSnapshot(s1));
 
   let ev = customEv || null;
   if (!ev && ns && g) {
@@ -5180,7 +6121,7 @@ async function duoPushWorkout(ns, g, s1, customEv, isRaceActivity) {
 }
 
 async function duoSendTaunt(kind) {
-  if (!DUO.url) return toast('Configura primeiro a Arena em Dados!');
+  if (!hasCoupleRoom()) return toast('Configura primeiro a Arena em Dados!');
   const msgs = {
     fire: `🔥 ${DUO.me}: "Bora treinar! O Boss da semana não se derrota sozinho!"`,
     crown: `👑 ${DUO.me} mandou-te uma salva de palmas pelo teu grande treino!`,
@@ -5202,7 +6143,7 @@ async function duoClaimBoss(wk) {
   DUO.claims = DUO.claims || {};
   DUO.claims[claimKey] = true;
   localStorage.setItem(DUO_KEY, JSON.stringify(DUO));
-  D.duo = { url: DUO.url, room: DUO.room, me: DUO.me };
+  D.duo = { url: DUO.url, room: DUO.room, me: DUO.me, ...(DUO.partnerName ? { partnerName: DUO.partnerName } : {}) };
   save();
   flushCloudNow();
 
@@ -5558,7 +6499,7 @@ function renderTrophyPanelHTML(myWk, claimed) {
       }
     }
     return `<div class="ar-trophy-item">
-      <img class="ar-trophy-thumb shrink0" src="media/boss_${bN}_t1.webp" onerror="this.onerror=null;this.src='media/boss_${bN}_t1.jpg'" alt="">
+      <img class="ar-trophy-thumb shrink0" src="${sharedMedia('boss_' + bN + '_t1.webp')}" onerror="this.onerror=null;this.src='${sharedMedia('boss_' + bN + '_t1.jpg')}'" alt="">
       <div class="f1 t-xs" style="min-width:0">
         <div class="row-between">
           <b class="trunc">${esc(t.boss)}</b>
@@ -5685,8 +6626,8 @@ function updateArenaDOM() {
     const meCol = P.isMidina ? '#38bdf8' : '#39ff88';
     const rvCol = P.isMidina ? '#39ff88' : '#38bdf8';
     statsEl.innerHTML = `
-      <div class="tug-stat-box"><strong style="color:${meCol}">${esc(DUO.me)} (Tu)</strong>${D.p.title ? `<div class="tug-title-tag">👑 ${esc(D.p.title)}</div>` : '<br>'}Nv ${s.lv} · 🔥 ${s.stk}d · ${showMyTr} treinos<div class="t-xxs ${tugVoided ? 't-mut' : 't-gold fw-b'} mt1 num">${tugVoided ? '⏸️ Não conta esta semana' : `⚖️ Esforço: ${fm(showMyRel)}× (${pct}%)`}</div></div>
-      <div class="tug-stat-box tr"><strong style="color:${rvCol}">${esc(p ? p.name : 'Parceiro')}</strong>${p && p.title ? `<div class="tug-title-tag">👑 ${esc(p.title)}</div>` : '<br>'}Nv ${p ? p.lv : '—'} · 🔥 ${p ? p.stk : 0}d · ${showPTr} treinos<div class="t-xxs ${tugVoided ? 't-mut' : 't-gold fw-b'} mt1 num">${tugVoided ? '⏸️ Não conta esta semana' : `⚖️ Esforço: ${fm(showPRel)}× (${100 - pct}%)`}</div></div>`;
+      <button type="button" class="tug-stat-box tug-stat-btn tl" onclick="openVisitHeroModal('me','')" title="Ver a tua janela de Herói"><strong style="color:${meCol}">${esc(DUO.me)} (Tu) <span class="t-xxs t-dim">👁️</span></strong>${D.p.title ? `<div class="tug-title-tag">👑 ${esc(D.p.title)}</div>` : '<br>'}Nv ${s.lv} · 🔥 ${s.stk}d · ${showMyTr} treinos<div class="t-xxs ${tugVoided ? 't-mut' : 't-gold fw-b'} mt1 num">${tugVoided ? '⏸️ Não conta esta semana' : `⚖️ Esforço: ${fm(showMyRel)}× (${pct}%)`}</div></button>
+      <button type="button" class="tug-stat-box tug-stat-btn tr" onclick="openVisitHeroModal('couple','${jsEsc(p ? p.name : getPeerFallbackName())}')" title="Visitar Herói de ${esc(p ? p.name : 'Parceiro')}"><strong style="color:${rvCol}"><span class="t-xxs t-dim">👁️</span> ${esc(p ? p.name : 'Parceiro')}</strong>${p && p.title ? `<div class="tug-title-tag">👑 ${esc(p.title)}</div>` : '<br>'}Nv ${p ? p.lv : '—'} · 🔥 ${p ? p.stk : 0}d · ${showPTr} treinos<div class="t-xxs ${tugVoided ? 't-mut' : 't-gold fw-b'} mt1 num">${tugVoided ? '⏸️ Não conta esta semana' : `⚖️ Esforço: ${fm(showPRel)}× (${100 - pct}%)`}</div></button>`;
   }
 
   const voidBox = $('#tugVoidBox');
@@ -5716,7 +6657,7 @@ function updateArenaDOM() {
 }
 
 async function duoPoll(force) {
-  if (!DUO.url || (document.hidden && !force)) return;
+  if (!hasCoupleRoom() || (document.hidden && !force)) return;
   try {
     const res = await fetch(`${DUO.url}/rooms/${DUO.room}.json`);
     if (!res.ok) return;
@@ -5742,7 +6683,7 @@ async function duoPoll(force) {
       const hasLocalData = D.ss.length > 0 || (D.races && D.races.length > 0);
       const syncReady = !fbSyncEnabled() || CL.fbReady;
       if (hasLocalData && syncReady) {
-        const sNow = S(), myNow = getMyWeekStats(sNow), remMe = players[DUO.me];
+        const sNow = S(), myNow = getMyWeekStats(sNow), mySnap = buildHeroSnapshot(sNow), remMe = players[DUO.me];
         const nowMs = Date.now();
         const myDiff = !remMe ||
           +remMe.wk !== myNow.wk ||
@@ -5753,7 +6694,11 @@ async function duoPoll(force) {
           (+remMe.lv || 0) !== sNow.lv ||
           (+remMe.stk || 0) !== sNow.stk ||
           !!remMe.wkHasRace !== !!myNow.wkHasRace ||
-          String(remMe.title || '') !== String(D.p.title || '');
+          String(remMe.title || '') !== String(D.p.title || '') ||
+          String(remMe.auraSkin || '') !== String((D.p && D.p.auraSkin) || '') ||
+          (+remMe.totTr || 0) !== mySnap.totTr ||
+          (+remMe.achCnt || 0) !== mySnap.achCnt ||
+          JSON.stringify(remMe.heroLifts || []) !== JSON.stringify(mySnap.heroLifts);
         if (myDiff && (!DUO._lastAutoPush || (nowMs - DUO._lastAutoPush) > 10000)) {
           DUO._lastAutoPush = nowMs;
           duoPushWorkout(null, null, sNow);
@@ -5888,7 +6833,7 @@ async function duoPoll(force) {
         }
         toast(msg);
         if ('Notification' in window && Notification.permission === 'granted') {
-          new Notification('GYM RPG · Arena de Casal', { body: msg, icon: 'icon-192.png' });
+          new Notification('GYM RPG · Arena de Casal', { body: msg, icon: P.isFriendsApp ? '/GYM-RPG/icon-192.png' : 'icon-192.png' });
         }
       }
     }
@@ -5929,7 +6874,7 @@ async function saveBetData(b, pushMsg) {
   DUO.stake = JSON.stringify(b);
   localStorage.setItem(DUO_KEY, JSON.stringify(DUO));
   if (!updateArenaDOM()) R();
-  if (DUO.url) {
+  if (hasCoupleRoom()) {
     try {
       await fetch(`${DUO.url}/rooms/${DUO.room}/meta/stake.json`, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(DUO.stake) });
     } catch (e) {}
@@ -5984,7 +6929,7 @@ function betCancelVoided() {
 function renderWeeklyBetCard(weekEnded, winnerName, peerName, tugVoided, isDeload) {
   const me = DUO.me || P.defaultName;
   const b = getBetData();
-  const outro = peerName || (me === 'João' ? 'Midina' : 'João');
+  const outro = peerName || getPeerFallbackName();
 
   if (b.status === 'locked' && tugVoided) {
     return `<div class="bet-card bet-pending">
@@ -6088,10 +7033,10 @@ function loadBossMedia(bossNumber, tier) {
 
   const maxT = Math.min(5, Math.max(1, tier || 1)), candidates = [];
   for (let t = maxT; t >= 1; t--) {
-    candidates.push({ type: 'vid', src: `media/boss_${bossNumber}_t${t}.mp4` });
-    candidates.push({ type: 'img', src: `media/boss_${bossNumber}_t${t}.webp` });
-    candidates.push({ type: 'img', src: `media/boss_${bossNumber}_t${t}.jpg` });
-    candidates.push({ type: 'img', src: `media/boss_${bossNumber}_t${t}.png` });
+    candidates.push({ type: 'vid', src: sharedMedia(`boss_${bossNumber}_t${t}.mp4`) });
+    candidates.push({ type: 'img', src: sharedMedia(`boss_${bossNumber}_t${t}.webp`) });
+    candidates.push({ type: 'img', src: sharedMedia(`boss_${bossNumber}_t${t}.jpg`) });
+    candidates.push({ type: 'img', src: sharedMedia(`boss_${bossNumber}_t${t}.png`) });
   }
   let i = 0;
   function tryNext() {
@@ -6199,7 +7144,7 @@ function preloadArenaMedia() {
   const wk = wkn(dnum(td()));
   const bossNum = (Math.abs(wk) % BOSSES.length) + 1;
   const tier = Math.min(5, getActiveBossTier(wk));
-  ['media/tug_joao.mp4', 'media/tug_midina.mp4', `media/boss_${bossNum}_t${tier}.mp4`].forEach(src => {
+  [sharedMedia('tug_joao.mp4'), sharedMedia('tug_midina.mp4'), sharedMedia(`boss_${bossNum}_t${tier}.mp4`)].forEach(src => {
     fetch(src, { cache: 'force-cache' }).catch(() => {});
   });
 }
@@ -6207,7 +7152,7 @@ function preloadArenaMedia() {
 function renderPrevWeekTugHTML(curWk, peerName) {
   const prevWk = curWk - 1;
   const me = DUO.me || P.defaultName;
-  const outro = peerName || (P.isMidina ? 'João' : 'Midina');
+  const outro = peerName || getPeerFallbackName();
   if (isWeekVoided(prevWk)) {
     return `<div class="tug-prev-row"><span>📅 Semana passada</span><span class="t-mut">${isWeekDeload(prevWk) ? '🛌 Semana de Descarga do Casal' : '🤒 Anulada por acordo mútuo'}</span></div>`;
   }
@@ -6228,9 +7173,110 @@ function renderPrevWeekTugHTML(curWk, peerName) {
   return `<div class="tug-prev-row"><span>📅 Semana passada</span><span class="num"><b class="${won ? 't-acc' : 't-soft'}">🏅 ${esc(winName)} venceu</b> (${score})</span></div>`;
 }
 
+function setArenaTab(tab) {
+  arenaTab = tab === 'league' ? 'league' : 'couple';
+  if (arenaTab === 'league') {
+    LEAGUE.seenTs = Date.now();
+    localStorage.setItem(LEAGUE_KEY, JSON.stringify({ enabled: LEAGUE.enabled, seenTs: LEAGUE.seenTs, lastTs: LEAGUE.lastTs }));
+    leaguePoll(true);
+  } else {
+    duoPoll(true);
+  }
+  R();
+}
+
+function vArenaTopTabs() {
+  const myS = getMySlug();
+  const hasLgDot = LEAGUE.enabled && (LEAGUE.feed || []).some(e => e && e.slug !== myS && e.who !== (DUO.me || P.defaultName) && +e.ts > (+LEAGUE.seenTs || 0));
+  return `<div class="subtabs">
+    <button class="subtab ${arenaTab === 'couple' ? 'on' : ''}" onclick="setArenaTab('couple')">💞 Casal</button>
+    <button class="subtab ${arenaTab === 'league' ? 'on' : ''}" onclick="setArenaTab('league')">🏆 Liga de Amigos${hasLgDot ? ' 🔴' : ''}</button>
+  </div>`;
+}
+
+function previewCoupleRoomInp(val) {
+  const el = $('#coupleRoomPreview');
+  if (!el) return;
+  const p = (val || '').trim();
+  el.textContent = p ? `Sala do casal: ${makeCoupleRoom(DUO.me || P.defaultName, p)}` : 'Os dois devem usar os mesmos nomes para cair na mesma sala.';
+}
+
+function pickCouplePartner(name) {
+  const inp = $('#couplePartnerInp');
+  if (inp) { inp.value = name; previewCoupleRoomInp(name); }
+}
+
+async function linkCoupleByName() {
+  const partner = ($('#couplePartnerInp')?.value || '').trim();
+  const me = (DUO.me || P.defaultName).trim();
+  if (!partner) return toast('Escreve o nome do teu parceiro ou parceira!');
+  if (slugify(partner) === slugify(me)) return toast('O nome do parceiro tem de ser diferente do teu!');
+  DUO.url = DUO.url || DEFAULT_FB_URL;
+  DUO.room = makeCoupleRoom(me, partner);
+  DUO.partnerName = partner;
+  DUO.peer = null;
+  DUO.feed = [];
+  DUO.trophies = [];
+  localStorage.setItem(DUO_KEY, JSON.stringify(DUO));
+  D.duo = { url: DUO.url, room: DUO.room, me: DUO.me, partnerName: partner };
+  save();
+  flushCloudNow();
+  toast(`💞 Arena de Casal ligada (${DUO.room})! Assim que ${partner} ligar com o teu nome, ficam emparelhados.`);
+  arenaTab = 'couple';
+  await duoPushWorkout(null, null, S());
+  await duoPoll(true);
+  R();
+}
+
+function unlinkCouple() {
+  if (!confirm('Desligar a Arena de Casal atual? (Os teus treinos individuais e a tua posição na Liga não se perdem.)')) return;
+  DUO.room = '';
+  DUO.partnerName = '';
+  DUO.peer = null;
+  DUO.feed = [];
+  DUO.trophies = [];
+  localStorage.setItem(DUO_KEY, JSON.stringify(DUO));
+  D.duo = { url: DUO.url, room: '', me: DUO.me, partnerName: '' };
+  save();
+  leaguePush(null, null, S());
+  toast('Arena de Casal desligada');
+  R();
+}
+
+function vCoupleSetup() {
+  const myS = getMySlug();
+  const candidates = Object.values(LEAGUE.players || {})
+    .filter(p => p && p.name && p.slug !== myS && (!p.coupleRoom || p.coupleRoom === makeCoupleRoom(DUO.me, p.name)))
+    .sort((a, b) => a.name.localeCompare(b.name, 'pt-PT'));
+
+  return `${vArenaTopTabs()}
+  <div class="c c-hi col">
+    <div class="row-between">
+      <b class="t-gold">💞 Ativar Arena de Casal Privada</b>
+      <span class="chip">Boss + Duelo</span>
+    </div>
+    <p class="t-xs t-dim">Cria a vossa Arena privada (Boss Semanal, Cabo de Guerra Seg–Sex, Apostas e Baú de Recompensas) sem configurar links nem passes: <b>basta os dois escreverem o nome um do outro</b>.</p>
+    <div class="subbox t-xs">O teu nome: <b class="t-acc">${esc(DUO.me || P.defaultName)}</b></div>
+    ${candidates.length ? `<div class="col-sm">
+      <div class="t-xxs upper t-dim">👥 Tocar num amigo já na Liga:</div>
+      <div class="row row-wrap" style="gap:6px">
+        ${candidates.map(c => `<button type="button" class="lg-pick-chip" onclick="pickCouplePartner('${jsEsc(c.name)}')">${c.gender === 'f' ? '♀️' : '♂️'} ${esc(c.name)}</button>`).join('')}
+      </div>
+    </div>` : ''}
+    <label class="t-xs t-dim">Nome do teu parceiro / parceira
+      <input id="couplePartnerInp" class="i mt1" placeholder="Ex: Ana, Rui..." oninput="previewCoupleRoomInp(this.value)" onkeydown="if(event.key==='Enter')linkCoupleByName()">
+    </label>
+    <div id="coupleRoomPreview" class="t-xxs t-gold">Os dois devem usar os mesmos nomes para cair na mesma sala.</div>
+    <button class="b btn-full" onclick="linkCoupleByName()">💞 Ligar Casal</button>
+    <div class="t-xxs t-mut">Se treinares a solo, podes continuar a competir normalmente em <b>🏆 Liga de Amigos</b>!</div>
+  </div>`;
+}
+
 function vArena() {
-  if (!DUO.url) {
-    return `<div class="c c-warn col">
+  if (arenaTab === 'league') return vArenaTopTabs() + vLeague();
+  if (!hasCoupleRoom()) {
+    if (P.isFriendsApp) return vCoupleSetup();
+    return `${vArenaTopTabs()}<div class="c c-warn col">
       <b class="t-gold">⚔️ Arena de Casal</b>
       <p class="t-xs t-dim">Liga a sala do Firebase no separador <b>Dados</b> para ativar o Boss Semanal, o Cabo de Guerra e a Aposta.</p>
       <button class="b btn-sm" onclick="V='d';R()">Ir para Dados</button>
@@ -6263,7 +7309,7 @@ function vArena() {
   const daysLeft = getBossDaysLeft();
   const hpTags = `${pressurePct > 0 ? ` <span class="ar-press-tag">+${pressurePct}%</span>` : ''}`;
 
-  return `<div class="ar-wrap">
+  return `${vArenaTopTabs()}<div class="ar-wrap">
     <div id="arLivePresence">${renderLivePresenceHTML()}</div>
     <div id="arBossStage" class="ar-boss-stage ${isEnraged ? 'ar-boss-enrage' : ''} ${bossDead ? 'ar-boss-dead' : ''} ${bossTruce ? 'ar-boss-truce' : ''}">
       <video id="arBossVid" class="ar-boss-media" autoplay loop muted playsinline style="display:none"></video>
@@ -6354,7 +7400,13 @@ function vArena() {
 }
 
 function mountArena() {
-  if (!DUO.url) return;
+  if (arenaTab === 'league') {
+    LEAGUE.seenTs = Date.now();
+    localStorage.setItem(LEAGUE_KEY, JSON.stringify({ enabled: LEAGUE.enabled, seenTs: LEAGUE.seenTs, lastTs: LEAGUE.lastTs }));
+    renderBnav();
+    return;
+  }
+  if (!hasCoupleRoom()) return;
   DUO.seenTs = Date.now();
   localStorage.setItem(DUO_KEY, JSON.stringify(DUO));
   renderBnav();
@@ -6405,10 +7457,14 @@ function mountArena() {
     $('#tugRightBar').style.width = (100 - visualPos) + '%';
     $('#tugClashWrap').style.left = visualPos + '%';
 
-    const baseL = P.isMidina ? 'media/tug_midina' : 'media/tug_joao';
-    const baseR = P.isMidina ? 'media/tug_joao' : 'media/tug_midina';
-    loadFighterMedia('tugVidL', 'tugImgL', baseL, '', P.isMidina);
-    loadFighterMedia('tugVidR', 'tugImgR', baseR, '', P.isMidina);
+    const myIsFem = !!P.isMidina;
+    const peerIsFem = (p && p.gender) ? (p.gender === 'f') : !myIsFem;
+    arena.style.setProperty('--tug-l-right', myIsFem ? '125px' : '-45px');
+    arena.style.setProperty('--tug-r-left', !peerIsFem ? '118px' : '-32px');
+    const baseL = sharedMedia(myIsFem ? 'tug_midina' : 'tug_joao');
+    const baseR = sharedMedia(peerIsFem ? 'tug_midina' : 'tug_joao');
+    loadFighterMedia('tugVidL', 'tugImgL', baseL, '', myIsFem);
+    loadFighterMedia('tugVidR', 'tugImgR', baseR, '', !peerIsFem);
 
     updateArenaDOM();
   }
@@ -6421,6 +7477,636 @@ function setArenaSub(mode) {
   const tw = $('#arTrophyWrap');
   if (tw) tw.style.display = mode === 'trophy' ? 'flex' : 'none';
   $('#arFeedPanel').style.display = mode === 'feed' ? 'block' : 'none';
+}
+
+/* ===== LIGA DE AMIGOS (SEG–DOM, RANKING INDIVIDUAL, CASAL VS CASAL & FEED) ===== */
+function computeLeagueRangeStats(s, dStart, dEnd, ymFilter) {
+  const ss = D.ss.filter(x => {
+    if (!x || !x.d) return false;
+    if (ymFilter) return x.d.slice(0, 7) === ymFilter;
+    const n = dnum(x.d);
+    return n >= dStart && n <= dEnd;
+  });
+  const races = (D.races || []).filter(r => {
+    if (!r || !(+r.sec > 0) || !r.d) return false;
+    if (ymFilter) return r.d.slice(0, 7) === ymFilter;
+    const n = dnum(r.d);
+    return n >= dStart && n <= dEnd;
+  });
+
+  const bm = bossMult();
+  let volRaw = 0, cardioEq = 0, km = 0, xp = 0;
+
+  ss.forEach(x => {
+    const sKg = swt(x);
+    km += extractRunMetrics(x.ex).km;
+    const gx = s.sx.get(x) || {};
+    xp += Math.round((gx.x || 0) * bm);
+    (x.ex || []).forEach(e => {
+      const n = nz(e.n);
+      const isSpecialCardio = (n === 'cooper' || n.includes('cooper')) || (P.specialCardioXP && (n.includes('3.1') || n.includes('3,1')));
+      const v = isSpecialCardio ? 0 : volE(e, sKg);
+      if (v > 0) volRaw += v;
+      else cardioEq += xpE(e, sKg) * XP_DIV;
+    });
+  });
+
+  races.forEach(r => {
+    km += (+r.km || 0);
+    const rInfo = (s.racesMeta && s.racesMeta.map.get(r)) || {};
+    const rXp = +rInfo.xp || 0;
+    xp += Math.round(rXp * bm);
+    cardioEq += rXp * XP_DIV;
+  });
+
+  const kg = getLatestWeight() || +D.p.kg || 70;
+  const rel = Math.round((((Math.round(volRaw) + cardioEq) / kg) * P.relBoost) * 10) / 10;
+  return {
+    rel,
+    xp: Math.round(xp),
+    km: Math.round(km * 10) / 10,
+    trades: ss.length + races.length
+  };
+}
+
+function getMyLeagueStats(s) {
+  const T = dnum(td()), wk = wkn(T), w0 = wk * 7 - 3, curYM = td().slice(0, 7);
+  const cur = computeLeagueRangeStats(s, w0, w0 + 6, null);
+  const prev = computeLeagueRangeStats(s, w0 - 7, w0 - 1, null);
+  const mo = computeLeagueRangeStats(s, 0, 0, curYM);
+  return { wk, prevWk: wk - 1, ym: curYM, cur, prev, mo };
+}
+
+async function leaguePush(ns, g, s1, customEv) {
+  const fbUrl = DUO.url || DEFAULT_FB_URL;
+  if (!fbUrl || !LEAGUE.enabled || isOnboardingNeeded()) return;
+  const slug = getMySlug();
+  const me = DUO.me || P.defaultName;
+  const st = getMyLeagueStats(s1);
+  const cRoom = DUO.room || '';
+  const cLabel = getCoupleLabel();
+  const nowTs = Date.now();
+
+  const payload = Object.assign({
+    slug, name: me, gender: P.isMidina ? 'f' : 'm',
+    lv: s1.lv, rank: s1.t, title: D.p.title || '', xp: Math.round(s1.xp), stk: s1.stk,
+    coupleRoom: cRoom, coupleLabel: cLabel,
+    wk: st.wk, wkRel: st.cur.rel, wkXP: st.cur.xp, wkKm: st.cur.km, wkTrades: st.cur.trades,
+    mo: st.ym, moRel: st.mo.rel, moXP: st.mo.xp, moKm: st.mo.km, moTrades: st.mo.trades,
+    ts: nowTs
+  }, buildHeroSnapshot(s1));
+
+  let ev = customEv || null;
+  if (!ev && ns && g) {
+    ev = Object.assign(buildWorkoutEvent(ns, g, s1, ns._evTs || nowTs), { slug });
+  } else if (ev && !ev.slug) {
+    ev = Object.assign({}, ev, { slug });
+  }
+
+  try {
+    const base = `${fbUrl}/rooms/${LEAGUE_ROOM}`;
+    await fetch(`${base}/players/${encodeURIComponent(slug)}.json`, {
+      method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload)
+    });
+    await fetch(`${base}/history/${st.wk}/${encodeURIComponent(slug)}.json`, {
+      method: 'PUT', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ slug, name: me, gender: P.isMidina ? 'f' : 'm', lv: s1.lv, coupleRoom: cRoom, coupleLabel: cLabel, ...st.cur })
+    });
+    if (st.prev.trades > 0 || st.prev.rel > 0) {
+      fetch(`${base}/history/${st.prevWk}/${encodeURIComponent(slug)}.json`, {
+        method: 'PUT', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ slug, name: me, gender: P.isMidina ? 'f' : 'm', lv: s1.lv, coupleRoom: cRoom, coupleLabel: cLabel, ...st.prev })
+      }).catch(() => {});
+    }
+    if (ev) {
+      await fetch(`${base}/events/${ev.ts}.json`, {
+        method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(ev)
+      });
+      if (LEAGUE.feed && LEAGUE.feed.length >= 28) {
+        LEAGUE.feed.slice(27).forEach(old => { if (old && old.ts) fetch(`${base}/events/${old.ts}.json`, { method: 'DELETE' }).catch(() => {}); });
+      }
+    }
+  } catch (e) {}
+}
+
+async function leagueUpdateEditedWorkout(ns, g, s1, oldS) {
+  const fbUrl = DUO.url || DEFAULT_FB_URL;
+  if (!fbUrl || !LEAGUE.enabled) return;
+  await leaguePush(null, null, s1);
+  if (!ns || !g) return;
+  try {
+    const base = `${fbUrl}/rooms/${LEAGUE_ROOM}`, slug = getMySlug();
+    const match = (LEAGUE.feed || []).find(e =>
+      e && (e.slug === slug || e.who === DUO.me) && e.type === 'workout' && (
+        (ns._evTs && +e.ts === +ns._evTs) ||
+        (oldS && e.d === oldS.d && e.day === oldS.day) ||
+        (e.d === ns.d && e.day === ns.day)
+      )
+    );
+    if (!match || !match.ts) return;
+    const updEv = Object.assign(buildWorkoutEvent(ns, g, s1, match.ts), { slug, edited: true });
+    await fetch(`${base}/events/${match.ts}.json`, {
+      method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(updEv)
+    });
+  } catch (e) {}
+}
+
+async function leagueDeleteWorkoutEvent(rem) {
+  const fbUrl = DUO.url || DEFAULT_FB_URL;
+  if (!fbUrl || !LEAGUE.enabled || !rem) return;
+  try {
+    const base = `${fbUrl}/rooms/${LEAGUE_ROOM}`, slug = getMySlug();
+    const match = (LEAGUE.feed || []).find(e =>
+      e && (e.slug === slug || e.who === DUO.me) && e.type === 'workout' && (
+        (rem._evTs && +e.ts === +rem._evTs) ||
+        (e.d === rem.d && e.day === rem.day)
+      )
+    );
+    if (!match || !match.ts) return;
+    await fetch(`${base}/events/${match.ts}.json`, { method: 'DELETE' });
+  } catch (e) {}
+}
+
+async function leagueSendCheer(kind) {
+  const fbUrl = DUO.url || DEFAULT_FB_URL;
+  if (!fbUrl || !LEAGUE.enabled) return toast('Liga de Amigos desligada.');
+  const me = DUO.me || P.defaultName;
+  const msgs = {
+    fire: `🔥 ${me}: "Bora malta! Quem vai liderar a Liga esta semana?"`,
+    clap: `👏 ${me} mandou palmas aos treinos da equipa esta semana!`,
+    climb: `👀 ${me}: "Atenção ao ranking que estou a subir..."`
+  };
+  await leaguePush(null, null, S(), { type: 'taunt', who: me, slug: getMySlug(), text: msgs[kind], d: td(), ts: Date.now() });
+  toast('⚡ Mensagem enviada para a Liga de Amigos!');
+  leaguePoll(true);
+}
+
+async function leaguePoll(force) {
+  const fbUrl = DUO.url || DEFAULT_FB_URL;
+  if (!fbUrl || !LEAGUE.enabled || isOnboardingNeeded() || (document.hidden && !force)) return;
+  try {
+    const res = await fetch(`${fbUrl}/rooms/${LEAGUE_ROOM}.json`);
+    if (!res.ok) return;
+    const data = await res.json() || {};
+    const prevFeedTs = LEAGUE.feed && LEAGUE.feed[0] ? +LEAGUE.feed[0].ts : 0;
+    const prevPCount = Object.keys(LEAGUE.players || {}).length;
+    LEAGUE.players = data.players || {};
+    LEAGUE.hist = data.history || {};
+    LEAGUE.feed = Object.values(data.events || {}).sort((a, b) => (+b.ts || 0) - (+a.ts || 0)).slice(0, 25);
+
+    // Auto-alinhamento na Liga assim que dados locais estiverem prontos
+    try {
+      const syncReady = !fbSyncEnabled() || CL.fbReady;
+      if (syncReady && (D.ss.length > 0 || (D.races && D.races.length > 0) || P.isFriendsApp)) {
+        const sNow = S(), st = getMyLeagueStats(sNow), mySnap = buildHeroSnapshot(sNow), slug = getMySlug(), rem = LEAGUE.players[slug];
+        const cLabel = getCoupleLabel();
+        const diff = !rem ||
+          +rem.wk !== st.wk ||
+          Math.abs((+rem.wkRel || 0) - st.cur.rel) > 0.05 ||
+          (+rem.wkXP || 0) !== st.cur.xp ||
+          (+rem.lv || 0) !== sNow.lv ||
+          String(rem.coupleRoom || '') !== String(DUO.room || '') ||
+          String(rem.coupleLabel || '') !== String(cLabel || '') ||
+          String(rem.auraSkin || '') !== String((D.p && D.p.auraSkin) || '') ||
+          (+rem.totTr || 0) !== mySnap.totTr ||
+          (+rem.achCnt || 0) !== mySnap.achCnt ||
+          JSON.stringify(rem.heroLifts || []) !== JSON.stringify(mySnap.heroLifts);
+        if (diff && (!LEAGUE._lastAutoPush || (Date.now() - LEAGUE._lastAutoPush) > 15000)) {
+          LEAGUE._lastAutoPush = Date.now();
+          leaguePush(null, null, sNow);
+        }
+      }
+    } catch (e) {}
+
+    const myS = getMySlug();
+    const latestOther = LEAGUE.feed.find(e => e && e.slug !== myS && e.who !== (DUO.me || P.defaultName));
+    if (latestOther && +latestOther.ts > (+LEAGUE.lastTs || 0)) {
+      const first = !LEAGUE.lastTs;
+      LEAGUE.lastTs = +latestOther.ts;
+      if (!first && V !== 'a') {
+        const msg = latestOther.text || `🏆 Liga: ${latestOther.who} concluiu ${latestOther.day} (+${fx(latestOther.xp || 0)} XP)`;
+        toast(msg);
+      }
+    }
+    if (V === 'a' && arenaTab === 'league') {
+      LEAGUE.seenTs = Date.now();
+      const newFeedTs = LEAGUE.feed[0] ? +LEAGUE.feed[0].ts : 0;
+      if (force || newFeedTs !== prevFeedTs || Object.keys(LEAGUE.players).length !== prevPCount) {
+        const box = $('#leagueViewWrap');
+        if (box) box.innerHTML = vLeagueInner();
+      }
+    }
+    localStorage.setItem(LEAGUE_KEY, JSON.stringify({ enabled: LEAGUE.enabled, seenTs: LEAGUE.seenTs, lastTs: LEAGUE.lastTs }));
+    renderBnav();
+  } catch (e) {}
+}
+setInterval(() => leaguePoll(false), 20000);
+
+function getLeagueRows() {
+  const s = S(), my = getMyLeagueStats(s), myS = getMySlug();
+  const players = Object.assign({}, LEAGUE.players || {});
+  const curYM = my.ym;
+  const rows = [];
+
+  if (lgPeriod === 'prev') {
+    const hMap = Object.assign({}, (LEAGUE.hist && LEAGUE.hist[my.prevWk]) || {});
+    if (!hMap[myS] && (my.prev.trades > 0 || my.prev.rel > 0)) {
+      hMap[myS] = { slug: myS, name: DUO.me || P.defaultName, gender: P.isMidina ? 'f' : 'm', lv: s.lv, coupleRoom: DUO.room || '', coupleLabel: getCoupleLabel(), ...my.prev };
+    }
+    Object.entries(hMap).forEach(([sl, r]) => {
+      if (!r || !r.name) return;
+      const liveP = players[sl] || {};
+      rows.push({
+        slug: sl, name: r.name, gender: r.gender || liveP.gender || 'm',
+        lv: r.lv || liveP.lv || 1, title: liveP.title || '', stk: liveP.stk || 0,
+        coupleRoom: r.coupleRoom || liveP.coupleRoom || '',
+        coupleLabel: r.coupleLabel || liveP.coupleLabel || '',
+        rel: +r.rel || 0, xp: +r.xp || 0, km: +r.km || 0, tr: +r.trades || 0,
+        isMe: sl === myS
+      });
+    });
+  } else {
+    // Injeta o próprio jogador atualizado localmente para feedback instantâneo
+    players[myS] = {
+      slug: myS, name: DUO.me || P.defaultName, gender: P.isMidina ? 'f' : 'm',
+      lv: s.lv, title: D.p.title || '', stk: s.stk,
+      coupleRoom: DUO.room || '', coupleLabel: getCoupleLabel(),
+      wk: my.wk, wkRel: my.cur.rel, wkXP: my.cur.xp, wkKm: my.cur.km, wkTrades: my.cur.trades,
+      mo: curYM, moRel: my.mo.rel, moXP: my.mo.xp, moKm: my.mo.km, moTrades: my.mo.trades
+    };
+    Object.entries(players).forEach(([sl, p]) => {
+      if (!p || !p.name) return;
+      const isCurWk = +p.wk === my.wk;
+      const isCurMo = p.mo === curYM;
+      rows.push({
+        slug: sl, name: p.name, gender: p.gender || 'm',
+        lv: +p.lv || 1, title: p.title || '', stk: +p.stk || 0,
+        coupleRoom: p.coupleRoom || '', coupleLabel: p.coupleLabel || '',
+        rel: lgPeriod === 'mo' ? (isCurMo ? (+p.moRel || 0) : 0) : (isCurWk ? (+p.wkRel || 0) : 0),
+        xp: lgPeriod === 'mo' ? (isCurMo ? (+p.moXP || 0) : 0) : (isCurWk ? (+p.wkXP || 0) : 0),
+        km: lgPeriod === 'mo' ? (isCurMo ? (+p.moKm || 0) : 0) : (isCurWk ? (+p.wkKm || 0) : 0),
+        tr: lgPeriod === 'mo' ? (isCurMo ? (+p.moTrades || 0) : 0) : (isCurWk ? (+p.wkTrades || 0) : 0),
+        isMe: sl === myS
+      });
+    });
+  }
+
+  rows.sort((a, b) => (b[lgMetric] - a[lgMetric]) || (b.rel - a.rel) || (b.xp - a.xp));
+  return rows;
+}
+
+function fmtLgVal(row, m) {
+  if (m === 'xp') return fx(row.xp) + ' XP';
+  if (m === 'km') return fm(row.km) + ' km';
+  if (m === 'tr') return row.tr + (row.tr === 1 ? ' treino' : ' treinos');
+  return fm(row.rel) + '×';
+}
+
+function renderLeagueFeedHTML() {
+  const list = (LEAGUE.feed || []).slice(0, 12);
+  if (!list.length) return `<div class="t-xs t-mut">Ainda sem atividade na Liga esta semana.</div>`;
+  return list.map(e => {
+    if (e.type === 'taunt' || e.type === 'race' || e.type === 'lvup') {
+      return `<div class="hist-row"><span class="trunc">${esc(e.text)}</span><span class="t-xxs t-mut shrink0">${fd(e.d || td())}</span></div>`;
+    }
+    const exList = Array.isArray(e.ex) && e.ex.length ? e.ex : null;
+    const sumDet = fmtEvDet(e.vol, e.km, 0, false);
+    const tsKey = 'lg_' + String(e.ts || (e.d + '_' + e.who + '_' + e.day));
+    const isOpen = _feedOpenTs.has(tsKey);
+    return `<details class="feed-wk" ${isOpen ? 'open' : ''} ontoggle="toggleFeedOpen('${jsEsc(tsKey)}', this.open)">
+      <summary>
+        <span class="trunc"><b>${esc(e.who)}</b> · <b class="t-acc">${esc(e.day)}</b> <span class="t-dim">(${sumDet})</span>${e.pr ? ' 🏅' : ''}</span>
+        <span class="row shrink0" style="gap:6px">
+          <span class="t-xxs t-mut">${fd(e.d || td())}</span>
+          <span class="feed-arrow" aria-hidden="true">▾</span>
+        </span>
+      </summary>
+      <div class="feed-wk-body">
+        <div class="row-between">
+          <span><b class="t-acc">${esc(e.day)}</b> <span class="t-xs t-dim">· ${fd(e.d || td())}</span></span>
+          <span class="t-xs t-acc fw-b num">+${fx(e.xp || 0)} XP</span>
+        </div>
+        ${exList
+          ? exList.map(ex => `<div class="mt2 t-xs"><b>${esc(ex.n)}</b><div class="t-dim">${(ex.s || []).map(z => esc(fmt(ex, z))).join(' · ')}</div></div>`).join('')
+          : `<div class="t-xxs t-mut mt1">Vol. ${fx(e.vol || 0)} kg${e.km > 0 ? ` · ${fm(e.km)} km` : ''}</div>`}
+      </div>
+    </details>`;
+  }).join('');
+}
+
+function vLeagueInner() {
+  const rows = getLeagueRows();
+  const maxVal = Math.max(1, ...rows.map(r => r[lgMetric] || 0));
+  const medals = ['🥇', '🥈', '🥉'];
+
+  // Agrupa casais (Casal vs Casal)
+  const cMap = {};
+  rows.forEach(r => {
+    if (!r.coupleRoom) return;
+    const c = cMap[r.coupleRoom] = cMap[r.coupleRoom] || { room: r.coupleRoom, label: r.coupleLabel || '', members: [], rel: 0, xp: 0, km: 0, tr: 0, isMyCouple: false };
+    c.members.push(r);
+    c.rel = Math.round((c.rel + r.rel) * 10) / 10;
+    c.xp += r.xp;
+    c.km = Math.round((c.km + r.km) * 10) / 10;
+    c.tr += r.tr;
+    if (r.isMe) c.isMyCouple = true;
+    if (!c.label && r.coupleLabel) c.label = r.coupleLabel;
+  });
+  const couples = Object.values(cMap).map(c => {
+    if (!c.label) c.label = c.members.map(m => m.name).sort().join(' & ');
+    return c;
+  }).sort((a, b) => (b[lgMetric] - a[lgMetric]) || (b.rel - a.rel));
+  const maxCVal = Math.max(1, ...couples.map(c => c[lgMetric] || 0));
+
+  const pLabel = lgPeriod === 'wk' ? 'Semana Atual (Seg–Dom)' : lgPeriod === 'prev' ? 'Semana Passada (Seg–Dom)' : 'Mês Atual';
+
+  return `<div class="c col">
+    <div class="row-between">
+      <div>
+        <b class="t-gold">🏆 Liga de Amigos</b>
+        <div class="t-xxs t-dim">${pLabel} · ${rows.length} ${rows.length === 1 ? 'atleta' : 'atletas'}</div>
+      </div>
+      <button class="g btn-xs btn-sq" onclick="leaguePush(null,null,S()).then(()=>leaguePoll(true))" title="Atualizar Liga">🔄</button>
+    </div>
+    <div class="g3">
+      ${[['wk', 'Esta Semana'], ['prev', 'Sem. Passada'], ['mo', 'Este Mês']].map(([k, l]) => `<button class="day-btn ${lgPeriod === k ? 'b' : 'g'}" onclick="lgPeriod='${k}';R()">${l}</button>`).join('')}
+    </div>
+    <div class="row row-wrap" style="gap:5px">
+      ${[['rel', '⚖️ Esforço'], ['xp', '⚡ XP'], ['km', '🏃 Km'], ['tr', '🏋️ Treinos']].map(([k, l]) => `<button class="ex-type-chip ${lgMetric === k ? 'on' : ''}" onclick="lgMetric='${k}';R()">${l}</button>`).join('')}
+    </div>
+  </div>
+
+  ${couples.length ? `<div class="c col">
+    <div class="row-between">
+      <b class="t-acc">💞 Classificação Casal vs Casal</b>
+      <span class="t-xxs t-dim">${couples.length} ${couples.length === 1 ? 'casal' : 'casais'}</span>
+    </div>
+    ${couples.map((c, idx) => {
+      const pct = Math.min(100, Math.round(((c[lgMetric] || 0) / maxCVal) * 100));
+      return `<div class="lg-couple-card ${idx === 0 && c[lgMetric] > 0 ? 'lg-p1' : ''}">
+        <div class="row-between">
+          <span class="row" style="gap:6px;min-width:0">
+            <span class="lg-rank-pos">${medals[idx] || (idx + 1)}</span>
+            <b class="hud-font trunc">${esc(c.label)}${c.isMyCouple ? ' <span class="t-acc t-xxs">(Vós)</span>' : ''}</b>
+          </span>
+          <b class="t-gold hud-font num shrink0">${fmtLgVal(c, lgMetric)}</b>
+        </div>
+        <div class="lg-bar-track"><div class="lg-bar-fill ${idx === 0 ? 'gold' : ''}" style="width:${pct}%"></div></div>
+        <div class="t-xxs t-dim num row row-wrap" style="gap:6px">${c.members.map(m => `<button type="button" class="lg-member-btn" onclick="openVisitHeroModal('league','${jsEsc(m.slug)}')" title="Visitar Herói de ${esc(m.name)}">👁️ ${esc(m.name)}: <b>${fmtLgVal(m, lgMetric)}</b></button>`).join('')}</div>
+      </div>`;
+    }).join('')}
+  </div>` : ''}
+
+  <div class="c col">
+    <div class="row-between">
+      <b class="t-acc">🥇 Ranking Individual</b>
+      <span class="t-xxs t-dim">Toca num nome para ver o Herói 👁️</span>
+    </div>
+    ${rows.length ? rows.map((r, idx) => {
+      const pct = Math.min(100, Math.round(((r[lgMetric] || 0) / maxVal) * 100));
+      return `<button type="button" class="lg-rank-row lg-rank-btn ${r.isMe ? 'lg-me' : ''} ${idx === 0 && r[lgMetric] > 0 ? 'lg-p1' : ''}" onclick="openVisitHeroModal('league','${jsEsc(r.slug)}')">
+        <div class="row-between" style="width:100%">
+          <div class="row" style="gap:7px;min-width:0">
+            <span class="lg-rank-pos">${medals[idx] || (idx + 1)}</span>
+            <div style="min-width:0" class="tl">
+              <div class="fw-b t-sm trunc">${esc(r.name)}${r.isMe ? ' <span class="t-acc t-xxs">(Tu)</span>' : ''} <span class="t-xxs t-dim">· Nv ${r.lv}</span> <span class="t-xxs t-acc">👁️</span></div>
+              <div class="t-xxs t-dim trunc">${r.title ? `👑 ${esc(r.title)} · ` : ''}🔥 ${r.stk}d · ${r.tr} tr · ${fm(r.km)} km</div>
+            </div>
+          </div>
+          <div class="tr shrink0">
+            <b class="hud-font num ${idx === 0 ? 't-gold' : 't-acc'}">${fmtLgVal(r, lgMetric)}</b>
+            ${lgMetric !== 'rel' ? `<div class="t-xxs t-mut num">${fm(r.rel)}×</div>` : `<div class="t-xxs t-mut num">${fx(r.xp)} XP</div>`}
+          </div>
+        </div>
+        <div class="lg-bar-track" style="width:100%"><div class="lg-bar-fill ${idx === 0 ? 'gold' : ''}" style="width:${pct}%"></div></div>
+      </button>`;
+    }).join('') : `<div class="t-xs t-mut">Ainda sem atletas na Liga.</div>`}
+  </div>
+
+  <div class="ar-taunts">
+    <button class="ar-taunt-btn" onclick="leagueSendCheer('fire')">🔥 Bora malta!</button>
+    <button class="ar-taunt-btn" onclick="leagueSendCheer('clap')">👏 Grande treino!</button>
+    <button class="ar-taunt-btn" onclick="leagueSendCheer('climb')">👀 Estou a subir!</button>
+  </div>
+
+  <div class="c col-sm">
+    <b class="t-acc">🔔 Atividade da Liga</b>
+    ${renderLeagueFeedHTML()}
+  </div>`;
+}
+
+function vLeague() {
+  return `<div id="leagueViewWrap" class="col">${vLeagueInner()}</div>`;
+}
+
+/* ===== ONBOARDING ZERO-CONFIG PARA AMIGOS ===== */
+let obState = { name: '', gender: 'm', kg: '', cm: '', tpl: 'ppl', checking: false, existing: null };
+
+function obPickGender(g) {
+  obState.gender = g === 'f' ? 'f' : 'm';
+  if (P.applyFriendProfile) P.applyFriendProfile({ name: obState.name || 'Atleta', gender: obState.gender });
+  R();
+}
+
+function obPickTpl(k) {
+  obState.tpl = k;
+  R();
+}
+
+async function obSubmit(forceRecover) {
+  const name = ($('#obName')?.value || obState.name || '').trim();
+  const kg = pn($('#obKg')?.value || obState.kg || '');
+  let cm = pn($('#obCm')?.value || obState.cm || '');
+  if (cm && cm < 3) cm *= 100;
+  obState.name = name;
+  obState.kg = kg ? String(kg) : '';
+  obState.cm = cm ? String(cm) : '';
+
+  if (!name || name.length < 2) return toast('Escreve o teu nome (mínimo 2 letras).');
+  if (!(kg >= 30 && kg <= 300) || !(cm >= 100 && cm <= 250)) {
+    return toast('Indica o teu peso (30–300 kg) e altura (100–250 cm).');
+  }
+  const slug = slugify(name);
+  if (slug === 'joao' || slug === 'midina') {
+    return toast(`O nome "${name}" já está reservado na Liga — acrescenta o apelido (ex.: ${name} S.).`);
+  }
+
+  if (!forceRecover && !obState.existing) {
+    obState.checking = true; R();
+    try {
+      const ctrl = new AbortController();
+      const tid = setTimeout(() => ctrl.abort(), 3500);
+      const r = await fetch(`${DEFAULT_FB_URL}/rooms/${LEAGUE_ROOM}/backups/${encodeURIComponent(slug)}.json`, { cache: 'no-store', signal: ctrl.signal });
+      clearTimeout(tid);
+      if (r.ok) {
+        const raw = await r.json();
+        if (raw && typeof raw === 'object' && (Array.isArray(raw.ss) || raw.p)) {
+          const decoded = fbDecodeKeys(raw);
+          obState.checking = false;
+          obState.existing = {
+            slug,
+            n: (decoded.ss || []).length,
+            lv: +decoded.lv || 1,
+            data: decoded
+          };
+          R();
+          return;
+        }
+      }
+    } catch (e) {}
+    obState.checking = false;
+  }
+
+  const recGender = (forceRecover && obState.existing && obState.existing.data && obState.existing.data.p && obState.existing.data.p.gender) || obState.gender;
+  const prof = { name, gender: recGender === 'f' ? 'f' : 'm', slug, onboarded: true };
+  localStorage.setItem(P.friendProfileKey, JSON.stringify(prof));
+  if (P.applyFriendProfile) P.applyFriendProfile(prof);
+  Object.keys(VU).forEach(k => delete VU[k]);
+  VBAD.clear();
+  HA.pts = []; HA.baseKey = ''; BG.gradKey = '';
+  syncProfileRefs();
+
+  if (forceRecover && obState.existing && obState.existing.data) {
+    replaceD(obState.existing.data, false);
+    if (!D.p.kg) D.p.kg = kg;
+    if (!D.p.cm) D.p.cm = cm;
+    D.p.gender = prof.gender;
+  } else {
+    const tpl = PLAN_TEMPLATES[obState.tpl] || PLAN_TEMPLATES.ppl;
+    D.p = Object.assign({}, P.defaultProfile, { kg, cm, gender: prof.gender, v81XpOff: 0 });
+    D.plans = { days: tpl.days.slice(), map: JSON.parse(JSON.stringify(tpl.map)) };
+    D.wh = [{ d: td(), kg: Math.round(kg * 10) / 10, _ts: Date.now() }];
+    day = D.plans.days[0];
+  }
+
+  DUO.url = DEFAULT_FB_URL;
+  DUO.me = name;
+  if (D.duo && D.duo.room) {
+    DUO.room = D.duo.room;
+    DUO.partnerName = D.duo.partnerName || '';
+    arenaTab = 'couple';
+  } else {
+    DUO.room = '';
+    arenaTab = 'league';
+  }
+  localStorage.setItem(DUO_KEY, JSON.stringify(DUO));
+  lss(SEEN_VER_KEY, APP_VER);
+  obState.existing = null;
+  invS();
+  save();
+  flushCloudNow();
+  leaguePush(null, null, S()).then(() => leaguePoll(true));
+  if (hasCoupleRoom()) duoPushWorkout(null, null, S()).then(() => duoPoll(true));
+  V = 'h';
+  R();
+  toast(forceRecover ? `✅ Conta « ${name} » recuperada com sucesso!` : `⚔️ Bem-vindo ao GYM RPG, ${name}!`);
+}
+
+function obChangeName() {
+  obState.existing = null;
+  R();
+  setTimeout(() => { const el = $('#obName'); if (el) el.focus(); }, 50);
+}
+
+function vOnboarding() {
+  const isF = obState.gender === 'f';
+  return `<div class="ob-wrap">
+    <div class="c c-hi hud-frame ob-hero">
+      <div class="t-xxs upper t-acc fw-b">⚔️ GYM RPG · ${APP_VER}</div>
+      <div class="t-xl fw-b hud-font mt1">Liga de Amigos</div>
+      <p class="t-xs t-dim mt1">Configuração rápida — sem links nem palavras-passe. Só precisas do teu perfil para entrar já na Liga!</p>
+    </div>
+
+    ${obState.existing ? `<div class="c c-warn col">
+      <b class="t-gold">🔍 Já existe um perfil « ${esc(obState.name)} »</b>
+      <div class="t-xs t-dim">Encontrado backup na Liga com <b>Nível ${obState.existing.lv}</b> e <b>${obState.existing.n} treinos</b>. És tu a entrar noutro telemóvel?</div>
+      <div class="col mt1">
+        <button class="b btn-sm btn-full" onclick="obSubmit(true)">✅ Sim, sou eu — recuperar os meus dados</button>
+        <button class="g btn-sm btn-full" onclick="obChangeName()">✏️ Não, quero usar outro nome</button>
+      </div>
+    </div>` : ''}
+
+    <div class="c col">
+      <label class="t-xs t-dim">1. O teu nome
+        <input id="obName" class="i mt1" placeholder="Ex: Rui, Ana..." value="${esc(obState.name)}" oninput="obState.name=this.value">
+      </label>
+
+      <div class="col-sm">
+        <span class="t-xs t-dim">2. Avatar &amp; Regras</span>
+        <div class="ob-gender-grid">
+          <button type="button" class="ob-gender-btn ${!isF ? 'on-m' : ''}" onclick="obPickGender('m')">
+            <span style="font-size:26px">♂️</span>
+            <b class="t-sm">Homem</b>
+            <span class="t-xxs t-dim">Avatar Titã · Verde</span>
+          </button>
+          <button type="button" class="ob-gender-btn ${isF ? 'on-f' : ''}" onclick="obPickGender('f')">
+            <span style="font-size:26px">♀️</span>
+            <b class="t-sm">Mulher</b>
+            <span class="t-xxs t-dim">Avatar Valquíria · Azul</span>
+          </button>
+        </div>
+      </div>
+
+      <div class="g2">
+        <label class="t-xs t-dim">3. Peso (kg)
+          <input id="obKg" class="i mt1" inputmode="decimal" placeholder="${isF ? '62' : '80'}" value="${esc(obState.kg)}" oninput="obState.kg=this.value">
+        </label>
+        <label class="t-xs t-dim">Altura (cm)
+          <input id="obCm" class="i mt1" inputmode="decimal" placeholder="${isF ? '165' : '178'}" value="${esc(obState.cm)}" oninput="obState.cm=this.value">
+        </label>
+      </div>
+
+      <div class="col-sm">
+        <span class="t-xs t-dim">4. Plano inicial (podes editar tudo depois)</span>
+        ${Object.entries(PLAN_TEMPLATES).map(([k, t]) => `<button type="button" class="ob-tpl-btn ${obState.tpl === k ? 'on' : ''}" onclick="obPickTpl('${k}')">
+          <b class="t-xs">${t.label}</b>
+          <span class="t-xxs t-dim">${t.desc}</span>
+        </button>`).join('')}
+      </div>
+
+      <button class="b btn-full mt2" ${obState.checking ? 'disabled' : ''} onclick="obSubmit(false)">${obState.checking ? '⏳ A verificar perfil...' : '🚀 Entrar no GYM RPG'}</button>
+    </div>
+  </div>`;
+}
+
+function friendSaveProfile() {
+  const name = ($('#fpName')?.value || '').trim();
+  const gender = $('#fpGender')?.value === 'f' ? 'f' : 'm';
+  if (!name || name.length < 2) return toast('Indica um nome válido.');
+  const newSlug = slugify(name);
+  if (newSlug === 'joao' || newSlug === 'midina') {
+    return toast(`O nome "${name}" está reservado na Liga — acrescenta o apelido (ex.: ${name} S.).`);
+  }
+  const oldProf = getFriendProfile() || {};
+  const oldName = DUO.me || oldProf.name || '';
+  const slug = oldProf.slug || slugify(name);
+  const prof = { name, gender, slug, onboarded: true };
+  localStorage.setItem(P.friendProfileKey, JSON.stringify(prof));
+  if (P.applyFriendProfile) P.applyFriendProfile(prof);
+  Object.keys(VU).forEach(k => delete VU[k]);
+  VBAD.clear();
+  HA.pts = []; HA.baseKey = ''; BG.gradKey = '';
+  syncProfileRefs();
+  if (hasCoupleRoom() && oldName && oldName !== name) {
+    fetch(`${DUO.url}/rooms/${DUO.room}/players/${encodeURIComponent(oldName)}.json`, { method: 'DELETE' }).catch(() => {});
+  }
+  DUO.me = name;
+  localStorage.setItem(DUO_KEY, JSON.stringify(DUO));
+  D.p.gender = gender;
+  if (D.duo) D.duo.me = name;
+  save();
+  leaguePush(null, null, S());
+  if (hasCoupleRoom()) duoPushWorkout(null, null, S());
+  toast('✅ Perfil atualizado!');
+  R();
+}
+
+function toggleLeagueEnabled(on) {
+  LEAGUE.enabled = !!on;
+  localStorage.setItem(LEAGUE_KEY, JSON.stringify({ enabled: LEAGUE.enabled, seenTs: LEAGUE.seenTs, lastTs: LEAGUE.lastTs }));
+  if (LEAGUE.enabled) { leaguePush(null, null, S()).then(() => leaguePoll(true)); toast('🏆 Liga de Amigos ativada!'); }
+  else toast('Liga de Amigos pausada.');
+  R();
 }
 
 /* ===== SECÇÃO 5: DADOS, CLOUD & CONFIGURAÇÕES (v5.6 — Sync Anti-Perda com Mutex & Merge Bidirecional) ===== */
@@ -6567,9 +8253,16 @@ function smartMergeObjects(rd, L) {
   const rPeak = (rd.p && +rd.p.peakLc74 > 0) ? +rd.p.peakLc74 : 0;
   const lPeak = (L.p && +L.p.peakLc74 > 0) ? +L.p.peakLc74 : 0;
   if (rPeak || lPeak) pOut.peakLc74 = Math.max(rPeak, lPeak);
+  const rPeak81 = (rd.p && +rd.p.peakXp81 > 0) ? +rd.p.peakXp81 : 0;
+  const lPeak81 = (L.p && +L.p.peakXp81 > 0) ? +L.p.peakXp81 : 0;
+  if (rPeak81 || lPeak81) pOut.peakXp81 = Math.max(rPeak81, lPeak81);
+  const rOff = (rd.p && rd.p.v81XpOff != null && isFinite(+rd.p.v81XpOff)) ? +rd.p.v81XpOff : null;
+  const lOff = (L.p && L.p.v81XpOff != null && isFinite(+L.p.v81XpOff)) ? +L.p.v81XpOff : null;
+  if (rOff != null && lOff != null) pOut.v81XpOff = lt >= rt ? lOff : rOff;
+  else if (rOff != null || lOff != null) pOut.v81XpOff = rOff != null ? rOff : lOff;
   return {
     ...rd,
-    ...(lt >= rt ? { pm: L.pm, dlw: L.dlw || rd.dlw, dls: L.dls || rd.dls, duo: (L.duo && L.duo.url) ? L.duo : rd.duo } : {}),
+    ...(lt >= rt ? { pm: L.pm, dlw: L.dlw || rd.dlw, dls: L.dls || rd.dls, plans: L.plans || rd.plans, duo: (L.duo && L.duo.url) ? L.duo : rd.duo } : {}),
     px: Math.max(+rd.px || 0, +L.px || 0),
     p: pOut,
     ss: mergedSS,
@@ -6579,6 +8272,7 @@ function smartMergeObjects(rd, L) {
     racesDel,
     mch: mergeMch(rd.mch, L.mch),
     cx: mergeCx(rd.cx, L.cx),
+    exTypes: Object.assign({}, rd.exTypes || {}, L.exTypes || {}),
     u: mergeU(rd.u, L.u),
     wh: mergeWh(rd.wh, L.wh, whDel)
   };
@@ -6588,7 +8282,8 @@ function replaceD(o, preserveEdit) {
   const prevRaceEdit = preserveEdit ? raceEditId : '';
   editIdx = -1; raceEditId = '';
   Object.keys(D).forEach(k => delete D[k]);
-  Object.assign(D, { p: {}, ss: [], ssDel: {}, wh: [], whDel: {}, cx: {}, u: {}, races: [], racesDel: [], mch: {} }, o);
+  Object.assign(D, { p: {}, ss: [], ssDel: {}, wh: [], whDel: {}, cx: {}, exTypes: {}, u: {}, races: [], racesDel: [], mch: {} }, o);
+  if (!D.exTypes || typeof D.exTypes !== 'object') D.exTypes = {};
   if (!Array.isArray(D.races)) D.races = [];
   if (!Array.isArray(D.racesDel)) D.racesDel = [];
   if (!D.ssDel || typeof D.ssDel !== 'object') D.ssDel = {};
@@ -6610,7 +8305,7 @@ function applyMergedRemote(rd, sourceLabel) {
   const ln = D.ss.length;
 
   // Remoto vazio e local com dados -> nunca apaga local, apenas envia para o remoto
-  if (!rn && !(rd.races || []).length && (ln || (D.races || []).length)) {
+  if (!rn && !(rd.races || []).length && !(P.isFriendsApp && rd.plans) && (ln || (D.races || []).length || (P.isFriendsApp && D.plans))) {
     return { localChanged: false, remoteNeedsPush: true };
   }
   // Local vazio e remoto com dados -> recebe diretamente
@@ -6885,18 +8580,27 @@ function fbDecodeKeys(v) {
 }
 
 function fbBackupUrl() {
-  const base = String(DUO.url || '').trim().replace(/\/+$/, '');
+  const base = String(DUO.url || DEFAULT_FB_URL || '').trim().replace(/\/+$/, '');
   if (!base) return '';
+  if (P.isFriendsApp) {
+    if (isOnboardingNeeded()) return '';
+    return `${base}/rooms/${encodeURIComponent(LEAGUE_ROOM)}/backups/${encodeURIComponent(getMySlug())}.json`;
+  }
   return `${base}/rooms/${encodeURIComponent(DUO.room || 'joao-midina')}/backups/${encodeURIComponent(P.theme)}.json`;
 }
 function fbBackupTsUrl() {
-  const base = String(DUO.url || '').trim().replace(/\/+$/, '');
+  const base = String(DUO.url || DEFAULT_FB_URL || '').trim().replace(/\/+$/, '');
   if (!base) return '';
+  if (P.isFriendsApp) {
+    if (isOnboardingNeeded()) return '';
+    return `${base}/rooms/${encodeURIComponent(LEAGUE_ROOM)}/backups/${encodeURIComponent(getMySlug())}/ts.json`;
+  }
   return `${base}/rooms/${encodeURIComponent(DUO.room || 'joao-midina')}/backups/${encodeURIComponent(P.theme)}/ts.json`;
 }
 
 function buildFbPayload() {
-  const raw = Object.assign({ profile: P.theme, v: 10 }, D, { ts: D.ts || Date.now() });
+  const profTag = P.isFriendsApp ? getMySlug() : P.theme;
+  const raw = Object.assign({ profile: profTag, v: 11 }, D, { ts: D.ts || Date.now() });
   return fbEncodeKeys(raw);
 }
 
@@ -6998,7 +8702,7 @@ async function fbCloudPullInner(manual) {
     if (!rd || typeof rd !== 'object') {
       CL.fbCount = 0;
       let ok = true;
-      if (D.ss.length || (D.races || []).length) ok = await doFbPushInner(true);
+      if (D.ss.length || (D.races || []).length || (P.isFriendsApp && D.plans)) ok = await doFbPushInner(true);
       else { CL.fbOk = true; CL.fbErr = ''; CL.fbH = dh(); }
       CL.fbSyncing = false;
       renderTopbar();
@@ -7006,7 +8710,8 @@ async function fbCloudPullInner(manual) {
       if (manual) toast(ok ? `⚡ Sincronizado! Local: ${D.ss.length} · Firebase: ${CL.fbCount ?? D.ss.length} treinos` : `⚠️ Erro Firebase: ${CL.fbErr || 'falha ao gravar'}`);
       return;
     }
-    if (rd.profile && rd.profile !== P.theme) { CL.fbSyncing = false; return; }
+    const expectedProf = P.isFriendsApp ? getMySlug() : P.theme;
+    if (rd.profile && rd.profile !== expectedProf) { CL.fbSyncing = false; return; }
     CL.fbCount = Array.isArray(rd.ss) ? rd.ss.length : 0;
     const mRes = applyMergedRemote(rd, 'Firebase');
     let syncOk = true;
@@ -7161,7 +8866,7 @@ function vBkHistHtml() {
 }
 
 const out = t => { $('#io').value = t; $('#io').select(); };
-const xj = () => out(JSON.stringify({ v: 10, p: D.p, ss: D.ss, ssDel: D.ssDel || {}, whDel: D.whDel || {}, races: D.races || [], racesDel: D.racesDel || [], mch: D.mch || {}, cx: D.cx, pm: D.pm, px: D.px, wh: D.wh, duo: D.duo }));
+const xj = () => out(JSON.stringify({ v: 11, p: D.p, ss: D.ss, ssDel: D.ssDel || {}, whDel: D.whDel || {}, races: D.races || [], racesDel: D.racesDel || [], mch: D.mch || {}, cx: D.cx, exTypes: D.exTypes || {}, plans: D.plans, pm: D.pm, px: D.px, wh: D.wh, duo: D.duo }));
 const xc = () => out('data;dia;exercicio;peso;reps\n' + D.ss.flatMap(s => s.ex.flatMap(e => e.s.map(([w, r]) => [s.d, s.day, e.n, fmKm(w), isTimeMinEx(e.n) ? fmtMin(r) : r].join(';')))).join('\n'));
 const cp = () => { const t = $('#io'); t.select(); try { navigator.clipboard.writeText(t.value).catch(() => document.execCommand('copy')); } catch (e) { document.execCommand('copy'); } toast('Copiado'); };
 const fl = i => { const r = new FileReader(); r.onload = () => imp(r.result); r.readAsText(i.files[0]); };
@@ -7187,6 +8892,8 @@ function imp(t) {
       if (o.wh) D.wh = mergeWh(D.wh, o.wh.map(x => Object.assign({}, x, { _ts: Math.max(+x._ts || 0, nowTs) })), {});
       if (o.pm && !D.pm) D.pm = o.pm;
       if (o.px && !D.px) D.px = o.px;
+      if (o.exTypes) D.exTypes = Object.assign({}, D.exTypes || {}, o.exTypes);
+      if (o.plans && P.customPlans) D.plans = o.plans;
       Object.entries(o.cx || {}).forEach(([k, v]) => D.cx[k] = [...new Set([...(D.cx[k] || []), ...v])]);
     } else {
       pushAutoBk('Antes de importar CSV');
@@ -7238,8 +8945,9 @@ function rz() {
   if (!rs) { rs = 1; return toast('Clica outra vez para apagar tudo.'); }
   pushAutoBk('Antes de apagar todos os dados');
   editIdx = -1; raceEditId = '';
-  const keepDuo = (DUO && DUO.url) ? { url: DUO.url, room: DUO.room, me: DUO.me } : undefined;
-  D = { p: Object.assign({}, P.defaultProfile), ss: [], ssDel: {}, wh: [], whDel: {}, cx: {}, u: {}, races: [], racesDel: [], mch: {}, ts: Date.now(), ...(keepDuo ? { duo: keepDuo } : {}) };
+  const keepDuo = (DUO && DUO.url) ? { url: DUO.url, room: DUO.room, me: DUO.me, ...(DUO.partnerName ? { partnerName: DUO.partnerName } : {}) } : undefined;
+  const keepPlans = (P.customPlans && D.plans) ? D.plans : undefined;
+  D = { p: Object.assign({}, P.defaultProfile, { v81XpOff: 0 }, P.isFriendsApp ? { gender: P.isMidina ? 'f' : 'm' } : {}), ss: [], ssDel: {}, wh: [], whDel: {}, cx: {}, exTypes: {}, u: {}, races: [], racesDel: [], mch: {}, ts: Date.now(), ...(keepPlans ? { plans: keepPlans } : {}), ...(keepDuo ? { duo: keepDuo } : {}) };
   save();
   flushCloudNow();
   duoPushWorkout(null, null, S());
@@ -7259,6 +8967,69 @@ function vDados() {
     err: '⚠️ ' + esc(CL.msg || 'Erro') + '.'
   };
 
+  if (P.isFriendsApp) {
+    const fp = getFriendProfile() || { name: DUO.me || P.defaultName, gender: P.isMidina ? 'f' : 'm' };
+    return `<div class="c c-hi col">
+      <b class="t-acc">👤 O Teu Perfil</b>
+      <div class="g2">
+        <label class="t-xxs t-dim">Nome<input id="fpName" class="i i-sm mt1" value="${esc(fp.name || DUO.me)}"></label>
+        <label class="t-xxs t-dim">Avatar &amp; Regras
+          <select id="fpGender" class="i i-sm mt1">
+            <option value="m" ${fp.gender !== 'f' ? 'selected' : ''}>♂️ Homem (Titã)</option>
+            <option value="f" ${fp.gender === 'f' ? 'selected' : ''}>♀️ Mulher (Valquíria)</option>
+          </select>
+        </label>
+      </div>
+      <button class="b btn-sm btn-full" onclick="friendSaveProfile()">💾 Guardar Perfil</button>
+    </div>
+
+    <div class="c col">
+      <div class="row-between">
+        <b class="t-gold">💞 Arena de Casal</b>
+        <span class="chip ${hasCoupleRoom() ? 'chip-ok' : ''}">${hasCoupleRoom() ? 'Ligado' : 'A solo'}</span>
+      </div>
+      ${hasCoupleRoom()
+        ? `<div class="t-xs t-dim">Sala privada ativa: <b class="t-acc">${esc(DUO.room)}</b>${getCoupleLabel() ? ` (${esc(getCoupleLabel())})` : ''}</div>
+           <div class="row"><button class="g btn-xs" onclick="V='a';arenaTab='couple';R()">Ir para Arena de Casal</button><button class="g btn-xs btn-danger" onclick="unlinkCouple()">Desligar casal</button></div>`
+        : `<div class="t-xs t-dim">Queres treinar em modo casal (Boss Semanal, Cabo de Guerra e Baú)? Liga com 1 toque pelo nome do teu parceiro!</div>
+           <button class="b btn-sm" onclick="V='a';arenaTab='couple';R()">💞 Ligar Casal agora</button>`}
+    </div>
+
+    ${vRestSoundCfg()}
+    ${hasCoupleRoom() ? vLootCfg() : ''}
+
+    <div class="c col">
+      <div class="row-between">
+        <b class="t-acc">☁️ Sincronização Automática</b>
+        <span class="chip ${CL.fbOk ? 'chip-ok' : (CL.fbErr ? 'chip-warn' : '')}">${CL.fbSyncing ? 'Sync…' : CL.fbOk ? '✅ Guardado' : CL.fbErr ? '⚠️ Erro' : '⏳ A ligar'}</span>
+      </div>
+      <div class="subbox t-xxs t-dim num">
+        📊 <b>Local ${D.ss.length}</b> · <b>Nuvem ${CL.fbCount != null ? CL.fbCount : '—'}</b> treinos${CL.fbLastTs ? ' · último sync ' + fmtBkTs(CL.fbLastTs) : ''}${CL.fbErr ? `<div class="t-red mt1">⚠️ ${esc(CL.fbErr)}</div>` : ''}
+      </div>
+      <button class="b btn-sm btn-full" onclick="fbCloudPull(true)">🔄 Sincronizar agora</button>
+      ${vBkHistHtml()}
+    </div>
+
+    ${!isSA() ? `<div class="c col-sm"><b class="t-acc">📲 Instalar no telemóvel</b><div class="t-xs t-dim">Ícone no ecrã, abre sem barra do navegador e funciona offline.</div>${INST ? '<button class="b btn-sm mt1" onclick="doInstall()">Instalar app</button>' : '<div class="t-xxs t-mut mt1">Android (Chrome): menu ⋮ → Instalar app · iPhone (Safari): Partilhar → Adicionar ao ecrã principal.</div>'}</div>` : ''}
+
+    <details class="c">
+      <summary class="t-xs t-dim fw-b">🔧 Backup manual &amp; opções avançadas</summary>
+      <div class="col mt2">
+        <textarea id="io" rows="4" class="i i-sm" placeholder="JSON / CSV..."></textarea>
+        <div class="row row-wrap">
+          <button class="g btn-xs" onclick="xj()">Exportar JSON</button>
+          <button class="g btn-xs" onclick="xc()">Exportar CSV</button>
+          <button class="g btn-xs" onclick="cp()">Copiar</button>
+          <button class="b btn-xs" onclick="imp($('#io').value)">Importar</button>
+        </div>
+        <input type="file" accept=".json,.csv,.txt" class="t-xs" onchange="fl(this)">
+        <button class="g btn-xs btn-danger mt2" onclick="rz()">Apagar todos os meus dados</button>
+      </div>
+    </details>
+
+    ${vUpdateCard()}`;
+  }
+
   return `<div class="c c-hi col">
     <b class="t-gold">⚔️ Arena de Casal (Ligação João &amp; Midina)</b>
     <p class="t-xs t-dim">Usa exatamente o mesmo link do Firebase e a mesma sala nos dois telemóveis.</p>
@@ -7271,6 +9042,17 @@ function vDados() {
       <button class="b btn-sm" onclick="saveDuoCfg()">Guardar e Sincronizar</button>
       <button class="g btn-sm" onclick="enablePush()">🔔 Ativar Notificações Push</button>
     </div>
+  </div>
+
+  <div class="c col-sm">
+    <div class="row-between">
+      <b class="t-acc">🏆 Liga de Amigos (${esc(LEAGUE_ROOM)})</b>
+      <span class="chip ${LEAGUE.enabled ? 'chip-ok' : ''}">${LEAGUE.enabled ? 'Ativa' : 'Pausada'}</span>
+    </div>
+    <label class="row t-xs t-dim" style="cursor:pointer">
+      <input type="checkbox" ${LEAGUE.enabled ? 'checked' : ''} onchange="toggleLeagueEnabled(this.checked)" style="accent-color:var(--accent);width:16px;height:16px">
+      <span>Participar automaticamente na Liga de Amigos (Seg–Dom)</span>
+    </label>
   </div>
 
   ${vRestSoundCfg()}
@@ -7328,11 +9110,89 @@ function vDados() {
   </div>
 
   ${vAI()}
-  <div class="c row-between">
-    <div class="t-xs t-dim">Versão instalada: <b class="t-acc">${APP_VER}</b></div>
-    <button class="g btn-xs" onclick="forceRefreshApp()">🔄 Forçar atualização</button>
-  </div>
+  ${vUpdateCard()}
   <button class="g btn-full btn-danger" onclick="rz()">Apagar todos os dados</button>`;
+}
+
+/* ===== AVISO DE ATUALIZAÇÃO (1.ª ABERTURA) & CAIXA DE NOVIDADES EM DADOS ===== */
+const SEEN_VER_KEY = P.storageKey + '_seen_ver';
+
+function getChangelogItems() {
+  const raw = (APP_CHANGELOG && Array.isArray(APP_CHANGELOG.items)) ? APP_CHANGELOG.items : [];
+  return raw.map(it => {
+    if (typeof it === 'string') return it;
+    if (it && typeof it === 'object' && it.text) {
+      if (it.scope === 'friends' && !P.isFriendsApp) return '';
+      if (it.scope === 'couple' && P.isFriendsApp) return '';
+      return it.text;
+    }
+    return '';
+  }).filter(Boolean);
+}
+
+function closeUpdateNoticeModal() {
+  lss(SEEN_VER_KEY, APP_VER);
+  const el = $('#updNoticeModal');
+  if (el) el.remove();
+}
+
+function openUpdateNoticeModal(manual) {
+  const items = getChangelogItems();
+  if (!items.length) return;
+  if (!manual) lss(SEEN_VER_KEY, APP_VER);
+  const old = $('#updNoticeModal'); if (old) old.remove();
+  const o = document.createElement('div');
+  o.id = 'updNoticeModal';
+  o.className = 'modal-bg';
+  o.setAttribute('role', 'dialog');
+  o.onclick = e => { if (e.target === o) closeUpdateNoticeModal(); };
+  o.innerHTML = `<div class="c c-hi hud-frame modal-box upd-modal-box tl col">
+    <div class="row-between">
+      <div>
+        <div class="t-xxs upper t-acc fw-b">🆕 Jogo Atualizado · ${esc(APP_CHANGELOG.ver || APP_VER)}</div>
+        <div class="t-lg fw-b hud-font">${esc(APP_CHANGELOG.title || 'Novidades da Atualização')}</div>
+        ${APP_CHANGELOG.date ? `<div class="t-xxs t-dim">${esc(APP_CHANGELOG.date)}</div>` : ''}
+      </div>
+      <button class="g btn-xs btn-sq shrink0" onclick="closeUpdateNoticeModal()" aria-label="Fechar">✕</button>
+    </div>
+
+    <div class="upd-list">
+      ${items.map(txt => `<div class="upd-item">${esc(txt)}</div>`).join('')}
+    </div>
+
+    <div class="t-xxs t-mut tc">Este aviso só aparece uma vez. Podes rever as novidades da última versão em <b>⚙️ Dados</b>.</div>
+    <button class="b btn-sm btn-full" onclick="closeUpdateNoticeModal()">✅ Entendido!</button>
+  </div>`;
+  document.body.append(o);
+}
+
+function chkUpdateNotice() {
+  if (isOnboardingNeeded()) return;
+  if (lsg(SEEN_VER_KEY) === APP_VER) return;
+  if ($('#al') || $('#vicModal') || $('#awakenModal') || $('#visitHeroModal')) return;
+  openUpdateNoticeModal(false);
+}
+
+function vUpdateCard() {
+  const items = getChangelogItems();
+  return `<div class="c col">
+    <div class="row-between row-wrap">
+      <div>
+        <b class="t-acc">🆕 Versão ${esc(APP_VER)}</b>
+        ${APP_CHANGELOG.date ? `<span class="t-xxs t-mut"> · ${esc(APP_CHANGELOG.date)}</span>` : ''}
+      </div>
+      <button class="g btn-xs" onclick="forceRefreshApp()">🔄 Forçar atualização</button>
+    </div>
+    ${items.length ? `<div class="upd-mini-box">
+      <div class="row-between mb2">
+        <span class="t-xxs upper t-gold fw-b">✨ O que foi atualizado</span>
+        <button class="g btn-xs" style="padding:2px 8px;font-size:10px" onclick="openUpdateNoticeModal(true)">👁️ Ver janela</button>
+      </div>
+      <div class="upd-mini-list">
+        ${items.map(txt => `<div class="upd-mini-item">${esc(txt)}</div>`).join('')}
+      </div>
+    </div>` : ''}
+  </div>`;
 }
 
 /* ===== ALERTAS DE ATROFIA & ARRANQUE ===== */
@@ -7352,7 +9212,8 @@ function showAL(a, ex) {
 }
 
 function onOpen() {
-  const wasRecalibrating = D.ss.length > 0 && !(+D.p.peakLc74 > 0);
+  if (isOnboardingNeeded()) return;
+  const wasRecalibrating = D.ss.length > 0 && (D.p.v81XpOff == null);
   const s = S(), pl = D.lv;
   let ex = '';
   if (pl && s.lv < pl && !wasRecalibrating) ex = `⬇️ Desceste do nível ${pl} para o ${s.lv}` + (stg(s.lv)[0] < stg(pl)[0] ? ` — o avatar regrediu para ${s.t} (fase ${fase(s.lv)}).` : '.');
@@ -7436,6 +9297,16 @@ function R() {
   if (V !== 'h' && scanMode) { scanMode = false; scanSel = ''; face = 'video'; }
   if (V !== 'a') stopBossCanvas();
   syncBgMode();
+
+  const top = $('#topbar'), nav = $('#bnav');
+  if (isOnboardingNeeded()) {
+    if (top) top.style.display = 'none';
+    if (nav) nav.style.display = 'none';
+    $('#m').innerHTML = vOnboarding();
+    return;
+  }
+  if (top) top.style.display = '';
+  if (nav) nav.style.display = '';
   renderTopbar();
   renderBnav();
 
@@ -7480,8 +9351,10 @@ function boot() {
     onOpen();
     bkChk();
     rvChk();
+    setTimeout(chkUpdateNotice, 450);
     cloudInit();
     duoPoll(true);
+    leaguePoll(true);
     initPush();
     setTimeout(checkPendingRacePushes, 3000);
     IDB.keys().then(ks => {
@@ -7493,6 +9366,14 @@ function boot() {
   if (typeof requestIdleCallback === 'function') requestIdleCallback(afterPaint, { timeout: 220 });
   else requestAnimationFrame(() => setTimeout(afterPaint, 40));
 
+  if ('serviceWorker' in navigator) {
+    let hadCtrl = !!navigator.serviceWorker.controller;
+    navigator.serviceWorker.addEventListener('controllerchange', () => {
+      if (!hadCtrl) { hadCtrl = true; return; }
+      toast('🆕 Nova atualização descarregada! Reabre a app ou usa Dados → Forçar atualização.');
+    });
+  }
+
   document.addEventListener('visibilitychange', () => {
     if (document.hidden) {
       flushFbKeepalive();
@@ -7502,6 +9383,7 @@ function boot() {
       if (CL.tok && Date.now() <= CL.exp - 180000) cloudPoll();
       else if (lsg(P.gAccKey)) gSilentRefresh();
       duoPoll(true);
+      leaguePoll(false);
       checkPendingRacePushes();
       if (restSec > 0) { updateRestUI(); reqWakeLock(); }
     }
