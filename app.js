@@ -1,5 +1,5 @@
 /* ==========================================================================
-   GYM RPG v8.8 — Motor Partilhado (João, Midina & Liga de Amigos)
+   GYM RPG v8.9 — Motor Partilhado (João, Midina & Liga de Amigos)
    Lê toda a configuração específica a partir de window.PROFILE (config.js)
    ========================================================================== */
 'use strict';
@@ -18,15 +18,15 @@ const sharedMedia = f => MEDIA_BASE + f;
 const IC = ['🛡️', '🦵', '⚓', '🔥'];
 const LG = P.legacyDays || {};
 const EMB = 'embutido';
-const APP_VER = 'v8.8';
+const APP_VER = 'v8.9';
 const APP_CHANGELOG = {
   ver: APP_VER,
   date: '24/12/2026',
   title: 'Novidades da Atualização',
   items: [
-    '👁️ Visitar Heróis: toca no nome de qualquer amigo na Liga ou no Cabo de Guerra para ver o Avatar, Fase, Aura e 1RM.',
-    '🏋️ 4 Exercícios 1RM à escolha (Amigos): escolhe os 4 exercícios de destaque na tua janela do Herói.',
-    '🆕 Aviso de Atualizações: resumo das novidades na 1.ª abertura após cada atualização (sempre disponível em Dados).'
+    '👁️ Visitar Heróis melhorado: visor do Avatar corrigido em 2:3 sem cortes + estatísticas e últimas corridas do amigo.',
+    '🔔 Notificações Push na Liga de Amigos: ativa em Dados para receber avisos de Casal, Liga e Provas.',
+    '🏋️ 4 Exercícios 1RM à escolha (Amigos): escolhe os 4 exercícios de destaque na tua janela do Herói.'
   ]
 };
 
@@ -1916,6 +1916,31 @@ function getRemoteAvatarInfo(gender, lv) {
   };
 }
 
+function getRunStatsSnapshot() {
+  const now = new Date();
+  const yr = String(now.getFullYear());
+  const ym = `${yr}-${String(now.getMonth() + 1).padStart(2, '0')}`;
+  const all = getRunsList('all', '');
+  let mKm = 0, yKm = 0, aKm = 0, mSec = 0, ySec = 0, aSec = 0, mCnt = 0, yCnt = 0, aCnt = 0;
+  all.forEach(r => {
+    if (!r || !(r.km > 0)) return;
+    aKm += r.km; aSec += (+r.sec || 0); aCnt++;
+    if (r.d && r.d.slice(0, 4) === yr) { yKm += r.km; ySec += (+r.sec || 0); yCnt++; }
+    if (r.d && r.d.slice(0, 7) === ym) { mKm += r.km; mSec += (+r.sec || 0); mCnt++; }
+  });
+  const r2 = v => Math.round(v * 100) / 100;
+  return {
+    ym, yr,
+    mKm: r2(mKm), mSec: Math.round(mSec), mCnt,
+    yKm: r2(yKm), ySec: Math.round(ySec), yCnt,
+    aKm: r2(aKm), aSec: Math.round(aSec), aCnt,
+    recent: all.slice(0, 6).map(r => ({
+      d: r.d, km: r.km, sec: Math.round(+r.sec || 0),
+      lbl: String(r.label || 'Corrida').slice(0, 32), rc: r.isRace ? 1 : 0
+    }))
+  };
+}
+
 function buildHeroSnapshot(sObj) {
   const s = sObj || S();
   const cards = getHeroShowcaseCards(s);
@@ -1927,7 +1952,8 @@ function buildHeroSnapshot(sObj) {
     achCnt: B.filter(b => D.u && D.u[b.id]).length,
     achTot: B.length,
     racesCnt: (s.racesMeta && s.racesMeta.count) || 0,
-    heroLifts: cards.map(c => ({ n: c.name, rm: Math.round((+c.rm || 0) * 10) / 10 }))
+    heroLifts: cards.map(c => ({ n: c.name, rm: Math.round((+c.rm || 0) * 10) / 10 })),
+    runSnap: getRunStatsSnapshot()
   };
 }
 
@@ -1989,6 +2015,7 @@ function openVisitHeroModal(source, key) {
     const lgMatch = Object.values(LEAGUE.players || {}).find(x => x && (nz(x.name) === nz(key) || (peer && nz(x.name) === nz(peer.name))));
     pData = Object.assign({}, lgMatch || {}, peer || {});
     if (lgMatch && lgMatch.heroLifts && (!pData.heroLifts || !pData.heroLifts.length)) pData.heroLifts = lgMatch.heroLifts;
+    if (lgMatch && lgMatch.runSnap && !pData.runSnap) pData.runSnap = lgMatch.runSnap;
     if (!pData.name) pData.name = key || getPeerFallbackName();
   } else {
     const raw = (LEAGUE.players && LEAGUE.players[key]) || null;
@@ -1997,6 +2024,7 @@ function openVisitHeroModal(source, key) {
     if (pData && DUO.peer && nz(DUO.peer.name) === nz(pData.name)) {
       pData = Object.assign({}, DUO.peer, pData);
       if (!pData.heroLifts && DUO.peer.heroLifts) pData.heroLifts = DUO.peer.heroLifts;
+      if (!pData.runSnap && DUO.peer.runSnap) pData.runSnap = DUO.peer.runSnap;
     }
   }
 
@@ -2042,7 +2070,7 @@ function openVisitHeroModal(source, key) {
       <button class="g btn-xs btn-sq shrink0" onclick="closeVisitHeroModal()">✕</button>
     </div>
 
-    <div class="visit-hero-stage" style="--aura-glow:rgba(${glowRgb},.55);--aura-bot:rgba(${glowRgb},.32);border-color:rgba(${glowRgb},.48)">
+    <div class="visit-hero-stage" style="background:${avInfo.isF ? '#0d1b2a' : '#14251d'};--aura-glow:rgba(${glowRgb},.55);--aura-bot:rgba(${glowRgb},.32);border-color:rgba(${glowRgb},.48)">
       <div class="hero-hud-top">
         <div class="hero-hud-pill tl" style="border-color:rgba(${glowRgb},.42)">
           <div class="t-xxs upper t-dim">Nível</div>
@@ -2106,6 +2134,56 @@ function openVisitHeroModal(source, key) {
         </div>`).join('')}
       </div>` : `<div class="subbox t-xs t-mut tc">Os 4 exercícios de 1RM aparecem aqui assim que ${esc(pData.name)} atualizar para a versão ${APP_VER}.</div>`}
     </div>
+
+    ${(() => {
+      const rs = pData.runSnap;
+      const nowD = new Date();
+      const curYr = String(nowD.getFullYear());
+      const curYM = `${curYr}-${String(nowD.getMonth() + 1).padStart(2, '0')}`;
+      const mNome = (MES[nowD.getMonth()] || 'Mês').slice(0, 3);
+      if (!rs) {
+        return `<div class="subbox t-xs t-mut tc">🏃 Estatísticas de corrida aparecem aqui assim que ${esc(pData.name)} atualizar para ${APP_VER}.</div>`;
+      }
+      const mKm = rs.ym === curYM ? (+rs.mKm || 0) : 0;
+      const mCnt = rs.ym === curYM ? (+rs.mCnt || 0) : 0;
+      const mSec = rs.ym === curYM ? (+rs.mSec || 0) : 0;
+      const yKm = rs.yr === curYr ? (+rs.yKm || 0) : 0;
+      const yCnt = rs.yr === curYr ? (+rs.yCnt || 0) : 0;
+      const aKm = +rs.aKm || 0, aCnt = +rs.aCnt || 0;
+      const recList = Array.isArray(rs.recent) ? rs.recent : [];
+      return `<div class="col-sm">
+        <div class="row-between">
+          <span class="t-xxs upper t-dim fw-b">🏃 Corrida</span>
+          ${(+pData.racesCnt > 0) ? `<span class="t-xxs t-gold fw-b">🏅 ${+pData.racesCnt} ${+pData.racesCnt === 1 ? 'prova oficial' : 'provas oficiais'}</span>` : ''}
+        </div>
+        <div class="g3 tc">
+          <div class="subbox" style="padding:7px 4px">
+            <div class="t-xxs t-dim">${mNome} ${curYr}</div>
+            <div class="t-sm fw-b hud-font num mt1" style="color:${accHex}">${fm(mKm)} km</div>
+            <div class="t-xxs t-mut">${mCnt} · ${fmtPace(mKm, mSec)}</div>
+          </div>
+          <div class="subbox" style="padding:7px 4px">
+            <div class="t-xxs t-dim">Ano ${curYr}</div>
+            <div class="t-sm fw-b hud-font num mt1">${fm(yKm)} km</div>
+            <div class="t-xxs t-mut">${yCnt} corridas</div>
+          </div>
+          <div class="subbox" style="padding:7px 4px">
+            <div class="t-xxs t-dim">Histórico</div>
+            <div class="t-sm fw-b t-soft hud-font num mt1">${fm(aKm)} km</div>
+            <div class="t-xxs t-mut">${aCnt} corridas</div>
+          </div>
+        </div>
+        ${recList.length ? `<details class="subbox">
+          <summary class="t-xs fw-b" style="cursor:pointer;color:${accHex}">📋 Últimas corridas (${recList.length}) ▾</summary>
+          <div class="col-sm mt2">
+            ${recList.map(r => `<div class="hist-row">
+              <span class="trunc">${r.rc ? '🏅' : '🏃'} <b>${esc(r.lbl || 'Corrida')}</b> <span class="t-xxs t-mut">· ${fd(r.d)}</span></span>
+              <span class="t-xs num shrink0"><b style="color:${accHex}">${fm(+r.km || 0)} km</b>${+r.sec > 0 ? ` · ${fmtRaceTime(r.sec)} <span class="t-xxs t-dim">(${fmtPace(+r.km, +r.sec)})</span>` : ''}</span>
+            </div>`).join('')}
+          </div>
+        </details>` : ''}
+      </div>`;
+    })()}
 
     <div class="subbox row-between t-xs num">
       <span class="t-dim">Esta semana:</span>
@@ -3729,7 +3807,7 @@ function vProgresso() {
 const myAppUrl = () => location.href.split('#')[0].split('?')[0];
 
 function sendScheduledPush(toId, title, body, sendAfterISO, targetUrl) {
-  if (P.isFriendsApp || !PUSH_WORKER_URL || !body || !toId || !sendAfterISO) return Promise.resolve(false);
+  if (!PUSH_WORKER_URL || !body || !toId || !sendAfterISO) return Promise.resolve(false);
   return fetch(PUSH_WORKER_URL, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
@@ -3745,7 +3823,7 @@ function sendScheduledPush(toId, title, body, sendAfterISO, targetUrl) {
 
 // Agenda notificação OneSignal para as 08:30 da manhã do dia da prova (janela máx. 29 dias do OneSignal)
 async function scheduleRacePush(r, alsoForPartner) {
-  if (P.isFriendsApp || !r || !r.d || +r.sec > 0) return false;
+  if (!r || !r.d || +r.sec > 0) return false;
   const target = new Date(r.d + 'T08:30:00');
   const diffMs = target.getTime() - Date.now();
   // OneSignal aceita send_after até 30 dias no futuro; se for hoje depois das 08:30, não agenda passado
@@ -3760,8 +3838,9 @@ async function scheduleRacePush(r, alsoForPartner) {
     const ok = await sendScheduledPush(myPushId(), title, body, iso, myAppUrl());
     if (ok) { r.pushScheduled = true; changed = true; }
   }
-  if (alsoForPartner && r.together && !r.partnerPushScheduled) {
-    const okP = await sendScheduledPush(partnerPushId(), title, body, iso, PARTNER_URL || undefined);
+  const pPushId = partnerPushId();
+  if (alsoForPartner && r.together && pPushId && !r.partnerPushScheduled) {
+    const okP = await sendScheduledPush(pPushId, title, body, iso, P.isFriendsApp ? myAppUrl() : (PARTNER_URL || undefined));
     if (okP) { r.partnerPushScheduled = true; changed = true; }
   }
   return changed;
@@ -4024,7 +4103,7 @@ async function raceSave() {
     }
     invS(); save(); flushCloudNow(); R();
     const daysLeft = dnum(rObj.d) - dnum(td());
-    const pushMsg = P.isFriendsApp ? '' : (rObj.pushScheduled ? ' 🔔 Notificação OneSignal agendada para o dia da prova!' : (daysLeft > 29 ? ' 🔔 Notificação será agendada automaticamente a 29 dias da prova.' : ''));
+    const pushMsg = rObj.pushScheduled ? ' 🔔 Notificação OneSignal agendada para o dia da prova!' : (daysLeft > 29 ? ' 🔔 Notificação será agendada automaticamente a 29 dias da prova.' : '');
     toast(`📅 Prova "${rObj.name}" agendada!${pushMsg}`);
     return;
   }
@@ -4065,9 +4144,9 @@ function vRaces() {
       const isDue = r.d <= todayStr;
       const typeIco = r.type === 'Trail' ? '⛰️' : r.type === 'Obstáculos' ? '🧱' : '🏃';
       const daysLeft = dnum(r.d) - dnum(todayStr);
-      const pushBadge = P.isFriendsApp ? '' : (r.pushScheduled
+      const pushBadge = r.pushScheduled
         ? '<span class="race-tag" style="color:var(--accent-soft)">🔔 Push agendado</span>'
-        : (daysLeft > 29 ? '<span class="race-tag">⏳ Push ativa a 29d</span>' : ''));
+        : (daysLeft > 29 ? '<span class="race-tag">⏳ Push ativa a 29d</span>' : '');
       return `<div class="race-up-card ${isDue ? 'race-up-due' : ''}">
         <div class="row-between">
           <b class="hud-font trunc">${esc(r.name)}</b>
@@ -5972,12 +6051,20 @@ function getMyWeekStats(s) {
 const ONESIGNAL_APP_ID = '11ca6332-c030-4123-b9af-aaedb678c531';
 const PUSH_WORKER_URL = 'https://gymrpg-push.joaocarlosrochasoares.workers.dev/';
 const PARTNER_URL = P.partnerUrl;
-const myPushId = () => nz(DUO.me || P.defaultName);
-const partnerPushId = () => myPushId() === 'joao' ? 'midina' : 'joao';
-let pushInitErr = '';
+const myPushId = () => P.isFriendsApp ? getMySlug() : nz(DUO.me || P.defaultName);
+const partnerPushId = () => {
+  if (!P.isFriendsApp) return myPushId() === 'joao' ? 'midina' : 'joao';
+  if (!hasCoupleRoom()) return '';
+  const pName = (DUO.peer && DUO.peer.name) || DUO.partnerName || '';
+  if (!pName) return '';
+  const lgPeer = Object.values(LEAGUE.players || {}).find(x => x && nz(x.name) === nz(pName));
+  return (lgPeer && lgPeer.slug) || slugify(pName);
+};
+let pushInitErr = '', _pushInited = false;
 
 function initPush() {
-  if (P.isFriendsApp || !ONESIGNAL_APP_ID) return;
+  if (!ONESIGNAL_APP_ID || isOnboardingNeeded() || _pushInited) return;
+  _pushInited = true;
   window.OneSignalDeferred = window.OneSignalDeferred || [];
   OneSignalDeferred.push(async function (OneSignal) {
     try {
@@ -5988,15 +6075,16 @@ function initPush() {
         serviceWorkerParam: { scope: dir + 'push/onesignal/' }
       });
       if (OneSignal.Notifications.permission) await OneSignal.login(myPushId());
-    } catch (e) { pushInitErr = (e && e.message) ? e.message : String(e); }
+    } catch (e) { _pushInited = false; pushInitErr = (e && e.message) ? e.message : String(e); }
   });
 }
 
 function enablePush() {
+  if (!_pushInited) initPush();
   if (pushInitErr) return toast('⚠️ Erro ao iniciar OneSignal: ' + pushInitErr);
   toast('⏳ A ligar notificações...');
   let done = false;
-  const t = setTimeout(() => { if (!done) toast('⚠️ O OneSignal não respondeu.'); }, 5000);
+  const t = setTimeout(() => { if (!done) toast('⚠️ O OneSignal não respondeu (confirma se a app está instalada e se push/onesignal/OneSignalSDKWorker.js existe).'); }, 5000);
   window.OneSignalDeferred = window.OneSignalDeferred || [];
   OneSignalDeferred.push(async function (OneSignal) {
     try {
@@ -6011,11 +6099,28 @@ function enablePush() {
 }
 
 function sendPartnerPush(title, body) {
-  if (P.isFriendsApp || !PUSH_WORKER_URL || !body) return;
+  const to = partnerPushId();
+  if (!PUSH_WORKER_URL || !body || !to) return;
   fetch(PUSH_WORKER_URL, {
     method: 'POST', headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ to: partnerPushId(), title: title || 'GYM RPG · Arena de Casal', body, url: PARTNER_URL || undefined })
+    body: JSON.stringify({ to, title: title || 'GYM RPG · Arena de Casal', body, url: P.isFriendsApp ? myAppUrl() : (PARTNER_URL || undefined) })
   }).catch(() => {});
+}
+
+function sendLeaguePush(title, body) {
+  if (!PUSH_WORKER_URL || !body) return;
+  const myId = myPushId();
+  const baseOrigin = location.origin;
+  const targets = Object.keys(LEAGUE.players || {}).filter(sl => sl && sl !== myId);
+  targets.forEach(to => {
+    const targetUrl = to === 'joao' ? (baseOrigin + '/GYM-RPG/')
+      : to === 'midina' ? (baseOrigin + '/GYM-RPG-Lov/')
+      : (baseOrigin + '/GYM-RPG-Amigos/');
+    fetch(PUSH_WORKER_URL, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ to, title: title || 'GYM RPG · Liga de Amigos', body, url: targetUrl })
+    }).catch(() => {});
+  });
 }
 
 function fmtEvDet(vol, km, min, withIcon) {
@@ -6709,7 +6814,8 @@ async function duoPoll(force) {
           String(remMe.auraSkin || '') !== String((D.p && D.p.auraSkin) || '') ||
           (+remMe.totTr || 0) !== mySnap.totTr ||
           (+remMe.achCnt || 0) !== mySnap.achCnt ||
-          JSON.stringify(remMe.heroLifts || []) !== JSON.stringify(mySnap.heroLifts);
+          JSON.stringify(remMe.heroLifts || []) !== JSON.stringify(mySnap.heroLifts) ||
+          JSON.stringify(remMe.runSnap || null) !== JSON.stringify(mySnap.runSnap || null);
         if (myDiff && (!DUO._lastAutoPush || (nowMs - DUO._lastAutoPush) > 10000)) {
           DUO._lastAutoPush = nowMs;
           duoPushWorkout(null, null, sNow);
@@ -7648,6 +7754,7 @@ async function leagueSendCheer(kind) {
     climb: `👀 ${me}: "Atenção ao ranking que estou a subir..."`
   };
   await leaguePush(null, null, S(), { type: 'taunt', who: me, slug: getMySlug(), text: msgs[kind], d: td(), ts: Date.now() });
+  sendLeaguePush('🏆 GYM RPG · Liga de Amigos', msgs[kind]);
   toast('⚡ Mensagem enviada para a Liga de Amigos!');
   leaguePoll(true);
 }
@@ -7681,7 +7788,8 @@ async function leaguePoll(force) {
           String(rem.auraSkin || '') !== String((D.p && D.p.auraSkin) || '') ||
           (+rem.totTr || 0) !== mySnap.totTr ||
           (+rem.achCnt || 0) !== mySnap.achCnt ||
-          JSON.stringify(rem.heroLifts || []) !== JSON.stringify(mySnap.heroLifts);
+          JSON.stringify(rem.heroLifts || []) !== JSON.stringify(mySnap.heroLifts) ||
+          JSON.stringify(rem.runSnap || null) !== JSON.stringify(mySnap.runSnap || null);
         if (diff && (!LEAGUE._lastAutoPush || (Date.now() - LEAGUE._lastAutoPush) > 15000)) {
           LEAGUE._lastAutoPush = Date.now();
           leaguePush(null, null, sNow);
@@ -8008,6 +8116,7 @@ async function obSubmit(forceRecover) {
   flushCloudNow();
   leaguePush(null, null, S()).then(() => leaguePoll(true));
   if (hasCoupleRoom()) duoPushWorkout(null, null, S()).then(() => duoPoll(true));
+  initPush();
   V = 'h';
   R();
   toast(forceRecover ? `✅ Conta « ${name} » recuperada com sucesso!` : `⚔️ Bem-vindo ao GYM RPG, ${name}!`);
@@ -9004,6 +9113,13 @@ function vDados() {
            <div class="row"><button class="g btn-xs" onclick="V='a';arenaTab='couple';R()">Ir para Arena de Casal</button><button class="g btn-xs btn-danger" onclick="unlinkCouple()">Desligar casal</button></div>`
         : `<div class="t-xs t-dim">Queres treinar em modo casal (Boss Semanal, Cabo de Guerra e Baú)? Liga com 1 toque pelo nome do teu parceiro!</div>
            <button class="b btn-sm" onclick="V='a';arenaTab='couple';R()">💞 Ligar Casal agora</button>`}
+    </div>
+
+    <div class="c col-sm">
+      <b class="t-acc">🔔 Notificações Push no Telemóvel</b>
+      <div class="t-xs t-dim">Recebe alertas da Liga de Amigos, da Arena de Casal (Boss, provocações e treinos do parceiro) e de dias de prova.</div>
+      <div class="t-xxs t-mut">No iPhone: instala primeiro a app no ecrã principal (Partilhar → Adicionar ao ecrã principal) e abre pelo ícone antes de ativar.</div>
+      <button class="b btn-sm btn-full mt1" onclick="enablePush()">🔔 Ativar Notificações Push</button>
     </div>
 
     ${vRestSoundCfg()}

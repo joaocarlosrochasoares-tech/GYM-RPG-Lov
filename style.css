@@ -1,5 +1,5 @@
 /* ==========================================================================
-   GYM RPG v8.6 — Unified Design System (João & Midina)
+   GYM RPG v8.9 — Unified Design System (João & Midina)
    Partilhado entre os dois repositórios · Tema controlado por [data-theme]
    ========================================================================== */
 
@@ -2777,17 +2777,23 @@ details.c summary::-webkit-details-marker { display: none; }
   max-width: 420px;
   max-height: 90vh;
   overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
   border-color: rgba(var(--v-rgb, var(--accent-rgb)), 0.55);
   box-shadow: 0 12px 36px rgba(0, 0, 0, 0.65), 0 0 26px rgba(var(--v-rgb, var(--accent-rgb)), 0.18);
   animation: lootPop 0.28s cubic-bezier(0.22, 1, 0.36, 1);
 }
 
+.visit-hero-box > * {
+  flex-shrink: 0;
+}
+
 .visit-hero-stage {
   position: relative;
   isolation: isolate;
+  flex-shrink: 0;
   margin: 0 auto;
   width: 100%;
-  max-width: 248px;
+  max-width: 268px;
   aspect-ratio: 2 / 3;
   border-radius: 16px;
   overflow: hidden;
@@ -2821,7 +2827,7 @@ details.c summary::-webkit-details-marker { display: none; }
   display: grid;
   grid-template-columns: repeat(3, 1fr);
   gap: 6px;
-  max-width: 248px;
+  max-width: 268px;
   width: 100%;
   margin: 0 auto;
 }
