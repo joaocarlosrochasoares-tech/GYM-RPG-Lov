@@ -907,6 +907,21 @@ function syncPeakLc(s) {
 
 /* ===== CONQUISTAS v4.4+ (Raridades, XP, Progresso, Títulos & Desafios do Mês) ===== */
 const B = [];
+const duoBossCount = () => (typeof DUO !== 'undefined' && Array.isArray(DUO.trophies)) ? DUO.trophies.length : 0;
+const duoMaxTier = () => {
+  if (typeof DUO === 'undefined') return 1;
+  const fromTr = (DUO.trophies || []).reduce((m, t) => Math.max(m, +t.tier || 1), 0);
+  const fromMap = Object.values((DUO && DUO.bossTiers) || {}).reduce((m, v) => Math.max(m, +v || 1), 1);
+  return Math.max(fromTr, fromMap);
+};
+const duoMyCupWins = () => {
+  try {
+    if (typeof DUO === 'undefined' || !DUO.peer) return 0;
+    const wk = wkn(dnum(td()));
+    const dow = new Date().getDay();
+    return getCupWins({ wk }, DUO.peer, dow === 6 || dow === 0).myWins;
+  } catch (e) { return 0; }
+};
 function rebuildAchievements() {
   B.length = 0;
   const AC = P.achievements;
@@ -983,21 +998,6 @@ mkB({ id: 'rc21k', c: 'Provas & Corrida', i: '🏃', n: 'Finisher Meia-Maratona'
 mkB({ id: 'run_mo', c: 'Provas & Corrida', i: '🛣️', n: `Corredor de ${_moKmGoal} km`, d: `Acumular ${_moKmGoal} km de corrida num único mês`, rarity: 'ouro', title: 'Maratonista do Mês', f: s => s.maxMonthKm >= _moKmGoal, prog: s => ({ cur: Math.round(s.maxMonthKm * 10) / 10, max: _moKmGoal, unit: 'km' }) });
 
 // 5. Casal & Arena (Co-Op)
-const duoBossCount = () => (typeof DUO !== 'undefined' && Array.isArray(DUO.trophies)) ? DUO.trophies.length : 0;
-const duoMaxTier = () => {
-  if (typeof DUO === 'undefined') return 1;
-  const fromTr = (DUO.trophies || []).reduce((m, t) => Math.max(m, +t.tier || 1), 0);
-  const fromMap = Object.values((DUO && DUO.bossTiers) || {}).reduce((m, v) => Math.max(m, +v || 1), 1);
-  return Math.max(fromTr, fromMap);
-};
-const duoMyCupWins = () => {
-  try {
-    if (typeof DUO === 'undefined' || !DUO.peer) return 0;
-    const wk = wkn(dnum(td()));
-    const dow = new Date().getDay();
-    return getCupWins({ wk }, DUO.peer, dow === 6 || dow === 0).myWins;
-  } catch (e) { return 0; }
-};
 mkB({ id: 'duo_b1', c: 'Casal & Arena', i: '🐉', n: 'Primeiro Boss Abatido', d: 'Derrotar o 1.º Boss em equipa na Arena', rarity: 'bronze', f: () => duoBossCount() >= 1, prog: () => ({ cur: duoBossCount(), max: 1, unit: 'boss' }) });
 mkB({ id: 'duo_b5', c: 'Casal & Arena', i: '⚔️', n: 'Caçadores de Bosses', d: 'Derrotar 5 Bosses em equipa', rarity: 'prata', f: () => duoBossCount() >= 5, prog: () => ({ cur: duoBossCount(), max: 5, unit: 'bosses' }) });
 mkB({ id: 'duo_b15', c: 'Casal & Arena', i: '🔥', n: 'Exterminadores de Titãs', d: 'Derrotar 15 Bosses em equipa', rarity: 'ouro', title: 'Caçador de Bosses', f: () => duoBossCount() >= 15, prog: () => ({ cur: duoBossCount(), max: 15, unit: 'bosses' }) });
