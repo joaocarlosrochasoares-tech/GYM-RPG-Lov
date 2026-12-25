@@ -1,5 +1,5 @@
 /* ==========================================================================
-   GYM RPG v9.2 — Unified Design System (João & Midina)
+   GYM RPG v9.3 — Unified Design System (João & Midina)
    Partilhado entre os dois repositórios · Tema controlado por [data-theme]
    ========================================================================== */
 
@@ -3229,4 +3229,60 @@ details.c summary::-webkit-details-marker { display: none; }
   border-radius: 10px;
   background: var(--bg-surface-2);
   border: 1px solid var(--border);
+}
+
+
+/* ===== v9.3: MEGA-BOSSES MENSAIS DA LIGA DE AMIGOS ===== */
+.mb-stage {
+  border-color: var(--tier-col, #38bdf8);
+  box-shadow: 0 0 26px var(--tier-glow, rgba(56, 189, 248, 0.42)), inset 0 0 28px rgba(0, 0, 0, 0.86);
+}
+
+.mb-preseason .ar-boss-media {
+  filter: saturate(0.88) brightness(0.88);
+}
+
+.mb-hp-locked {
+  background: linear-gradient(90deg, #334155, #64748b, #475569) !important;
+  box-shadow: none !important;
+}
+
+.mb-pre-box {
+  background: rgba(15, 23, 42, 0.82);
+  border: 1px solid rgba(255, 209, 102, 0.48);
+  border-radius: 10px;
+  padding: 7px 10px;
+  text-align: center;
+}
+
+.mb-top-row {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 5px;
+}
+
+.mb-top-pill {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px;
+  padding: 5px 7px;
+  border-radius: 9px;
+  background: rgba(6, 12, 20, 0.82);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  color: var(--text);
+  font-family: inherit;
+  font-size: 10.5px;
+  cursor: pointer;
+  min-width: 0;
+  transition: border-color 0.15s ease, transform 0.12s ease;
+}
+
+.mb-top-pill.me {
+  border-color: var(--border-hi);
+  background: rgba(var(--accent-rgb), 0.16);
+}
+
+.mb-top-pill:active {
+  transform: scale(0.97);
 }

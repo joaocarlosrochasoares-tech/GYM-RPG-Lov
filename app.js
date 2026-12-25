@@ -1,5 +1,5 @@
 /* ==========================================================================
-   GYM RPG v9.2 — Motor Partilhado (João, Midina & Liga de Amigos)
+   GYM RPG v9.3 — Motor Partilhado (João, Midina & Liga de Amigos)
    Lê toda a configuração específica a partir de window.PROFILE (config.js)
    ========================================================================== */
 'use strict';
@@ -19,15 +19,16 @@ const sharedMedia = f => MEDIA_BASE + f;
 const IC = ['🛡️', '🦵', '⚓', '🔥'];
 const LG = P.legacyDays || {};
 const EMB = 'embutido';
-const APP_VER = 'v9.2';
+const APP_VER = 'v9.3';
 const APP_CHANGELOG = {
   ver: APP_VER,
-  date: '24/12/2026',
-  title: 'Novidades da Atualização',
+  date: '25/12/2026',
+  title: 'Mega-Bosses Mensais da Liga',
   items: [
-    '🎓 Tour Inicial Interativo: guia rápido de 5 passos na 1.ª abertura para novos jogadores (e sempre disponível em ⚙️ Dados).',
-    '❓ Secção « Como Funciona » em Dados: manual prático e expansível sobre XP, Streak, Treinos, Corridas, Liga, Casal e Notificações.',
-    { scope: 'owner', text: '🛡️ Gestão da Liga (Só João): painel em ⚙️ Dados para remover amigos inativos da Liga (e opcionalmente o backup) com 1 toque.' }
+    '🐉 12 Mega-Bosses Mensais na Liga de Amigos: cada mês traz um Mega-Boss épico para derrotar em equipa (Dezembro em Pré-Temporada com Bahamut Astral; arranca a valer a 01/01 com Kronos Glacial).',
+    '🎁 Recompensas de Raid & Overkill: abater o Mega-Boss desbloqueia o Baú da Liga (+500 XP + Título exclusivo do mês), Mural de Mega-Bosses e disputa pelo 👑 MVP de Dano.',
+    '📈 Escalada Justa & Vídeos Automáticos: HP escala pelos atletas ativos congelados no dia 1 (22.000/atleta), +8% Pressão por vitória (−6% se escapar), +15% por Tier anual e transição automática de JPG para vídeo MP4.',
+    { scope: 'owner', text: '🛡️ Controlo do Mega-Boss (Só João): painel em ⚙️ Dados para ajustar Jogadores Base, Multiplicador de HP ou Pressão Global da Liga.' }
   ]
 };
 
@@ -59,13 +60,14 @@ const fase = lv => RK2.indexOf(stg(lv)) + 1;
 let IM = {};
 try { IM = JSON.parse(localStorage.getItem(P.imgKey) || '{}'); } catch (e) {}
 
-let D = { p: {}, ss: [], ssDel: {}, wh: [], whDel: {}, cx: {}, exTypes: {}, u: {}, races: [], racesDel: [], mch: {} };
+let D = { p: {}, ss: [], ssDel: {}, wh: [], whDel: {}, cx: {}, exTypes: {}, u: {}, races: [], racesDel: [], mch: {}, mbTitles: {} };
 try { D = Object.assign(D, JSON.parse(localStorage.getItem(KEY) || '{}')); } catch (e) {}
 if (!Array.isArray(D.races)) D.races = [];
 if (!Array.isArray(D.racesDel)) D.racesDel = [];
 if (!D.ssDel || typeof D.ssDel !== 'object') D.ssDel = {};
 if (!D.whDel || typeof D.whDel !== 'object') D.whDel = {};
 if (!D.mch || typeof D.mch !== 'object') D.mch = {};
+if (!D.mbTitles || typeof D.mbTitles !== 'object') D.mbTitles = {};
 if (!D.exTypes || typeof D.exTypes !== 'object') D.exTypes = {};
 D.ss.forEach(s => { if (LG[s.day]) s.day = LG[s.day]; });
 if (!D.p || !D.p.kg) D.p = Object.assign({}, P.defaultProfile);
@@ -3936,7 +3938,7 @@ function fin(opts) {
 const WD = ['Dom', 'Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb'];
 const fmt = (e, z) => { const c = cd(e.n); return c ? c[2](z[0], z[1]) : `${fm(z[0])} kg × ${z[1]}`; };
 const csvT = () => 'data;dia;exercicio;peso;reps\n' + D.ss.flatMap(s => s.ex.flatMap(e => e.s.map(([w, r]) => [s.d, s.day, e.n, fmKm(w), isTimeMinEx(e.n) ? fmtMin(r) : r].join(';')))).join('\n');
-const jsonT = () => JSON.stringify({ v: 11, p: D.p, ss: D.ss, ssDel: D.ssDel || {}, whDel: D.whDel || {}, races: D.races || [], racesDel: D.racesDel || [], mch: D.mch || {}, cx: D.cx, exTypes: D.exTypes || {}, plans: D.plans, pm: D.pm, px: D.px, wh: D.wh, duo: D.duo }, null, 1);
+const jsonT = () => JSON.stringify({ v: 11, p: D.p, ss: D.ss, ssDel: D.ssDel || {}, whDel: D.whDel || {}, races: D.races || [], racesDel: D.racesDel || [], mch: D.mch || {}, mbTitles: D.mbTitles || {}, cx: D.cx, exTypes: D.exTypes || {}, plans: D.plans, pm: D.pm, px: D.px, wh: D.wh, duo: D.duo }, null, 1);
 
 function dlf(n, t, m) {
   try {
@@ -4742,6 +4744,7 @@ function vC() {
   </div>
   ${vMiss(s)}
   ${vMonthlyChallenges(s)}
+  ${vMegaBossTitlesCard()}
   ${vAlmostThere(s, 3)}` +
     cs.map(c => {
       const l = B.filter(b => b.c === c);
@@ -5465,12 +5468,37 @@ if (DUO.room) arenaTab = 'couple';
 const isAdminOwner = () => !P.isFriendsApp && !P.isMidina && P.theme === 'joao';
 
 const LEAGUE_KEY = P.duoKey + '_league';
-let LEAGUE = { enabled: true, players: {}, hist: {}, feed: [], removed: {}, seenTs: 0, lastTs: 0, _lastAutoPush: 0, _rev: 0 };
+const MEGA_START_YM = '2027-01'; // Dezembro 2026 = Pré-Temporada (Opção B); arranca a valer a 01/01/2027
+const MEGA_HP_PER_PLAYER = 22000;
+const MEGA_MIN_PLAYERS = 2;
+const MEGA_PRESSURE_WIN = 0.08;
+const MEGA_PRESSURE_LOSS = 0.06;
+const MEGA_TIER_STEP = 0.15;
+const MEGA_REWARD_XP = 500;
+const MEGA_BOSSES = [
+  { num: 1,  mes: 'Janeiro',   ico: '❄️', name: 'Kronos Glacial, o Imperador do Gelo',          col: '#38BDF8', glow: 'rgba(56,189,248,0.48)',  title: 'Quebrador do Gelo' },
+  { num: 2,  mes: 'Fevereiro', ico: '⛈️', name: 'Raijin das Trevas, o Senhor da Tempestade',    col: '#A855F7', glow: 'rgba(168,85,247,0.48)',  title: 'Domador do Trovão' },
+  { num: 3,  mes: 'Março',     ico: '🐍', name: 'Jörmungandr de Obsidiana, a Serpente Cósmica', col: '#10B981', glow: 'rgba(16,185,129,0.48)',  title: 'Caçador da Serpente' },
+  { num: 4,  mes: 'Abril',     ico: '⚔️', name: 'Igris Carmesim, o Comandante de Sangue',       col: '#EF4444', glow: 'rgba(239,68,68,0.48)',   title: 'Lâmina Carmesim' },
+  { num: 5,  mes: 'Maio',      ico: '🦁', name: 'Nemeia de Ouro, o Leão Blindado',              col: '#EAB308', glow: 'rgba(234,179,8,0.48)',   title: 'Coração de Leão' },
+  { num: 6,  mes: 'Junho',     ico: '🔥', name: 'Surtur da Forja, o Gigante de Magma',          col: '#F97316', glow: 'rgba(249,115,22,0.48)',  title: 'Senhor da Forja' },
+  { num: 7,  mes: 'Julho',     ico: '☀️', name: 'Serafim do Eclipse, o Anjo Caído',             col: '#FACC15', glow: 'rgba(250,204,21,0.48)',  title: 'Sobrevivente do Eclipse' },
+  { num: 8,  mes: 'Agosto',    ico: '🏜️', name: 'Anúbis Escarlate, o Guardião das Dunas Negras', col: '#F59E0B', glow: 'rgba(245,158,11,0.48)',  title: 'Guardião do Deserto' },
+  { num: 9,  mes: 'Setembro',  ico: '🦍', name: 'Kong de Aço Negro, o Rei da Arena',            col: '#6366F1', glow: 'rgba(99,102,241,0.48)',  title: 'Rei da Arena' },
+  { num: 10, mes: 'Outubro',   ico: '💀', name: 'Ceifador de Almas, o Espectro do Ferro',       col: '#14B8A6', glow: 'rgba(20,184,166,0.48)',  title: 'Carrasco das Sombras' },
+  { num: 11, mes: 'Novembro',  ico: '🐃', name: 'Minotauro de Basalto, a Fúria do Labirinto',   col: '#DC2626', glow: 'rgba(220,38,38,0.48)',   title: 'Força Imparável' },
+  { num: 12, mes: 'Dezembro',  ico: '👑', name: 'Bahamut Astral, o Dragão do Apocalipse',       col: '#EC4899', glow: 'rgba(236,72,153,0.52)',  title: 'Lenda do Ano' }
+];
+
+const emptyMegaBossState = () => ({ pressure: 0, tiers: {}, lastUpYm: '', lastEscYm: '', months: {}, trophies: {}, claims: {} });
+let LEAGUE = { enabled: true, players: {}, hist: {}, feed: [], removed: {}, megaboss: emptyMegaBossState(), seenTs: 0, lastTs: 0, _lastAutoPush: 0, _rev: 0 };
 try { LEAGUE = Object.assign(LEAGUE, JSON.parse(localStorage.getItem(LEAGUE_KEY) || '{}')); } catch (e) {}
 if (!LEAGUE.seenTs) LEAGUE.seenTs = LEAGUE.lastTs || Date.now();
 if (!LEAGUE.players || typeof LEAGUE.players !== 'object') LEAGUE.players = {};
 if (!LEAGUE.hist || typeof LEAGUE.hist !== 'object') LEAGUE.hist = {};
 if (!LEAGUE.removed || typeof LEAGUE.removed !== 'object') LEAGUE.removed = {};
+if (!LEAGUE.megaboss || typeof LEAGUE.megaboss !== 'object') LEAGUE.megaboss = emptyMegaBossState();
+LEAGUE.megaboss = Object.assign(emptyMegaBossState(), LEAGUE.megaboss);
 if (!Array.isArray(LEAGUE.feed)) LEAGUE.feed = [];
 
 let _duoRev = 0, _duoLastFullTs = 0, _duoLastCheckTs = 0;
@@ -5503,6 +5531,7 @@ function saveLeagueCache() {
       players: LEAGUE.players || {},
       hist: compactHist,
       removed: LEAGUE.removed || {},
+      megaboss: LEAGUE.megaboss || emptyMegaBossState(),
       feed: (LEAGUE.feed || []).slice(0, 20)
     }));
   } catch (e) {
@@ -6279,6 +6308,10 @@ function hasArenaAlert() {
     const myS = getMySlug();
     const lgEv = (LEAGUE.feed || []).find(e => e && e.slug !== myS && e.who !== (DUO.me || P.defaultName));
     if (lgEv && +lgEv.ts > (+LEAGUE.seenTs || 0)) return true;
+    try {
+      const mbSt = computeMegaBossState(S());
+      if (mbSt && !mbSt.isPreSeason && mbSt.dead && !mbSt.claimed && mbSt.myContributed) return true;
+    } catch (e) {}
   }
   if (!hasCoupleRoom()) return false;
   try {
@@ -6922,8 +6955,9 @@ function toggleFeedReaction(scope, evTs, rxKey) {
 
   if (isLg) {
     saveLeagueCache();
-    const box = $('#leagueViewWrap');
-    if (box) box.innerHTML = vLeagueInner();
+    const restBox = $('#leagueRestWrap');
+    if (restBox) restBox.innerHTML = vLeagueRestHTML();
+    else { const box = $('#leagueViewWrap'); if (box) { box.innerHTML = vLeagueInner(); mountMegaBoss(); } }
   } else {
     localStorage.setItem(DUO_KEY, JSON.stringify(DUO));
     const fp = $('#arFeedPanel');
@@ -7572,7 +7606,7 @@ function keepVideoAlive(vid) {
   if (!vid || vid._aliveBound) return;
   vid._aliveBound = true;
   vid.muted = true; vid.defaultMuted = true; vid.playsInline = true; vid.loop = true;
-  const nudge = () => { if (V === 'a' && vid.style.display !== 'none' && vid.paused && !(vid.id === 'arBossVid' && _bossDead)) vid.play().catch(() => {}); };
+  const nudge = () => { if (V === 'a' && vid.style.display !== 'none' && vid.paused && !(vid.id === 'arBossVid' && _bossDead) && !(vid.id === 'mbVid' && _mbDead)) vid.play().catch(() => {}); };
   vid.addEventListener('ended', () => { vid.currentTime = 0; nudge(); });
   vid.addEventListener('stalled', nudge);
   vid.addEventListener('pause', () => setTimeout(nudge, 150));
@@ -7692,7 +7726,11 @@ function loadFighterMedia(vidId, imgId, basePath, fallbackPhoto, mirror) {
   });
 }
 
-function stopBossCanvas() { if (_bossAnimId) { cancelAnimationFrame(_bossAnimId); _bossAnimId = null; } }
+let _mbAnimId = null, _mbDead = false, _mbEnraged = false;
+function stopBossCanvas() {
+  if (_bossAnimId) { cancelAnimationFrame(_bossAnimId); _bossAnimId = null; }
+  if (_mbAnimId) { cancelAnimationFrame(_mbAnimId); _mbAnimId = null; }
+}
 function startBossCanvas(tier, enraged, dead) {
   stopBossCanvas();
   _bossEnraged = !!enraged;
@@ -7760,6 +7798,8 @@ function preloadKeyMedia() {
     warmImage(asrc('frente', s.lv));
     warmImage(asrc('costas', s.lv));
     if (hasV(k)) vsrc(k);
+    const curMoNum = Math.max(1, Math.min(12, (+td().slice(5, 7) || 1)));
+    warmImage(sharedMedia(`megaboss_${curMoNum}.jpg`));
     if (hasCoupleRoom()) setTimeout(preloadArenaMedia, 650);
   } catch (e) {}
 }
@@ -8019,6 +8059,7 @@ function mountArena() {
     LEAGUE.seenTs = Date.now();
     saveLeagueCache();
     renderBnav();
+    mountMegaBoss();
     leaguePoll(false);
     return;
   }
@@ -8112,13 +8153,14 @@ function computeLeagueRangeStats(s, dStart, dEnd, ymFilter) {
   });
 
   const bm = bossMult();
-  let volRaw = 0, cardioEq = 0, km = 0, xp = 0;
+  let volRaw = 0, cardioEq = 0, km = 0, xp = 0, dmg = 0;
 
   ss.forEach(x => {
     const sKg = swt(x);
     km += extractRunMetrics(x.ex).km;
     const gx = s.sx.get(x) || {};
     xp += Math.round((gx.x || 0) * bm);
+    dmg += Math.round(((gx.x || 0) + (gx.prCrit || 0)) * bm);
     (x.ex || []).forEach(e => {
       const n = nz(e.n);
       const isSpecialCardio = (n === 'cooper' || n.includes('cooper')) || (P.specialCardioXP && (n.includes('3.1') || n.includes('3,1')));
@@ -8133,6 +8175,7 @@ function computeLeagueRangeStats(s, dStart, dEnd, ymFilter) {
     const rInfo = (s.racesMeta && s.racesMeta.map.get(r)) || {};
     const rXp = +rInfo.xp || 0;
     xp += Math.round(rXp * bm);
+    dmg += (+rInfo.baseBossDmg || Math.round(rXp * 1.5 * bm));
     cardioEq += rXp * XP_DIV;
   });
 
@@ -8141,6 +8184,7 @@ function computeLeagueRangeStats(s, dStart, dEnd, ymFilter) {
   return {
     rel,
     xp: Math.round(xp),
+    dmg: Math.round(dmg),
     km: Math.round(km * 10) / 10,
     trades: ss.length + races.length
   };
@@ -8170,7 +8214,7 @@ async function leaguePush(ns, g, s1, customEv) {
     lv: s1.lv, rank: s1.t, title: D.p.title || '', xp: Math.round(s1.xp), stk: s1.stk,
     coupleRoom: cRoom, coupleLabel: cLabel,
     wk: st.wk, wkRel: st.cur.rel, wkXP: st.cur.xp, wkKm: st.cur.km, wkTrades: st.cur.trades,
-    mo: st.ym, moRel: st.mo.rel, moXP: st.mo.xp, moKm: st.mo.km, moTrades: st.mo.trades,
+    mo: st.ym, moRel: st.mo.rel, moXP: st.mo.xp, moDmg: st.mo.dmg, moKm: st.mo.km, moTrades: st.mo.trades,
     ts: nowTs
   }, buildHeroSnapshot(s1));
 
@@ -8273,15 +8317,16 @@ async function leaguePoll(force) {
 
     // Leitura cirúrgica em paralelo (NUNCA baixa /backups/ de nenhum amigo!)
     const curWk = wkn(dnum(td()));
-    const [playersRaw, eventsRaw, revRaw, curHistRaw, prevHistRaw, removedRaw] = await Promise.all([
+    const [playersRaw, eventsRaw, revRaw, curHistRaw, prevHistRaw, removedRaw, mbRaw] = await Promise.all([
       fbJson(`${base}/players.json`),
       fbJson(`${base}/events.json`),
       fbJson(`${base}/meta/rev.json`),
       fbJson(`${base}/history/${curWk}.json`),
       fbJson(`${base}/history/${curWk - 1}.json`),
-      fbJson(`${base}/meta/removed.json`)
+      fbJson(`${base}/meta/removed.json`),
+      fbJson(`${base}/megaboss.json`)
     ]);
-    if (!playersRaw && !eventsRaw && !curHistRaw && !prevHistRaw && !removedRaw) return;
+    if (!playersRaw && !eventsRaw && !curHistRaw && !prevHistRaw && !removedRaw && !mbRaw) return;
     _lgLastFullTs = Date.now();
     if (+revRaw) _lgRev = +revRaw;
 
@@ -8289,9 +8334,11 @@ async function leaguePoll(force) {
     const prevPCount = Object.keys(LEAGUE.players || {}).length;
     const mkLgRxSig = arr => (arr || []).slice(0, 12).map(e => `${e && e.ts}:${JSON.stringify((e && e.rx) || {})}`).join('|');
     const prevRxSig = mkLgRxSig(LEAGUE.feed);
+    const prevMbSig = JSON.stringify(LEAGUE.megaboss || {});
 
     LEAGUE.players = playersRaw || {};
     LEAGUE.removed = (removedRaw && typeof removedRaw === 'object') ? removedRaw : {};
+    LEAGUE.megaboss = Object.assign(emptyMegaBossState(), (mbRaw && typeof mbRaw === 'object') ? mbRaw : {});
     LEAGUE.hist = {};
     if (curHistRaw) LEAGUE.hist[curWk] = curHistRaw;
     if (prevHistRaw) LEAGUE.hist[curWk - 1] = prevHistRaw;
@@ -8316,6 +8363,8 @@ async function leaguePoll(force) {
           +rem.wk !== st.wk ||
           Math.abs((+rem.wkRel || 0) - st.cur.rel) > 0.05 ||
           (+rem.wkXP || 0) !== st.cur.xp ||
+          String(rem.mo || '') !== String(st.ym) ||
+          (+rem.moDmg || 0) !== st.mo.dmg ||
           (+rem.lv || 0) !== sNow.lv ||
           String(rem.coupleRoom || '') !== String(DUO.room || '') ||
           String(rem.coupleLabel || '') !== String(cLabel || '') ||
@@ -8341,13 +8390,23 @@ async function leaguePoll(force) {
         toast(msg);
       }
     }
+    // Inicializa/congela o Mega-Boss do mês atual (a partir de 2027-01) e trata fuga do mês anterior
+    await syncMegaBossLifecycle(base);
+
     if (V === 'a' && arenaTab === 'league') {
       LEAGUE.seenTs = Date.now();
       const newFeedTs = LEAGUE.feed[0] ? +LEAGUE.feed[0].ts : 0;
       const rxChanged = mkLgRxSig(LEAGUE.feed) !== prevRxSig;
-      if (force || rxChanged || newFeedTs !== prevFeedTs || Object.keys(LEAGUE.players).length !== prevPCount) {
-        const box = $('#leagueViewWrap');
-        if (box) box.innerHTML = vLeagueInner();
+      const mbChanged = JSON.stringify(LEAGUE.megaboss || {}) !== prevMbSig;
+      if (force || rxChanged || mbChanged || newFeedTs !== prevFeedTs || Object.keys(LEAGUE.players).length !== prevPCount) {
+        const restBox = $('#leagueRestWrap');
+        if (restBox && $('#mbStage')) {
+          updateMegaBossDOM();
+          restBox.innerHTML = vLeagueRestHTML();
+        } else {
+          const box = $('#leagueViewWrap');
+          if (box) { box.innerHTML = vLeagueInner(); mountMegaBoss(); }
+        }
       }
     }
     saveLeagueCache();
@@ -8425,7 +8484,7 @@ function renderLeagueFeedHTML() {
   if (!list.length) return `<div class="t-xs t-mut">Ainda sem atividade na Liga esta semana.</div>`;
   return list.map(e => {
     const rxHtml = renderFeedRxHTML('league', e);
-    if (e.type === 'taunt' || e.type === 'race' || e.type === 'lvup') {
+    if (e.type === 'taunt' || e.type === 'race' || e.type === 'lvup' || e.type === 'megaboss') {
       return `<div class="feed-text-wrap"><div class="row-between"><span class="trunc t-xs">${esc(e.text)}</span><span class="t-xxs t-mut shrink0">${fd(e.d || td())}</span></div>${rxHtml}</div>`;
     }
     const exList = Array.isArray(e.ex) && e.ex.length ? e.ex : null;
@@ -8486,7 +8545,589 @@ function renderLeagueCrownsHTML(rows) {
   </div>`;
 }
 
-function vLeagueInner() {
+/* ===== v9.3: 12 MEGA-BOSSES MENSAIS DA LIGA DE AMIGOS ===== */
+const _mbVidChecked = new Set();
+
+function getPrevYM(ym) {
+  const y = +String(ym || '').slice(0, 4) || 2027;
+  const m = +String(ym || '').slice(5, 7) || 1;
+  return m === 1 ? `${y - 1}-12` : `${y}-${String(m - 1).padStart(2, '0')}`;
+}
+
+function getMegaBossByYM(ym) {
+  const m = Math.max(1, Math.min(12, (+String(ym || td()).slice(5, 7) || 1)));
+  return MEGA_BOSSES[m - 1] || MEGA_BOSSES[0];
+}
+
+function getMonthDaysLeft(ym) {
+  const today = td();
+  const y = +ym.slice(0, 4), m = +ym.slice(5, 7);
+  const lastDay = new Date(y, m, 0).getDate();
+  const endStr = `${ym}-${String(lastDay).padStart(2, '0')}`;
+  return Math.max(1, dnum(endStr) - dnum(today) + 1);
+}
+
+function getPreSeasonCountdown() {
+  const diff = dnum(MEGA_START_YM + '-01') - dnum(td());
+  if (diff <= 0) return 'Arranca hoje!';
+  if (diff === 1) return 'Arranca amanhã (01/01)!';
+  return `Arranca em ${diff} dias (01/01)`;
+}
+
+function getMegaBossTierForMonth(mb, bossNum, ym) {
+  const curTr = mb && mb.trophies && mb.trophies[ym];
+  if (curTr && +curTr.tier > 0) return Math.max(1, +curTr.tier);
+  const locked = mb && mb.months && mb.months[ym];
+  if (locked && +locked.tier > 0) return Math.max(1, +locked.tier);
+  const raw = Math.max(1, +((mb && mb.tiers && mb.tiers[bossNum]) || 1));
+  if (mb && mb.lastUpYm === ym) return Math.max(1, raw - 1);
+  return raw;
+}
+
+function getMegaBossPressureForMonth(mb, ym) {
+  const curTr = mb && mb.trophies && mb.trophies[ym];
+  if (curTr && curTr.pressure != null) return Math.max(0, +curTr.pressure || 0);
+  const locked = mb && mb.months && mb.months[ym];
+  if (locked && locked.pressure != null) return Math.max(0, +locked.pressure || 0);
+  const raw = Math.max(0, +(mb && mb.pressure) || 0);
+  if (mb && mb.lastUpYm === ym) return Math.max(0, Math.round((raw - MEGA_PRESSURE_WIN) * 100) / 100);
+  return raw;
+}
+
+function estimateBasePlayersForMonth(ym) {
+  const prevYm = getPrevYM(ym);
+  const players = LEAGUE.players || {};
+  const removed = LEAGUE.removed || {};
+  const valid = Object.entries(players).filter(([sl, p]) => sl && p && p.name && !removed[sl]);
+  const activePrev = valid.filter(([, p]) => p.mo === prevYm && ((+p.moTrades || 0) > 0 || (+p.moXP || 0) > 0)).length;
+  const activeCur = valid.filter(([, p]) => p.mo === ym && ((+p.moTrades || 0) > 0 || (+p.moXP || 0) > 0)).length;
+  const recentAny = valid.filter(([, p]) => (+p.totTr || 0) > 0 || (+p.wkTrades || 0) > 0 || (+p.moTrades || 0) > 0).length;
+  const count = activePrev > 0 ? activePrev : Math.max(activeCur, recentAny, valid.length);
+  return Math.max(MEGA_MIN_PLAYERS, count);
+}
+
+function calcMegaBossMaxHP(basePlayers, tier, pressure, hpMult) {
+  const bp = Math.max(MEGA_MIN_PLAYERS, Math.round(+basePlayers || MEGA_MIN_PLAYERS));
+  const t = Math.max(1, Math.round(+tier || 1));
+  const pr = Math.max(0, +pressure || 0);
+  const mult = Math.max(0.4, Math.min(2.5, +hpMult || 1));
+  return Math.round(bp * MEGA_HP_PER_PLAYER * (1 + (t - 1) * MEGA_TIER_STEP) * (1 + pr) * mult);
+}
+
+async function syncMegaBossLifecycle(base) {
+  const ym = td().slice(0, 7);
+  if (ym < MEGA_START_YM) return; // Opção B: Pré-Temporada bloqueada — não cria mês nem mexe em pressão
+  const mb = LEAGUE.megaboss = Object.assign(emptyMegaBossState(), LEAGUE.megaboss || {});
+  const revTs = Date.now();
+  let changed = false;
+  const patchBody = {};
+
+  // 1. Verificar se o Mega-Boss do mês anterior escapou (a partir de 2027-02)
+  const prevYm = getPrevYM(ym);
+  if (prevYm >= MEGA_START_YM && mb.months && mb.months[prevYm]) {
+    const prevTrophy = mb.trophies && mb.trophies[prevYm];
+    if (!prevTrophy && mb.lastUpYm < prevYm && mb.lastEscYm < prevYm) {
+      const nextP = Math.max(0, Math.round(((+mb.pressure || 0) - MEGA_PRESSURE_LOSS) * 100) / 100);
+      mb.pressure = nextP;
+      mb.lastEscYm = prevYm;
+      const prevBoss = getMegaBossByYM(prevYm);
+      patchBody['megaboss/pressure'] = nextP;
+      patchBody['megaboss/lastEscYm'] = prevYm;
+      const escEv = {
+        type: 'megaboss', who: 'Liga', slug: '_system',
+        text: `💨 ${prevBoss.ico} ${prevBoss.name} (${prevBoss.mes}) escapou! Pressão da Liga recuou para +${Math.round(nextP * 100)}%.`,
+        d: td(), ts: revTs
+      };
+      patchBody[`events/${revTs}`] = escEv;
+      changed = true;
+    }
+  }
+
+  // 2. Congelar snapshot do Mega-Boss no dia 1 (ou na 1.ª abertura do mês)
+  if (!mb.months || !mb.months[ym]) {
+    const boss = getMegaBossByYM(ym);
+    const tier = getMegaBossTierForMonth(mb, boss.num, ym);
+    const pressure = Math.max(0, +mb.pressure || 0);
+    const basePlayers = estimateBasePlayersForMonth(ym);
+    const maxHP = calcMegaBossMaxHP(basePlayers, tier, pressure, 1);
+    const cfg = { ym, bossNum: boss.num, tier, basePlayers, pressure, hpMult: 1, maxHP, lockedAt: revTs };
+    mb.months = mb.months || {};
+    mb.months[ym] = cfg;
+    patchBody[`megaboss/months/${ym}`] = cfg;
+    changed = true;
+  }
+
+  if (changed) {
+    patchBody['meta/rev'] = revTs;
+    try {
+      const pr = await fetch(`${base}.json`, {
+        method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(patchBody)
+      });
+      if (pr && pr.ok) _lgRev = revTs;
+    } catch (e) {}
+  }
+}
+
+function computeMegaBossState(sObj) {
+  const s = sObj || S();
+  const ym = td().slice(0, 7);
+  const isPreSeason = ym < MEGA_START_YM;
+  const boss = getMegaBossByYM(ym);
+  const mb = Object.assign(emptyMegaBossState(), LEAGUE.megaboss || {});
+  const myS = getMySlug();
+  const myLg = getMyLeagueStats(s);
+  const locked = mb.months && mb.months[ym];
+  const tier = getMegaBossTierForMonth(mb, boss.num, ym);
+  const pressure = getMegaBossPressureForMonth(mb, ym);
+  const pressurePct = Math.round(pressure * 100);
+  const basePlayers = (locked && +locked.basePlayers) || estimateBasePlayersForMonth(ym);
+  const hpMult = (locked && +locked.hpMult) || 1;
+  const maxHP = (locked && +locked.maxHP) || calcMegaBossMaxHP(basePlayers, tier, pressure, hpMult);
+
+  const contributors = [];
+  if (!isPreSeason) {
+    const players = Object.assign({}, LEAGUE.players || {});
+    players[myS] = Object.assign({}, players[myS] || {}, {
+      slug: myS, name: DUO.me || P.defaultName, gender: P.isMidina ? 'f' : 'm',
+      lv: s.lv, mo: ym, moDmg: myLg.mo.dmg, moXP: myLg.mo.xp, moTrades: myLg.mo.trades
+    });
+    Object.entries(players).forEach(([sl, p]) => {
+      if (!p || !p.name || (LEAGUE.removed && LEAGUE.removed[sl])) return;
+      if (p.mo !== ym) return;
+      const dmg = Math.max(0, Math.round(p.moDmg != null ? (+p.moDmg || 0) : (+p.moXP || 0)));
+      const tr = +p.moTrades || 0;
+      if (dmg > 0 || tr > 0) {
+        contributors.push({ slug: sl, name: p.name, gender: p.gender || 'm', lv: +p.lv || 1, dmg, tr, isMe: sl === myS });
+      }
+    });
+    contributors.sort((a, b) => (b.dmg - a.dmg) || (b.tr - a.tr));
+  }
+
+  const totalDmg = isPreSeason ? 0 : contributors.reduce((a, c) => a + c.dmg, 0);
+  const hp = isPreSeason ? maxHP : Math.max(0, maxHP - totalDmg);
+  const dead = !isPreSeason && hp === 0;
+  const enraged = !isPreSeason && !dead && (hp / maxHP) < 0.25;
+  const overkill = Math.max(0, totalDmg - maxHP);
+  const overkillPct = maxHP > 0 ? Math.min(100, Math.round((overkill / (maxHP * 0.5)) * 100)) : 0;
+  const myRow = contributors.find(c => c.isMe);
+  const myDmg = myRow ? myRow.dmg : 0;
+  const myContributed = !isPreSeason && (myLg.mo.trades > 0 || myDmg > 0);
+  const claimKey = `${ym}_${myS}`;
+  const claimed = !!(mb.claims && mb.claims[claimKey]) || !!(D.mbTitles && D.mbTitles[ym]);
+  const trophy = (mb.trophies && mb.trophies[ym]) || null;
+  const trophiesList = Object.values(mb.trophies || {}).filter(t => t && t.ym).sort((a, b) => (b.ym > a.ym ? 1 : -1));
+
+  return {
+    ym, isPreSeason, boss, tier, pressure, pressurePct, basePlayers, hpMult, maxHP,
+    totalDmg, hp, dead, enraged, overkill, overkillPct,
+    contributors, mvp: contributors[0] || null, myDmg, myContributed,
+    claimed, trophy, trophiesList, daysLeft: getMonthDaysLeft(ym)
+  };
+}
+
+function loadMegaBossMedia(bossNum, isDead) {
+  const vid = $('#mbVid'), img = $('#mbImg');
+  if (!vid || !img) return;
+  keepVideoAlive(vid);
+
+  const jpgUrl = sharedMedia(`megaboss_${bossNum}.jpg`);
+  const webpUrl = sharedMedia(`megaboss_${bossNum}.webp`);
+  const pngUrl = sharedMedia(`megaboss_${bossNum}.png`);
+  const mp4Url = sharedMedia(`megaboss_${bossNum}.mp4`);
+
+  // Imagem imediata (.jpg -> .webp -> .png) sem ecrã preto
+  let fbStep = 0;
+  img.onerror = () => {
+    fbStep++;
+    if (fbStep === 1) img.src = webpUrl;
+    else if (fbStep === 2) img.src = pngUrl;
+    else img.onerror = null;
+  };
+  if (img.getAttribute('src') !== jpgUrl && img.getAttribute('src') !== webpUrl) {
+    img.src = jpgUrl;
+  }
+  img.style.display = 'block';
+
+  const cacheKey = `megaboss_${bossNum}`;
+  const cached = _mediaCache[cacheKey];
+  if (cached && cached.type === 'vid') {
+    attachArenaVideo(vid, img, cached.src, false);
+    if (isDead) vid.pause();
+    return;
+  }
+
+  vid.style.display = 'none';
+  // Verifica 1 vez por sessão se o .mp4 já foi carregado — só guarda em cache quando encontrar vídeo!
+  if (!_mbVidChecked.has(bossNum)) {
+    _mbVidChecked.add(bossNum);
+    fetch(mp4Url, { method: 'HEAD' }).then(r => {
+      if (!r || !r.ok) return;
+      _mediaCache[cacheKey] = { type: 'vid', src: mp4Url };
+      saveMediaCache();
+      if ($('#mbVid') !== vid) return;
+      attachArenaVideo(vid, img, mp4Url, false);
+      if (_mbDead) vid.pause();
+    }).catch(() => {});
+  }
+}
+
+function startMegaBossCanvas(col, enraged, dead) {
+  if (_mbAnimId) { cancelAnimationFrame(_mbAnimId); _mbAnimId = null; }
+  _mbDead = !!dead;
+  _mbEnraged = !!enraged;
+  const cv = $('#mbCanvas');
+  if (!cv) return;
+  const ctx = cv.getContext('2d');
+  cv.width = cv.clientWidth || 320;
+  cv.height = cv.clientHeight || 400;
+  const count = _mbDead ? 18 : (_mbEnraged ? 44 : 26);
+  const pts = Array.from({ length: count }, () => ({
+    x: Math.random() * cv.width, y: Math.random() * cv.height,
+    r: 1 + Math.random() * (_mbEnraged ? 2.4 : 1.8),
+    vy: 0.45 + Math.random() * 1.15,
+    vx: (Math.random() - 0.5) * 0.65,
+    a: 0.25 + Math.random() * 0.7
+  }));
+  function tick() {
+    _mbAnimId = requestAnimationFrame(tick);
+    if (document.hidden || V !== 'a' || arenaTab !== 'league') return;
+    ctx.clearRect(0, 0, cv.width, cv.height);
+    const mult = _mbDead ? 0.38 : (_mbEnraged ? 1.65 : 1);
+    for (let i = 0; i < pts.length; i++) {
+      const p = pts[i];
+      p.y -= p.vy * mult; p.x += p.vx * mult;
+      if (p.y < -6) { p.y = cv.height + 6; p.x = Math.random() * cv.width; }
+      if (p.x < -6) p.x = cv.width + 6;
+      if (p.x > cv.width + 6) p.x = -6;
+      ctx.fillStyle = _mbDead ? (i % 3 === 0 ? '#fde047' : '#94a3b8') : ((_mbEnraged && i % 2 === 0) ? '#ff5533' : col);
+      ctx.globalAlpha = _mbDead ? p.a * 0.6 : (_mbEnraged ? Math.min(1, p.a + 0.15) : p.a);
+      ctx.beginPath(); ctx.arc(p.x, p.y, p.r, 0, Math.PI * 2); ctx.fill();
+    }
+    ctx.globalAlpha = 1;
+  }
+  tick();
+}
+
+function mountMegaBoss() {
+  const st = computeMegaBossState(S());
+  const stage = $('#mbStage');
+  if (!stage) return;
+  stage.style.setProperty('--tier-col', st.boss.col);
+  stage.style.setProperty('--tier-glow', st.boss.glow);
+  loadMegaBossMedia(st.boss.num, st.dead);
+  startMegaBossCanvas(st.boss.col, st.enraged, st.dead);
+}
+
+function renderMegaBossTopDmgHTML(st) {
+  if (st.isPreSeason) {
+    return `<div class="mb-pre-box">
+      <div class="t-xs fw-b t-gold">🔥 Pré-Temporada · ${esc(getPreSeasonCountdown())}</div>
+      <div class="t-xxs t-dim mt1">A Temporada 2027 arranca a <b>01/01</b> com <b>❄️ Kronos Glacial</b>! Os treinos de Dezembro ainda não contam para o Mega-Boss.</div>
+    </div>`;
+  }
+  const medals = ['👑', '🥈', '🥉'];
+  const top3 = st.contributors.slice(0, 3);
+  if (!top3.length) {
+    return `<div class="t-xxs t-dim tc">⚔️ Ainda sem dano este mês — regista um treino para desferir o 1.º golpe!</div>`;
+  }
+  return `<div class="mb-top-row">
+    ${top3.map((c, i) => `<button type="button" class="mb-top-pill ${c.isMe ? 'me' : ''}" onclick="openVisitHeroModal('league','${jsEsc(c.slug)}')" title="Visitar Herói de ${esc(c.name)}">
+      <span class="trunc">${medals[i]} <b>${esc(c.name)}</b></span>
+      <span class="t-gold num fw-b">${fx(c.dmg)}</span>
+    </button>`).join('')}
+  </div>`;
+}
+
+function renderMegaBossActionHTML(st) {
+  if (st.isPreSeason) return '';
+  if (st.dead) {
+    if (st.claimed) {
+      const isEq = D.p.title === st.boss.title;
+      return `<div class="row-between row-wrap" style="gap:6px">
+        <span class="t-xs t-acc fw-b">✅ Baú da Liga recolhido (+${MEGA_REWARD_XP} XP)</span>
+        <button class="${isEq ? 'b' : 'g'} btn-xs" onclick="equipTitle('${jsEsc(st.boss.title)}')">${isEq ? '👑 Título Equipado' : '👑 Equipar « ' + esc(st.boss.title) + ' »'}</button>
+      </div>`;
+    }
+    if (!st.myContributed) {
+      return `<div class="ar-truce-pill">⚔️ Mega-Boss abatido! Regista 1 treino este mês para desbloquear o Baú da Liga (+${MEGA_REWARD_XP} XP + Título).</div>`;
+    }
+    return `<button class="ar-chest-btn" onclick="leagueClaimMegaBoss('${st.ym}')">🎁 BAÚ DA LIGA — Receber +${MEGA_REWARD_XP} XP &amp; « ${esc(st.boss.title)} »!</button>`;
+  }
+  if (st.enraged) {
+    return `<div class="ar-enrage-pill">🔥 FASE FINAL — Faltam só ${fx(st.hp)} HP para abater ${esc(st.boss.name.split(',')[0])}!</div>`;
+  }
+  return `<div class="t-xxs t-dim tc num">🎯 Meta congelada no dia 1: <b>${st.basePlayers} atletas</b>${st.pressurePct ? ` · Pressão +${st.pressurePct}%` : ''}${st.hpMult !== 1 ? ` · Ajuste ×${fm(st.hpMult)}` : ''} · Recompensa: <b class="t-gold">+${MEGA_REWARD_XP} XP &amp; « ${esc(st.boss.title)} »</b></div>`;
+}
+
+function renderMegaBossStageHTML(st) {
+  const hpPct = st.isPreSeason ? 100 : Math.min(100, (st.hp / Math.max(1, st.maxHP)) * 100);
+  const badgeTxt = st.isPreSeason ? '🔥 PRÉ-TEMPORADA' : `TIER ${st.tier} · ${st.boss.mes.toUpperCase()}`;
+  const daysTxt = st.isPreSeason ? '⏳ 01/01' : (st.daysLeft === 1 ? '⏳ Último dia' : `⏳ ${st.daysLeft}d`);
+  const hpTxt = st.isPreSeason
+    ? `🔒 BLOQUEADO · ARRANCA A 01/01/2027`
+    : st.dead
+      ? `0 / ${fx(st.maxHP)} HP <span class="ar-dead-tag">DERROTADO</span>`
+      : `${fx(st.hp)} / ${fx(st.maxHP)} HP${st.pressurePct > 0 ? ` <span class="ar-press-tag">+${st.pressurePct}%</span>` : ''}`;
+
+  return `<div id="mbStage" class="ar-boss-stage mb-stage ${st.isPreSeason ? 'mb-preseason' : ''} ${st.enraged ? 'ar-boss-enrage' : ''} ${st.dead ? 'ar-boss-dead' : ''}" style="--tier-col:${st.boss.col};--tier-glow:${st.boss.glow}">
+    <video id="mbVid" class="ar-boss-media" autoplay loop muted playsinline style="display:none"></video>
+    <img id="mbImg" class="ar-boss-media" alt="${esc(st.boss.name)}">
+    <canvas id="mbCanvas" class="ar-boss-canvas"></canvas>
+    <div id="mbChestWrap">${(!st.isPreSeason && st.dead) ? (st.claimed
+      ? `<button type="button" class="ar-chest-overlay ar-chest-opened" onclick="showMegaBossLootModal('${st.ym}')" title="Ver recompensa da Raid">${renderBossChestSVG(true)}</button>`
+      : (st.myContributed ? `<button type="button" class="ar-chest-overlay ar-chest-ready" onclick="leagueClaimMegaBoss('${st.ym}')" title="Abrir Baú da Liga">${renderBossChestSVG(false)}</button>` : '')
+    ) : ''}</div>
+    <div class="ar-boss-hud-top">
+      <div class="ar-boss-head">
+        <div id="mbName" class="ar-boss-name">${esc(st.boss.ico + ' ' + st.boss.name)}</div>
+        <div class="row shrink0" style="gap:5px">
+          <span id="mbDays" class="ar-days-badge ${st.dead ? 'hidden' : ''}">${daysTxt}</span>
+          <div id="mbBadge" class="ar-tier-badge">${badgeTxt}</div>
+        </div>
+      </div>
+      <div class="ar-hp-track">
+        <div id="mbHpFill" class="ar-hp-fill ${st.isPreSeason ? 'mb-hp-locked' : ''}" style="width:${hpPct}%"></div>
+        <div class="ar-hp-grid"></div>
+        <div id="mbHpTxt" class="ar-hp-txt">${hpTxt}</div>
+      </div>
+      <div id="mbOkSlot">${(!st.isPreSeason && st.dead && st.overkill > 0) ? `<div class="ar-ok-track mt1"><div class="ar-ok-fill" style="width:${st.overkillPct}%"></div><div class="ar-ok-txt">⚡ OVERKILL +${fx(st.overkill)} · Disputa pelo 👑 MVP continua!</div></div>` : ''}</div>
+    </div>
+    <div class="ar-boss-hud-bot">
+      <div id="mbTopSlot">${renderMegaBossTopDmgHTML(st)}</div>
+      <div id="mbActSlot">${renderMegaBossActionHTML(st)}</div>
+    </div>
+  </div>`;
+}
+
+function updateMegaBossDOM() {
+  const stage = $('#mbStage');
+  if (!stage) return false;
+  const st = computeMegaBossState(S());
+  stage.style.setProperty('--tier-col', st.boss.col);
+  stage.style.setProperty('--tier-glow', st.boss.glow);
+  stage.classList.toggle('mb-preseason', st.isPreSeason);
+  stage.classList.toggle('ar-boss-enrage', st.enraged);
+  stage.classList.toggle('ar-boss-dead', st.dead);
+  _mbDead = st.dead;
+  _mbEnraged = st.enraged;
+  const vid = $('#mbVid');
+  if (vid && vid.style.display !== 'none') {
+    if (st.dead) vid.pause();
+    else if (vid.paused) vid.play().catch(() => {});
+  }
+  const hpFill = $('#mbHpFill'), hpTxt = $('#mbHpTxt'), okSlot = $('#mbOkSlot'), topSlot = $('#mbTopSlot'), actSlot = $('#mbActSlot'), chestWrap = $('#mbChestWrap'), daysEl = $('#mbDays');
+  if (hpFill) {
+    hpFill.style.width = (st.isPreSeason ? 100 : Math.min(100, (st.hp / Math.max(1, st.maxHP)) * 100)) + '%';
+    hpFill.classList.toggle('mb-hp-locked', st.isPreSeason);
+  }
+  if (daysEl) {
+    daysEl.classList.toggle('hidden', st.dead);
+    daysEl.textContent = st.isPreSeason ? '⏳ 01/01' : (st.daysLeft === 1 ? '⏳ Último dia' : `⏳ ${st.daysLeft}d`);
+  }
+  if (hpTxt) {
+    hpTxt.innerHTML = st.isPreSeason
+      ? `🔒 BLOQUEADO · ARRANCA A 01/01/2027`
+      : st.dead
+        ? `0 / ${fx(st.maxHP)} HP <span class="ar-dead-tag">DERROTADO</span>`
+        : `${fx(st.hp)} / ${fx(st.maxHP)} HP${st.pressurePct > 0 ? ` <span class="ar-press-tag">+${st.pressurePct}%</span>` : ''}`;
+  }
+  if (okSlot) {
+    okSlot.innerHTML = (!st.isPreSeason && st.dead && st.overkill > 0)
+      ? `<div class="ar-ok-track mt1"><div class="ar-ok-fill" style="width:${st.overkillPct}%"></div><div class="ar-ok-txt">⚡ OVERKILL +${fx(st.overkill)} · Disputa pelo 👑 MVP continua!</div></div>`
+      : '';
+  }
+  if (topSlot) topSlot.innerHTML = renderMegaBossTopDmgHTML(st);
+  if (actSlot) actSlot.innerHTML = renderMegaBossActionHTML(st);
+  if (chestWrap) {
+    chestWrap.innerHTML = (!st.isPreSeason && st.dead) ? (st.claimed
+      ? `<button type="button" class="ar-chest-overlay ar-chest-opened" onclick="showMegaBossLootModal('${st.ym}')" title="Ver recompensa da Raid">${renderBossChestSVG(true)}</button>`
+      : (st.myContributed ? `<button type="button" class="ar-chest-overlay ar-chest-ready" onclick="leagueClaimMegaBoss('${st.ym}')" title="Abrir Baú da Liga">${renderBossChestSVG(false)}</button>` : '')
+    ) : '';
+  }
+  return true;
+}
+
+function showMegaBossLootModal(ym) {
+  const boss = getMegaBossByYM(ym);
+  const mb = LEAGUE.megaboss || emptyMegaBossState();
+  const tr = (mb.trophies && mb.trophies[ym]) || null;
+  const isEq = D.p.title === boss.title;
+  const old = $('#mbLootModal'); if (old) old.remove();
+  const o = document.createElement('div');
+  o.id = 'mbLootModal';
+  o.className = 'modal-bg';
+  o.setAttribute('role', 'dialog');
+  o.onclick = e => { if (e.target === o) o.remove(); };
+  o.innerHTML = `<div class="c modal-box loot-reveal-box" style="border-color:${boss.col};box-shadow:0 0 38px ${boss.glow}">
+    <div class="loot-reveal-ico">${boss.ico}</div>
+    <div class="t-xxs upper fw-b mt1" style="color:${boss.col}">Baú do Mega-Boss · ${esc(boss.mes)} ${ym.slice(0, 4)}</div>
+    <div class="loot-reveal-name" style="color:${boss.col}">« ${esc(boss.title)} »</div>
+    <div class="t-xs t-dim mt2">${esc(boss.name)} · Tier ${tr ? tr.tier : 1} derrotado pela Liga!</div>
+    <div class="subbox mt2 t-xs t-soft">⚡ <b>+${MEGA_REWARD_XP} XP</b> adicionados · 👑 Título exclusivo desbloqueado para sempre!${tr && tr.mvpName ? `<div class="t-xxs t-gold mt1">👑 MVP de Dano: <b>${esc(tr.mvpName)}</b> (${fx(tr.mvpDmg || 0)} dano)</div>` : ''}</div>
+    <button class="b btn-full mt2" onclick="equipTitle('${jsEsc(boss.title)}');document.getElementById('mbLootModal').remove()">${isEq ? '👑 Título Já Equipado' : '👑 Equipar « ' + esc(boss.title) + ' » Agora'}</button>
+    <button class="g btn-sm btn-full mt1" onclick="document.getElementById('mbLootModal').remove()">Fechar</button>
+  </div>`;
+  document.body.append(o);
+}
+
+let _claimingMB = false;
+async function leagueClaimMegaBoss(ym) {
+  if (_claimingMB) return;
+  const st = computeMegaBossState(S());
+  if (st.isPreSeason || ym !== st.ym) return toast('O Mega-Boss só conta a partir de Janeiro de 2027!');
+  if (!st.dead) return toast('O Mega-Boss ainda tem HP!');
+  if (!st.myContributed) return toast('Regista pelo menos 1 treino este mês para reclamar o Baú!');
+  if (st.claimed) return showMegaBossLootModal(ym);
+
+  _claimingMB = true;
+  const myS = getMySlug(), me = DUO.me || P.defaultName;
+  const claimKey = `${ym}_${myS}`;
+
+  D.px = (+D.px || 0) + MEGA_REWARD_XP;
+  D.mbTitles = D.mbTitles || {};
+  D.mbTitles[ym] = { title: st.boss.title, boss: st.boss.name, ico: st.boss.ico, bossNum: st.boss.num, ym, d: td() };
+  LEAGUE.megaboss = Object.assign(emptyMegaBossState(), LEAGUE.megaboss || {});
+  LEAGUE.megaboss.claims = LEAGUE.megaboss.claims || {};
+  LEAGUE.megaboss.claims[claimKey] = true;
+  saveLeagueCache();
+  save();
+  flushCloudNow();
+
+  const fbUrl = DUO.url || DEFAULT_FB_URL;
+  const base = `${fbUrl}/rooms/${LEAGUE_ROOM}`;
+  const revTs = Date.now();
+  try {
+    const patchBody = {};
+    patchBody[`megaboss/claims/${claimKey}`] = true;
+    let firstKill = false;
+    const remTr = await fbJson(`${base}/megaboss/trophies/${ym}.json`);
+    if (!remTr) {
+      firstKill = true;
+      const mvp = st.mvp || { name: me, dmg: st.myDmg };
+      const trophyObj = {
+        ym, bossNum: st.boss.num, boss: st.boss.name, ico: st.boss.ico, title: st.boss.title,
+        tier: st.tier, pressure: st.pressure, maxHP: st.maxHP, totalDmg: st.totalDmg,
+        mvpName: mvp.name, mvpDmg: mvp.dmg, finisher: me, d: td()
+      };
+      const nextTier = st.tier + 1;
+      const nextPressure = Math.round(((+LEAGUE.megaboss.pressure || 0) + MEGA_PRESSURE_WIN) * 100) / 100;
+      patchBody[`megaboss/trophies/${ym}`] = trophyObj;
+      patchBody[`megaboss/tiers/${st.boss.num}`] = nextTier;
+      patchBody['megaboss/pressure'] = nextPressure;
+      patchBody['megaboss/lastUpYm'] = ym;
+      LEAGUE.megaboss.trophies = LEAGUE.megaboss.trophies || {};
+      LEAGUE.megaboss.trophies[ym] = trophyObj;
+      LEAGUE.megaboss.tiers = LEAGUE.megaboss.tiers || {};
+      LEAGUE.megaboss.tiers[st.boss.num] = nextTier;
+      LEAGUE.megaboss.pressure = nextPressure;
+      LEAGUE.megaboss.lastUpYm = ym;
+
+      const evTxt = `🏆 MEGA-BOSS ABATIDO! ${me} abriu o Baú de ${st.boss.ico} ${st.boss.name} (MVP: ${mvp.name})! Todos os participantes já podem recolher +${MEGA_REWARD_XP} XP e o título « ${st.boss.title} »!`;
+      patchBody[`events/${revTs}`] = { type: 'megaboss', who: me, slug: myS, text: evTxt, d: td(), ts: revTs };
+      sendLeaguePush('🏆 MEGA-BOSS ABATIDO!', evTxt);
+    }
+    patchBody['meta/rev'] = revTs;
+    const pr = await fetch(`${base}.json`, {
+      method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(patchBody)
+    });
+    if (pr && pr.ok) _lgRev = revTs;
+    saveLeagueCache();
+    if (firstKill) toast(`🏆 Mega-Boss registado no Mural da Liga!`);
+  } catch (e) {}
+
+  _claimingMB = false;
+  if (typeof bgBurst === 'function') bgBurst(28, st.boss.col);
+  playLootFanfare();
+  updateMegaBossDOM();
+  const restBox = $('#leagueRestWrap');
+  if (restBox) restBox.innerHTML = vLeagueRestHTML();
+  renderBnav();
+  showMegaBossLootModal(ym);
+}
+
+function renderMegaBossMuralHTML(st) {
+  const list = st.trophiesList || [];
+  if (!list.length) return '';
+  return `<details class="c">
+    <summary class="row-between">
+      <b class="t-gold t-xs">🏛️ Mural de Mega-Bosses Abatidos (${list.length})</b>
+      <span class="feed-arrow" aria-hidden="true">▾</span>
+    </summary>
+    <div class="ar-trophy-grid mt2">
+      ${list.slice(0, 12).map(t => `<div class="ar-trophy-item">
+        <img class="ar-trophy-thumb shrink0" src="${sharedMedia('megaboss_' + (t.bossNum || 1) + '.jpg')}" onerror="this.onerror=null;this.src='${sharedMedia('megaboss_' + (t.bossNum || 1) + '.webp')}'" alt="">
+        <div class="f1 t-xs" style="min-width:0">
+          <div class="row-between">
+            <b class="trunc">${esc(t.boss)}</b>
+            <span class="t-xxs t-mut shrink0">${fd(t.d)}</span>
+          </div>
+          <div class="t-xxs t-gold">Tier ${t.tier || 1} · 👑 MVP: ${esc(t.mvpName || '—')} (${fx(t.mvpDmg || 0)})</div>
+          <div class="t-xxs t-soft mt1">🎖️ Título: « ${esc(t.title || '—')} »</div>
+        </div>
+      </div>`).join('')}
+    </div>
+  </details>`;
+}
+
+function vMegaBossTitlesCard() {
+  const entries = Object.values(D.mbTitles || {}).filter(x => x && x.title).sort((a, b) => (b.ym > a.ym ? 1 : -1));
+  if (!entries.length) return '';
+  return `<div class="c col">
+    <div class="row-between">
+      <b class="t-gold">🐉 Títulos de Mega-Bosses (${entries.length}/12)</b>
+      <span class="chip chip-warn">Liga de Amigos</span>
+    </div>
+    <div class="ach-grid">
+      ${entries.map(it => {
+        const isEq = D.p.title === it.title;
+        return `<div class="ach-card unlocked ach-lendaria">
+          <div class="row-between"><span class="t-lg">${it.ico || '🐉'}</span><span class="t-xxs t-mut">${esc(it.ym)}</span></div>
+          <div class="fw-b mt1">« ${esc(it.title)} »</div>
+          <div class="t-dim t-xxs mt1 trunc">${esc(it.boss || 'Mega-Boss')}</div>
+          <button class="${isEq ? 'b' : 'g'} btn-xs btn-full mt2" style="padding:3px 6px;font-size:10px" onclick="equipTitle('${jsEsc(it.title)}')">${isEq ? '👑 Equipado' : '🎖️ Equipar'}</button>
+        </div>`;
+      }).join('')}
+    </div>
+  </div>`;
+}
+
+async function adminSaveMegaBossCfg() {
+  if (!isAdminOwner()) return;
+  const fbUrl = DUO.url || DEFAULT_FB_URL;
+  if (!fbUrl) return toast('Firebase não configurado.');
+  const st = computeMegaBossState(S());
+  const bp = Math.max(MEGA_MIN_PLAYERS, Math.min(50, Math.round(pn($('#admMbPlayers')?.value || st.basePlayers))));
+  const mult = Math.max(0.4, Math.min(2.5, Math.round(pn($('#admMbMult')?.value || st.hpMult) * 100) / 100));
+  const prPct = Math.max(0, Math.min(200, Math.round(pn($('#admMbPress')?.value ?? st.pressurePct))));
+  const pressure = Math.round(prPct) / 100;
+  const maxHP = calcMegaBossMaxHP(bp, st.tier, pressure, mult);
+  const revTs = Date.now();
+  const cfg = { ym: st.ym, bossNum: st.boss.num, tier: st.tier, basePlayers: bp, pressure, hpMult: mult, maxHP, lockedAt: revTs };
+
+  const base = `${fbUrl}/rooms/${LEAGUE_ROOM}`;
+  try {
+    const patchBody = {};
+    patchBody[`megaboss/months/${st.ym}`] = cfg;
+    patchBody['megaboss/pressure'] = pressure;
+    patchBody['meta/rev'] = revTs;
+    const pr = await fetch(`${base}.json`, {
+      method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(patchBody)
+    });
+    if (!pr || !pr.ok) throw new Error('HTTP ' + (pr ? pr.status : 'erro'));
+    _lgRev = revTs;
+    LEAGUE.megaboss = Object.assign(emptyMegaBossState(), LEAGUE.megaboss || {});
+    LEAGUE.megaboss.months = LEAGUE.megaboss.months || {};
+    LEAGUE.megaboss.months[st.ym] = cfg;
+    LEAGUE.megaboss.pressure = pressure;
+    saveLeagueCache();
+    toast(`✅ Mega-Boss (${st.boss.mes}) atualizado: ${fx(maxHP)} HP!`);
+    R();
+  } catch (e) {
+    toast('⚠️ Erro ao atualizar Mega-Boss.');
+  }
+}
+
+function vLeagueRestHTML() {
   const rows = getLeagueRows();
   const maxVal = Math.max(1, ...rows.map(r => r[lgMetric] || 0));
   const medals = ['🥇', '🥈', '🥉'];
@@ -8583,10 +9224,32 @@ function vLeagueInner() {
     <button class="ar-taunt-btn" onclick="leagueSendCheer('climb')">👀 Estou a subir!</button>
   </div>
 
+  ${(() => {
+    const mbSt = computeMegaBossState(S());
+    const dmgList = !mbSt.isPreSeason && mbSt.contributors.length > 3 ? `<details class="c">
+      <summary class="row-between">
+        <b class="t-acc t-xs">⚔️ Dano Completo no Mega-Boss (${mbSt.contributors.length} atletas)</b>
+        <span class="feed-arrow" aria-hidden="true">▾</span>
+      </summary>
+      <div class="col-sm mt2">
+        ${mbSt.contributors.map((c, idx) => `<div class="hist-row">
+          <button type="button" class="lg-member-btn" onclick="openVisitHeroModal('league','${jsEsc(c.slug)}')">${idx + 1}. ${esc(c.name)}${c.isMe ? ' (Tu)' : ''} 👁️</button>
+          <span class="t-xs num"><b class="t-gold">${fx(c.dmg)} dano</b> <span class="t-xxs t-dim">(${c.tr} tr)</span></span>
+        </div>`).join('')}
+      </div>
+    </details>` : '';
+    return dmgList + renderMegaBossMuralHTML(mbSt);
+  })()}
+
   <div class="c col-sm">
     <b class="t-acc">🔔 Atividade da Liga</b>
     ${renderLeagueFeedHTML()}
   </div>`;
+}
+
+function vLeagueInner() {
+  const mbSt = computeMegaBossState(S());
+  return `${renderMegaBossStageHTML(mbSt)}<div id="leagueRestWrap" class="col">${vLeagueRestHTML()}</div>`;
 }
 
 function vLeague() {
@@ -8969,6 +9632,7 @@ function smartMergeObjects(rd, L) {
     races: mergedRaces,
     racesDel,
     mch: mergeMch(rd.mch, L.mch),
+    mbTitles: Object.assign({}, rd.mbTitles || {}, L.mbTitles || {}),
     cx: mergeCx(rd.cx, L.cx),
     exTypes: Object.assign({}, rd.exTypes || {}, L.exTypes || {}),
     u: mergeU(rd.u, L.u),
@@ -8980,13 +9644,14 @@ function replaceD(o, preserveEdit) {
   const prevRaceEdit = preserveEdit ? raceEditId : '';
   editIdx = -1; raceEditId = '';
   Object.keys(D).forEach(k => delete D[k]);
-  Object.assign(D, { p: {}, ss: [], ssDel: {}, wh: [], whDel: {}, cx: {}, exTypes: {}, u: {}, races: [], racesDel: [], mch: {} }, o);
+  Object.assign(D, { p: {}, ss: [], ssDel: {}, wh: [], whDel: {}, cx: {}, exTypes: {}, u: {}, races: [], racesDel: [], mch: {}, mbTitles: {} }, o);
   if (!D.exTypes || typeof D.exTypes !== 'object') D.exTypes = {};
   if (!Array.isArray(D.races)) D.races = [];
   if (!Array.isArray(D.racesDel)) D.racesDel = [];
   if (!D.ssDel || typeof D.ssDel !== 'object') D.ssDel = {};
   if (!D.whDel || typeof D.whDel !== 'object') D.whDel = {};
   if (!D.mch || typeof D.mch !== 'object') D.mch = {};
+  if (!D.mbTitles || typeof D.mbTitles !== 'object') D.mbTitles = {};
   if (D.p) { delete D.p.refKg; delete D.p.peakLc; }
   if (D.duo && D.duo.url) { if (D.duo.url === LEGACY_BAD_FB_URL) D.duo.url = DEFAULT_FB_URL; DUO = Object.assign(DUO, D.duo); localStorage.setItem(DUO_KEY, JSON.stringify(DUO)); }
   srt(); wInit();
@@ -9566,7 +10231,7 @@ function vBkHistHtml() {
 }
 
 const out = t => { $('#io').value = t; $('#io').select(); };
-const xj = () => out(JSON.stringify({ v: 11, p: D.p, ss: D.ss, ssDel: D.ssDel || {}, whDel: D.whDel || {}, races: D.races || [], racesDel: D.racesDel || [], mch: D.mch || {}, cx: D.cx, exTypes: D.exTypes || {}, plans: D.plans, pm: D.pm, px: D.px, wh: D.wh, duo: D.duo }));
+const xj = () => out(JSON.stringify({ v: 11, p: D.p, ss: D.ss, ssDel: D.ssDel || {}, whDel: D.whDel || {}, races: D.races || [], racesDel: D.racesDel || [], mch: D.mch || {}, mbTitles: D.mbTitles || {}, cx: D.cx, exTypes: D.exTypes || {}, plans: D.plans, pm: D.pm, px: D.px, wh: D.wh, duo: D.duo }));
 const xc = () => out('data;dia;exercicio;peso;reps\n' + D.ss.flatMap(s => s.ex.flatMap(e => e.s.map(([w, r]) => [s.d, s.day, e.n, fmKm(w), isTimeMinEx(e.n) ? fmtMin(r) : r].join(';')))).join('\n'));
 const cp = () => { const t = $('#io'); t.select(); try { navigator.clipboard.writeText(t.value).catch(() => document.execCommand('copy')); } catch (e) { document.execCommand('copy'); } toast('Copiado'); };
 const fl = i => { const r = new FileReader(); r.onload = () => imp(r.result); r.readAsText(i.files[0]); };
@@ -9587,6 +10252,7 @@ function imp(t) {
       if (Array.isArray(o.races)) D.races = mergeRaces(D.races, o.races, D.racesDel);
       if (Array.isArray(o.racesDel)) D.racesDel = [...new Set([...(D.racesDel || []), ...o.racesDel])];
       if (o.mch) D.mch = mergeMch(D.mch, o.mch);
+      if (o.mbTitles && typeof o.mbTitles === 'object') D.mbTitles = Object.assign({}, D.mbTitles || {}, o.mbTitles);
       if (o.p && !D.p.kg) D.p = o.p;
       if (o.whDel) D.whDel = mergeDelMap(D.whDel, o.whDel);
       if (o.wh) D.wh = mergeWh(D.wh, o.wh.map(x => Object.assign({}, x, { _ts: Math.max(+x._ts || 0, nowTs) })), {});
@@ -9930,7 +10596,7 @@ function getTourSlides() {
       title: 'Competição justa com toda a malta',
       bullets: [
         'O ranking semanal (Seg–Dom) mede <b>⚖️ Esforço Relativo (×)</b> — ajusta o teu volume e cardio ao teu peso corporal para que todos compitam de igual para igual.',
-        'Luta pelas <b>4 Coroas de Especialidade</b> (👑 MVP, 🏋️ Ferro, 🏃 Asfalto e 🔥 Chama) e reage aos treinos no Feed com <b>🔥 👏 💪</b>.',
+        'Todos os meses a Liga enfrenta um <b>🐉 Mega-Boss Mensal</b> em equipa (+500 XP e Título exclusivo ao derrotar), além das <b>4 Coroas</b> e reações <b>🔥 👏 💪</b>.',
         '<b>Toca no nome de qualquer amigo</b> na Liga para visitar o Herói dele e abre <b>⚔️ Frente a Frente</b> para comparar Nível, 1RM e Corrida lado a lado!'
       ],
       tip: '💡 Dica: podes alternar o ranking entre Esta Semana, Semana Passada e Este Mês, e filtrar por Esforço, XP, Km ou Treinos.'
@@ -10045,7 +10711,7 @@ function vHowItWorksCard() {
     ],
     [
       '🏆 Liga de Amigos (Esforço ×, Coroas e H2H)',
-      'A Liga funciona de <b>Segunda a Domingo</b> e mede <b>⚖️ Esforço Relativo (×)</b> — divide o volume e o cardio equivalente pelo teu peso corporal (com ajuste de equilíbrio entre Homem e Mulher), tornando a classificação justa para todos. No topo tens as <b>4 Coroas</b> (👑 MVP, 🏋️ Ferro, 🏃 Asfalto e 🔥 Chama). Toca em qualquer nome para <b>visitar o Herói</b> do amigo e muda para o separador <b>⚔️ Frente a Frente</b> para comparar estatísticas lado a lado. No Feed podes reagir com <b>🔥 👏 💪</b>.'
+      'A Liga funciona de <b>Segunda a Domingo</b> e mede <b>⚖️ Esforço Relativo (×)</b> — divide o volume e o cardio equivalente pelo teu peso corporal (com ajuste de equilíbrio entre Homem e Mulher), tornando a classificação justa para todos.<br><b>🐉 Mega-Boss Mensal:</b> todos os meses todos os atletas somam dano contra um Mega-Boss épico (HP congelado no dia 1 consoante os atletas ativos + escalada progressiva). Quem treinar nesse mês pode abrir o <b>Baú da Liga</b> (+500 XP e Título exclusivo) e disputar o <b>👑 MVP de Dano</b>.<br>No topo tens as <b>4 Coroas</b>, podes tocar em qualquer nome para <b>visitar o Herói</b> / abrir <b>⚔️ Frente a Frente</b> e reagir no Feed com <b>🔥 👏 💪</b>.'
     ],
     [
       '💞 Arena de Casal (Boss, Cabo de Guerra & Baú)',
@@ -10261,6 +10927,24 @@ function vAdminLeagueMgr() {
         </div>`).join('')}
       </div>
     </details>` : ''}
+    ${(() => {
+      const mbSt = computeMegaBossState(S());
+      return `<details class="pt2">
+        <summary class="t-xs t-gold fw-b">🐉 Controlo do Mega-Boss Mensal (${esc(mbSt.boss.mes)}) ▾</summary>
+        <div class="col-sm mt2">
+          <div class="subbox t-xxs t-dim num">
+            <b>${esc(mbSt.boss.ico + ' ' + mbSt.boss.name)}</b><br>
+            Estado: <b>${mbSt.isPreSeason ? '🔥 Pré-Temporada (bloqueado até 01/01)' : mbSt.dead ? '💀 Derrotado' : '⚔️ Ativo'}</b> · Tier ${mbSt.tier} · HP Alvo: <b class="t-acc">${fx(mbSt.maxHP)}</b>
+          </div>
+          <div class="g3 mt1">
+            <label class="t-xxs t-dim">Atletas base<input id="admMbPlayers" class="i i-sm mt1" inputmode="numeric" value="${mbSt.basePlayers}"></label>
+            <label class="t-xxs t-dim">Ajuste HP (×)<input id="admMbMult" class="i i-sm mt1" inputmode="decimal" value="${fm(mbSt.hpMult)}"></label>
+            <label class="t-xxs t-dim">Pressão (%)<input id="admMbPress" class="i i-sm mt1" inputmode="numeric" value="${mbSt.pressurePct}"></label>
+          </div>
+          <button class="b btn-xs btn-full mt1" onclick="adminSaveMegaBossCfg()">💾 Atualizar HP do Mega-Boss</button>
+        </div>
+      </details>`;
+    })()}
   </div>`;
 }
 
