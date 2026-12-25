@@ -1,5 +1,5 @@
 /* ==========================================================================
-   GYM RPG v8.9 — Unified Design System (João & Midina)
+   GYM RPG v9.1 — Unified Design System (João & Midina)
    Partilhado entre os dois repositórios · Tema controlado por [data-theme]
    ========================================================================== */
 
@@ -2954,4 +2954,146 @@ details.c summary::-webkit-details-marker { display: none; }
   border-radius: 8px;
   background: rgba(255, 255, 255, 0.03);
   border-left: 2px solid var(--accent);
+}
+
+
+/* ===== v9.1: FRENTE A FRENTE (H2H), COROAS DA LIGA & REAÇÕES NO FEED ===== */
+.h2h-score-card {
+  background: linear-gradient(135deg, rgba(var(--accent-rgb), 0.11), rgba(255, 209, 102, 0.08));
+  border: 1px solid rgba(255, 209, 102, 0.42);
+  border-radius: 14px;
+  padding: 10px 12px;
+}
+
+.h2h-score-num {
+  font-size: 22px;
+  font-weight: 800;
+  letter-spacing: 1px;
+  flex-shrink: 0;
+  padding: 0 8px;
+}
+
+.h2h-row {
+  background: var(--bg-surface-2);
+  border: 1px solid var(--border);
+  border-radius: 11px;
+  padding: 8px 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.h2h-bar-track {
+  position: relative;
+  height: 7px;
+  border-radius: 999px;
+  overflow: hidden;
+  background: var(--h2h-r, #38bdf8);
+}
+
+.h2h-bar-l {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  background: var(--h2h-l, #39ff88);
+  transition: width 0.45s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.h2h-bar-mid {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 50%;
+  width: 2px;
+  margin-left: -1px;
+  background: rgba(0, 0, 0, 0.55);
+}
+
+.lg-crowns-grid {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 7px;
+  margin-top: 4px;
+}
+
+.lg-crown-card {
+  text-align: left;
+  font-family: inherit;
+  color: var(--text);
+  background: var(--bg-surface-2);
+  border: 1px solid rgba(255, 209, 102, 0.28);
+  border-radius: 11px;
+  padding: 8px 9px;
+  cursor: pointer;
+  transition: border-color 0.15s ease, transform 0.12s ease;
+}
+
+.lg-crown-card:hover {
+  border-color: rgba(255, 209, 102, 0.65);
+}
+
+.lg-crown-card:active {
+  transform: scale(0.98);
+}
+
+.lg-crown-card.me {
+  border-color: var(--border-hi);
+  background: rgba(var(--accent-rgb), 0.10);
+}
+
+.lg-crown-card.empty {
+  opacity: 0.55;
+  cursor: default;
+  border-color: var(--border);
+}
+
+.feed-wk-wrap,
+.feed-text-wrap {
+  border-top: 1px solid var(--border);
+  padding: 7px 0;
+}
+
+.feed-wk-wrap:first-child,
+.feed-text-wrap:first-child {
+  border-top: none;
+  padding-top: 2px;
+}
+
+.feed-wk-wrap .feed-wk {
+  border-top: none;
+  padding: 0;
+}
+
+.feed-rx-row {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  margin-top: 6px;
+}
+
+.feed-rx-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 3px 8px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: rgba(255, 255, 255, 0.04);
+  color: var(--text-dim);
+  font-family: inherit;
+  font-size: 11px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: border-color 0.15s ease, background 0.15s ease, transform 0.1s ease;
+}
+
+.feed-rx-btn:active {
+  transform: scale(0.94);
+}
+
+.feed-rx-btn.on {
+  border-color: var(--border-hi);
+  background: rgba(var(--accent-rgb), 0.16);
+  color: var(--accent-soft);
 }

@@ -1,5 +1,5 @@
 /* ==========================================================================
-   GYM RPG v9.0 — Motor Partilhado (João, Midina & Liga de Amigos)
+   GYM RPG v9.1 — Motor Partilhado (João, Midina & Liga de Amigos)
    Lê toda a configuração específica a partir de window.PROFILE (config.js)
    ========================================================================== */
 'use strict';
@@ -18,15 +18,15 @@ const sharedMedia = f => MEDIA_BASE + f;
 const IC = ['🛡️', '🦵', '⚓', '🔥'];
 const LG = P.legacyDays || {};
 const EMB = 'embutido';
-const APP_VER = 'v9.0';
+const APP_VER = 'v9.1';
 const APP_CHANGELOG = {
   ver: APP_VER,
   date: '24/12/2026',
   title: 'Novidades da Atualização',
   items: [
-    '⚡ Arranque & Navegação Turbo: abertura instantânea da cache, fontes sem bloqueio e cálculos de treino otimizados em O(1).',
-    '🎬 Avatares & Vídeos Instantâneos: cache persistente de vídeos MP4 + pré-carregamento em RAM para abrir Herói, Arena e Visitar Herói sem esperas.',
-    '📋 Histórico paginado e animações de fundo em pausa inteligente durante modais para máxima fluidez no telemóvel.'
+    '🚀 Firebase Ultra-Leve: a Arena e a Liga deixaram de descarregar backups em cada ciclo, usam porteiro de 13 bytes (rev), escrita em lote (PATCH) e cache instantânea da Liga.',
+    '⚔️ Frente a Frente (Head-to-Head): ao visitar o Herói de um amigo ou parceiro, toca em « ⚔️ Frente a Frente » para comparar Nível, Streak, 1RM e Corrida lado a lado.',
+    '👑 Coroas da Liga & Reações no Feed: coroas semanais por especialidade (MVP, Ferro, Asfalto e Chama) + reações rápidas (🔥 👏 💪) nos treinos do Casal e da Liga.'
   ]
 };
 
@@ -2038,7 +2038,151 @@ function buildHeroSnapshot(sObj) {
   };
 }
 
-let _visitFace = 'video';
+let _visitFace = 'video', _visitTab = 'profile';
+
+function setVisitTab(tab) {
+  _visitTab = tab === 'h2h' ? 'h2h' : 'profile';
+  const profEl = $('#visitProfileBody'), h2hEl = $('#visitH2HBody');
+  const bP = $('#vTabProf'), bH = $('#vTabH2H');
+  if (profEl) profEl.classList.toggle('hidden', _visitTab !== 'profile');
+  if (h2hEl) h2hEl.classList.toggle('hidden', _visitTab !== 'h2h');
+  if (bP) bP.classList.toggle('on', _visitTab === 'profile');
+  if (bH) bH.classList.toggle('on', _visitTab === 'h2h');
+  const v = $('#vHeroV');
+  if (v) {
+    if (_visitTab === 'h2h') v.pause();
+    else if (_visitFace === 'video' && v.dataset.hasvid === '1') v.play().catch(() => {});
+  }
+}
+
+function renderVisitH2HHTML(pData, avInfo, s) {
+  const myName = DUO.me || P.defaultName;
+  const peerName = pData.name || getPeerFallbackName();
+  const meCol = P.isMidina ? '#38bdf8' : '#39ff88';
+  const rvCol = avInfo.accentHex || (P.isMidina ? '#39ff88' : '#38bdf8');
+  const curWk = wkn(dnum(td()));
+  const nowD = new Date();
+  const curYr = String(nowD.getFullYear());
+  const curYM = `${curYr}-${String(nowD.getMonth() + 1).padStart(2, '0')}`;
+  const mNome = (MES[nowD.getMonth()] || 'Mês').slice(0, 3);
+
+  const myLg = getMyLeagueStats(s);
+  const myRun = getRunStatsSnapshot();
+  const myCards = getHeroShowcaseCards(s);
+  const pRun = pData.runSnap || null;
+  const wkOn = +pData.wk === curWk;
+
+  const pLv = Math.max(1, +pData.lv || 1);
+  const pStk = +pData.stk || 0;
+  const pRel = wkOn ? (+pData.wkRel || +pData.rel || 0) : 0;
+  const pTr = pData.totTr != null ? +pData.totTr : null;
+  const pVolT = pData.totVol != null ? (+pData.totVol / 1000) : null;
+  const pMoKm = pRun ? (pRun.ym === curYM ? (+pRun.mKm || 0) : 0) : null;
+  const pYrKm = pRun ? (pRun.yr === curYr ? (+pRun.yKm || 0) : 0) : null;
+
+  const rows = [
+    { ico: '⚡', lbl: 'Nível', me: s.lv, rv: pLv, fmt: v => 'Nv ' + v, unit: 'níveis', closeGap: true },
+    { ico: '🔥', lbl: 'Streak Atual', me: s.stk, rv: pStk, fmt: v => v + 'd', unit: 'dias', closeGap: true },
+    { ico: '⚖️', lbl: 'Esforço (Semana)', me: myLg.cur.rel, rv: pRel, fmt: v => fm(v) + '×', unit: '× esforço', closeGap: true }
+  ];
+
+  if (pTr != null) {
+    rows.push({ ico: '🏋️', lbl: 'Treinos Totais', me: s.n, rv: pTr, fmt: v => fx(v), unit: 'treinos', closeGap: true });
+  }
+  if (pVolT != null) {
+    const myVolT = Math.round((s.vol / 1000) * 10) / 10;
+    const rvVolT = Math.round(pVolT * 10) / 10;
+    rows.push({ ico: '🪨', lbl: 'Volume Total', me: myVolT, rv: rvVolT, fmt: v => fm(v) + ' t', unit: 't', closeGap: false });
+  }
+  if (pMoKm != null) {
+    rows.push({ ico: '🏃', lbl: `Corrida (${mNome})`, me: myRun.mKm, rv: pMoKm, fmt: v => fm(v) + ' km', unit: 'km', closeGap: true });
+  }
+  if (pYrKm != null) {
+    rows.push({ ico: '🛣️', lbl: `Corrida (${curYr})`, me: myRun.yKm, rv: pYrKm, fmt: v => fm(v) + ' km', unit: 'km', closeGap: true });
+  }
+
+  const pLifts = Array.isArray(pData.heroLifts) ? pData.heroLifts : [];
+  const usedLifts = new Set();
+  pLifts.forEach((pl, idx) => {
+    if (!pl || !pl.n) return;
+    const pKey = mk(pl.n) || nz(pl.n);
+    if (usedLifts.has(pKey)) return;
+    const myMatch = myCards.find(c => (mk(c.name) && mk(c.name) === mk(pl.n)) || nz(c.name) === nz(pl.n));
+    const myVal = myMatch ? (+myMatch.rm || 0) : computeEx1RM(pl.n, s);
+    const rvVal = +pl.rm || 0;
+    if (myVal > 0 || rvVal > 0) {
+      usedLifts.add(pKey);
+      rows.push({
+        ico: IC[idx % IC.length],
+        lbl: pl.n + ' (1RM)',
+        me: Math.round(myVal * 10) / 10,
+        rv: Math.round(rvVal * 10) / 10,
+        fmt: v => v > 0 ? fm(v) + ' kg' : '—',
+        unit: 'kg',
+        closeGap: true
+      });
+    }
+  });
+
+  let myWins = 0, rvWins = 0, ties = 0;
+  let closestLoss = null;
+  rows.forEach(r => {
+    const diff = r.me - r.rv;
+    if (Math.abs(diff) < 0.05) { r.res = 'tie'; ties++; }
+    else if (diff > 0) { r.res = 'me'; myWins++; }
+    else {
+      r.res = 'rv'; rvWins++;
+      const gap = Math.round((r.rv - r.me) * 10) / 10;
+      const ratio = r.rv > 0 ? (gap / r.rv) : 1;
+      if (r.closeGap && r.rv > 0 && (!closestLoss || ratio < closestLoss.ratio)) {
+        closestLoss = { lbl: r.lbl, gap, unit: r.unit, ratio };
+      }
+    }
+  });
+
+  const leadTxt = myWins > rvWins
+    ? `👑 Estás na frente (${myWins}–${rvWins})!`
+    : rvWins > myWins
+      ? `⚔️ ${esc(peerName)} lidera (${rvWins}–${myWins})`
+      : `🤝 Empate técnico (${myWins}–${rvWins})!`;
+
+  const tipTxt = closestLoss
+    ? `🎯 Alvo mais próximo: faltam só <b>${fm(closestLoss.gap)} ${esc(closestLoss.unit)}</b> em <b>${esc(closestLoss.lbl)}</b> para ultrapassares ${esc(peerName)}!`
+    : (myWins > 0 && rvWins === 0)
+      ? `🏆 Dominas todas as categorias comparadas contra ${esc(peerName)}!`
+      : `⚡ Continua a treinar para abrir vantagem no frente a frente!`;
+
+  return `<div class="col">
+    <div class="h2h-score-card">
+      <div class="row-between">
+        <span class="t-xs fw-b trunc" style="color:${meCol}">${esc(myName)} (Tu)</span>
+        <span class="h2h-score-num hud-font num"><span style="color:${meCol}">${myWins}</span> <span class="t-dim">–</span> <span style="color:${rvCol}">${rvWins}</span></span>
+        <span class="t-xs fw-b trunc tr" style="color:${rvCol}">${esc(peerName)}</span>
+      </div>
+      <div class="t-xxs tc t-gold fw-b mt1">${leadTxt}${ties ? ` · ${ties} ${ties === 1 ? 'empate' : 'empates'}` : ''}</div>
+    </div>
+
+    <div class="col-sm">
+      ${rows.map(r => {
+        const tot = Math.max(0.01, (r.me || 0) + (r.rv || 0));
+        const mePct = (r.me === 0 && r.rv === 0) ? 50 : Math.min(92, Math.max(8, Math.round((r.me / tot) * 100)));
+        return `<div class="h2h-row">
+          <div class="row-between t-xs">
+            <span class="num fw-b ${r.res === 'me' ? '' : 't-dim'}" style="${r.res === 'me' ? `color:${meCol}` : ''}">${r.res === 'me' ? '👑 ' : ''}${r.fmt(r.me)}</span>
+            <span class="t-xxs upper t-dim fw-b tc trunc">${r.ico} ${esc(r.lbl)}</span>
+            <span class="num fw-b ${r.res === 'rv' ? '' : 't-dim'}" style="${r.res === 'rv' ? `color:${rvCol}` : ''}">${r.fmt(r.rv)}${r.res === 'rv' ? ' 👑' : ''}</span>
+          </div>
+          <div class="h2h-bar-track" style="--h2h-l:${meCol};--h2h-r:${rvCol}">
+            <div class="h2h-bar-l" style="width:${mePct}%"></div>
+            <div class="h2h-bar-mid"></div>
+          </div>
+        </div>`;
+      }).join('')}
+    </div>
+
+    <div class="subbox t-xs t-soft tc" style="border-color:rgba(255,209,102,0.38)">${tipTxt}</div>
+  </div>`;
+}
 
 function setVisitFace(mode) {
   const v = $('#vHeroV'), elF = $('#vHeroF'), elB = $('#vHeroB');
@@ -2136,6 +2280,7 @@ function openVisitHeroModal(source, key) {
   const vidCls = `hero-layer av ${avInfo.blue ? 'av-blue' : ''}`;
 
   closeVisitHeroModal();
+  _visitTab = 'profile';
   const o = document.createElement('div');
   o.id = 'visitHeroModal';
   o.className = 'modal-bg';
@@ -2151,6 +2296,12 @@ function openVisitHeroModal(source, key) {
       <button class="g btn-xs btn-sq shrink0" onclick="closeVisitHeroModal()">✕</button>
     </div>
 
+    ${!isMe ? `<div class="subtabs">
+      <button id="vTabProf" class="subtab on" onclick="setVisitTab('profile')">👤 Perfil</button>
+      <button id="vTabH2H" class="subtab" onclick="setVisitTab('h2h')">⚔️ Frente a Frente</button>
+    </div>` : ''}
+
+    <div id="visitProfileBody" class="col">
     <div class="visit-hero-stage" style="background:${avInfo.isF ? '#0d1b2a' : '#14251d'};--aura-glow:rgba(${glowRgb},.55);--aura-bot:rgba(${glowRgb},.32);border-color:rgba(${glowRgb},.48)">
       <div class="hero-hud-top">
         <div class="hero-hud-pill tl" style="border-color:rgba(${glowRgb},.42)">
@@ -2270,6 +2421,9 @@ function openVisitHeroModal(source, key) {
       <span class="t-dim">Esta semana:</span>
       <span><b>${wkTr}</b> tr · <b>${fm(wkKm)}</b> km · <b class="t-gold">${fm(wkRel)}×</b></span>
     </div>
+    </div>
+
+    ${!isMe ? `<div id="visitH2HBody" class="hidden">${renderVisitH2HHTML(pData, avInfo, s)}</div>` : ''}
 
     <button class="b btn-sm btn-full" onclick="closeVisitHeroModal()">Fechar</button>
   </div>`;
@@ -4199,6 +4353,7 @@ async function raceSave() {
             partnerPushScheduled: !!rObj.partnerPushScheduled, ts: Date.now()
           })
         });
+        bumpRoomRev(`${DUO.url}/rooms/${DUO.room}`);
         if (!isEdit) {
           sendPartnerPush('📅 Nova Prova Agendada!', `🏅 ${DUO.me} agendou "${rObj.name}" (${fm(rObj.km)} km · ${fd(rObj.d)}) para os dois!`);
         }
@@ -5307,12 +5462,50 @@ if (!DUO.seasonRewards || typeof DUO.seasonRewards !== 'object') DUO.seasonRewar
 if (DUO.room) arenaTab = 'couple';
 
 const LEAGUE_KEY = P.duoKey + '_league';
-let LEAGUE = { enabled: true, players: {}, hist: {}, feed: [], seenTs: 0, lastTs: 0, _lastAutoPush: 0 };
+let LEAGUE = { enabled: true, players: {}, hist: {}, feed: [], seenTs: 0, lastTs: 0, _lastAutoPush: 0, _rev: 0 };
 try { LEAGUE = Object.assign(LEAGUE, JSON.parse(localStorage.getItem(LEAGUE_KEY) || '{}')); } catch (e) {}
 if (!LEAGUE.seenTs) LEAGUE.seenTs = LEAGUE.lastTs || Date.now();
 if (!LEAGUE.players || typeof LEAGUE.players !== 'object') LEAGUE.players = {};
 if (!LEAGUE.hist || typeof LEAGUE.hist !== 'object') LEAGUE.hist = {};
 if (!Array.isArray(LEAGUE.feed)) LEAGUE.feed = [];
+
+let _duoRev = 0, _duoLastFullTs = 0, _duoLastCheckTs = 0;
+let _lgRev = +LEAGUE._rev || 0, _lgLastFullTs = 0, _lgLastCheckTs = 0;
+
+function fbSafeKey(s) {
+  return String(s || '').replace(/[.#$\[\]\/]/g, '').trim() || 'atleta';
+}
+function fbJson(url) {
+  return fetch(url).then(r => (r && r.ok ? r.json() : null)).catch(() => null);
+}
+function bumpRoomRev(base, ts) {
+  if (!base) return;
+  const v = ts || Date.now();
+  fetch(`${base}/meta/rev.json`, {
+    method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(v)
+  }).catch(() => {});
+}
+function saveLeagueCache() {
+  try {
+    const curWk = wkn(dnum(td()));
+    const compactHist = {};
+    if (LEAGUE.hist && LEAGUE.hist[curWk]) compactHist[curWk] = LEAGUE.hist[curWk];
+    if (LEAGUE.hist && LEAGUE.hist[curWk - 1]) compactHist[curWk - 1] = LEAGUE.hist[curWk - 1];
+    localStorage.setItem(LEAGUE_KEY, JSON.stringify({
+      enabled: LEAGUE.enabled,
+      seenTs: LEAGUE.seenTs,
+      lastTs: LEAGUE.lastTs,
+      _rev: _lgRev,
+      players: LEAGUE.players || {},
+      hist: compactHist,
+      feed: (LEAGUE.feed || []).slice(0, 20)
+    }));
+  } catch (e) {
+    try {
+      localStorage.setItem(LEAGUE_KEY, JSON.stringify({ enabled: LEAGUE.enabled, seenTs: LEAGUE.seenTs, lastTs: LEAGUE.lastTs, _rev: _lgRev }));
+    } catch (e2) {}
+  }
+}
 
 function getFriendProfile() {
   if (!P.isFriendsApp) return null;
@@ -5479,6 +5672,7 @@ async function duoAddLoot() {
       method: 'PUT', headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(lootPoolToMap(nextPool))
     });
+    bumpRoomRev(base);
     const rar = LOOT_RARITY[rarity];
     sendPartnerPush('🤫 Baú de Recompensas', `🎁 ${DUO.me} escondeu uma nova recompensa (${rar.label}) no Baú dos Bosses!`);
   } catch (e) {}
@@ -5499,6 +5693,7 @@ async function duoDelLoot(id) {
       method: 'PUT', headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(lootPoolToMap(nextPool))
     });
+    bumpRoomRev(`${DUO.url}/rooms/${DUO.room}`);
   } catch (e) {}
   toast('Recompensa removida do Baú');
   R();
@@ -5516,6 +5711,7 @@ async function duoResetLootDefaults() {
       method: 'PUT', headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(lootPoolToMap(merged))
     });
+    bumpRoomRev(`${DUO.url}/rooms/${DUO.room}`);
   } catch (e) {}
   toast('🎁 Prémios base garantidos no Baú!');
   R();
@@ -5534,6 +5730,7 @@ async function duoToggleLootUsed(wk) {
         method: 'PUT', headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(nextUsed)
       });
+      bumpRoomRev(`${DUO.url}/rooms/${DUO.room}`);
     } catch (e) {}
   }
   toast(nextUsed ? `✅ "${t.loot.name}" marcado como usufruído!` : `🎟️ "${t.loot.name}" reposto como por usufruir`);
@@ -5671,6 +5868,7 @@ async function tugVoidDecline(wk) {
   renderBnav();
   try {
     await fetch(`${DUO.url}/rooms/${DUO.room}/tugVoid/${wk}.json`, { method: 'DELETE' });
+    bumpRoomRev(`${DUO.url}/rooms/${DUO.room}`);
     if (!wasMine) {
       await duoPushWorkout(null, null, S(), {
         type: 'tugvoid', who: me,
@@ -5749,6 +5947,7 @@ async function tugVoidCancelReactivate(wk) {
     await fetch(`${DUO.url}/rooms/${DUO.room}/tugVoid/${wk}.json`, {
       method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(obj)
     });
+    bumpRoomRev(`${DUO.url}/rooms/${DUO.room}`);
   } catch (e) {}
   toast('Pausa mantida para esta semana.');
   duoPoll(true);
@@ -5887,6 +6086,7 @@ async function saveSeasonReward(seasonKey) {
       method: 'PUT', headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(DUO.seasonRewards[seasonKey])
     });
+    bumpRoomRev(`${DUO.url}/rooms/${DUO.room}`);
     sendPartnerPush('🏆 Prémio de Temporada!', `🎉 ${DUO.me} definiu o prémio da temporada: "${txt}"`);
   } catch (e) {}
   toast('🏆 Prémio da temporada guardado!');
@@ -6025,6 +6225,7 @@ function pingTrainingPresence(force) {
     method: 'PUT', headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ who: me, day, ts: now })
   }).catch(() => {});
+  bumpRoomRev(`${DUO.url}/rooms/${DUO.room}`, now);
 }
 
 function clearTrainingPresence() {
@@ -6032,6 +6233,7 @@ function clearTrainingPresence() {
   if (!hasCoupleRoom()) return;
   const me = DUO.me || P.defaultName;
   fetch(`${DUO.url}/rooms/${DUO.room}/presence/${encodeURIComponent(me)}.json`, { method: 'DELETE' }).catch(() => {});
+  bumpRoomRev(`${DUO.url}/rooms/${DUO.room}`);
 }
 
 function getPartnerPresence() {
@@ -6218,20 +6420,23 @@ function sendPartnerPush(title, body) {
   }).catch(() => {});
 }
 
+function sendUserPush(toSlug, title, body) {
+  if (!PUSH_WORKER_URL || !body || !toSlug || toSlug === myPushId()) return;
+  const baseOrigin = location.origin;
+  const targetUrl = toSlug === 'joao' ? (baseOrigin + '/GYM-RPG/')
+    : toSlug === 'midina' ? (baseOrigin + '/GYM-RPG-Lov/')
+    : (baseOrigin + '/GYM-RPG-Amigos/');
+  fetch(PUSH_WORKER_URL, {
+    method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ to: toSlug, title: title || 'GYM RPG · Liga de Amigos', body, url: targetUrl })
+  }).catch(() => {});
+}
+
 function sendLeaguePush(title, body) {
   if (!PUSH_WORKER_URL || !body) return;
   const myId = myPushId();
-  const baseOrigin = location.origin;
   const targets = Object.keys(LEAGUE.players || {}).filter(sl => sl && sl !== myId);
-  targets.forEach(to => {
-    const targetUrl = to === 'joao' ? (baseOrigin + '/GYM-RPG/')
-      : to === 'midina' ? (baseOrigin + '/GYM-RPG-Lov/')
-      : (baseOrigin + '/GYM-RPG-Amigos/');
-    fetch(PUSH_WORKER_URL, {
-      method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ to, title: title || 'GYM RPG · Liga de Amigos', body, url: targetUrl })
-    }).catch(() => {});
-  });
+  targets.forEach(to => sendUserPush(to, title || 'GYM RPG · Liga de Amigos', body));
 }
 
 function fmtEvDet(vol, km, min, withIcon) {
@@ -6280,6 +6485,7 @@ async function duoUpdateEditedWorkout(ns, g, s1, oldS) {
       method: 'PUT', headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(updatedEv)
     });
+    bumpRoomRev(base);
     DUO.feed = (DUO.feed || []).map(e => (e && +e.ts === +match.ts) ? updatedEv : e);
   } catch (e) {}
 }
@@ -6302,6 +6508,7 @@ async function duoDeleteWorkoutEvent(rem) {
     );
     if (!match || !match.ts) return;
     await fetch(`${base}/events/${match.ts}.json`, { method: 'DELETE' });
+    bumpRoomRev(base);
     DUO.feed = (DUO.feed || []).filter(e => !(e && +e.ts === +match.ts));
   } catch (e) {}
 }
@@ -6328,10 +6535,16 @@ async function duoPushWorkout(ns, g, s1, customEv, isRaceActivity) {
 
   try {
     const base = `${DUO.url}/rooms/${DUO.room}`;
-    await fetch(`${base}/players/${encodeURIComponent(DUO.me)}.json`, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) });
-    await fetch(`${base}/history/${st.wk}/${encodeURIComponent(DUO.me)}.json`, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ rel: st.rel, xp: st.wkXP, vol: st.wkVol, km: st.wkKm, trades: st.wkAllTrades }) });
+    const meKey = fbSafeKey(DUO.me);
+    const revTs = Date.now();
+    const patchBody = {};
+    patchBody[`players/${meKey}`] = payload;
+    patchBody[`history/${st.wk}/${meKey}`] = { rel: st.rel, xp: st.wkXP, vol: st.wkVol, km: st.wkKm, trades: st.wkAllTrades };
+    patchBody['meta/rev'] = revTs;
+    if (ev) patchBody[`events/${ev.ts}`] = ev;
+    const pr = await fetch(`${base}.json`, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(patchBody) });
+    if (pr && pr.ok) _duoRev = revTs;
     if (ev) {
-      await fetch(`${base}/events/${ev.ts}.json`, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(ev) });
       let pushTxt = '';
       if (ev.type === 'taunt' || ev.type === 'boss' || ev.type === 'tugvoid' || ev.type === 'race' || ev.type === 'buff') pushTxt = ev.text;
       else if (ev.type === 'workout') {
@@ -6669,12 +6882,74 @@ function getFeedWorkoutExercises(e) {
   return null;
 }
 
+const FEED_RX = [['fire', '🔥'], ['clap', '👏'], ['flex', '💪']];
+
+function renderFeedRxHTML(scope, e) {
+  if (!e || !e.ts) return '';
+  const myKey = scope === 'league' ? getMySlug() : fbSafeKey(DUO.me || P.defaultName);
+  const rx = (e.rx && typeof e.rx === 'object') ? e.rx : {};
+  return `<div class="feed-rx-row">${FEED_RX.map(([k, ico]) => {
+    const map = (rx[k] && typeof rx[k] === 'object') ? rx[k] : {};
+    const names = Object.values(map).filter(Boolean);
+    const cnt = names.length;
+    const on = !!map[myKey];
+    const tip = cnt ? names.join(', ') : `Reagir com ${ico}`;
+    return `<button type="button" class="feed-rx-btn ${on ? 'on' : ''}" title="${esc(tip)}" onclick="event.stopPropagation();toggleFeedReaction('${scope}',${+e.ts},'${k}')">${ico}${cnt ? ` <span class="num">${cnt}</span>` : ''}</button>`;
+  }).join('')}</div>`;
+}
+
+function toggleFeedReaction(scope, evTs, rxKey) {
+  const isLg = scope === 'league';
+  const fbUrl = DUO.url || DEFAULT_FB_URL;
+  if (!fbUrl) return;
+  const list = isLg ? (LEAGUE.feed || []) : (DUO.feed || []);
+  const ev = list.find(x => x && +x.ts === +evTs);
+  if (!ev) return;
+
+  const myName = DUO.me || P.defaultName;
+  const myKey = isLg ? getMySlug() : fbSafeKey(myName);
+  ev.rx = (ev.rx && typeof ev.rx === 'object') ? ev.rx : {};
+  ev.rx[rxKey] = (ev.rx[rxKey] && typeof ev.rx[rxKey] === 'object') ? ev.rx[rxKey] : {};
+  const adding = !ev.rx[rxKey][myKey];
+
+  if (adding) ev.rx[rxKey][myKey] = myName;
+  else delete ev.rx[rxKey][myKey];
+
+  if (isLg) {
+    saveLeagueCache();
+    const box = $('#leagueViewWrap');
+    if (box) box.innerHTML = vLeagueInner();
+  } else {
+    localStorage.setItem(DUO_KEY, JSON.stringify(DUO));
+    const fp = $('#arFeedPanel');
+    if (fp) fp.innerHTML = renderFeedPanelHTML();
+  }
+
+  const base = isLg ? `${fbUrl}/rooms/${LEAGUE_ROOM}` : `${DUO.url}/rooms/${DUO.room}`;
+  const rxUrl = `${base}/events/${+evTs}/rx/${rxKey}/${encodeURIComponent(myKey)}.json`;
+  const req = adding
+    ? fetch(rxUrl, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(myName) })
+    : fetch(rxUrl, { method: 'DELETE' });
+  req.then(() => bumpRoomRev(base)).catch(() => {});
+
+  if (adding) {
+    const emo = (FEED_RX.find(([k]) => k === rxKey) || ['', '🔥'])[1];
+    const lbl = ev.day ? `ao teu treino ${ev.day}` : 'à tua atividade';
+    if (!isLg && ev.who && ev.who !== myName) {
+      sendPartnerPush('GYM RPG · Arena de Casal', `${emo} ${myName} reagiu ${lbl}!`);
+    } else if (isLg && ev.slug && ev.slug !== getMySlug()) {
+      sendUserPush(ev.slug, '🏆 GYM RPG · Liga de Amigos', `${emo} ${myName} reagiu ${lbl}!`);
+    }
+  }
+}
+
 function renderFeedPanelHTML() {
   if (!DUO.feed || !DUO.feed.length) return `<div class="t-xs t-mut">Sem atividade recente.</div>`;
   return DUO.feed.slice(0, 10).map(e => {
     const isTextEv = (e.type === 'taunt' || e.type === 'boss' || e.type === 'tugvoid' || e.type === 'race' || e.type === 'buff');
+    const rxHtml = renderFeedRxHTML('couple', e);
     if (isTextEv) {
-      return `<div class="hist-row"><span class="trunc">${esc(e.text)}</span><span class="t-xxs t-mut shrink0">${fd(e.d || td())}</span></div>`;
+      return `<div class="feed-text-wrap"><div class="row-between"><span class="trunc t-xs">${esc(e.text)}</span><span class="t-xxs t-mut shrink0">${fd(e.d || td())}</span></div>${rxHtml}</div>`;
     }
     const exList = getFeedWorkoutExercises(e);
     const tsKey = String(e.ts || (e.d + '_' + e.who + '_' + e.day));
@@ -6682,7 +6957,7 @@ function renderFeedPanelHTML() {
     const wdTxt = e.d ? (WD[new Date(e.d + 'T12:00').getDay()] || '') : '';
     const sumDet = fmtEvDet(e.vol, e.km, 0, false);
 
-    return `<details class="feed-wk" ${isOpen ? 'open' : ''} ontoggle="toggleFeedOpen('${jsEsc(tsKey)}', this.open)">
+    return `<div class="feed-wk-wrap"><details class="feed-wk" ${isOpen ? 'open' : ''} ontoggle="toggleFeedOpen('${jsEsc(tsKey)}', this.open)">
       <summary>
         <span class="trunc"><b>${esc(e.who)}</b> · <b class="t-acc">${esc(e.day)}</b> <span class="t-dim">(${sumDet})</span>${e.pr ? ' 🏅' : ''}</span>
         <span class="row shrink0" style="gap:6px">
@@ -6700,7 +6975,7 @@ function renderFeedPanelHTML() {
           ? exList.map(ex => `<div class="mt2 t-xs"><b>${esc(ex.n)}</b><div class="t-dim">${(ex.s || []).map(z => esc(fmt(ex, z))).join(' · ')}</div></div>`).join('')
           : `<div class="t-xxs t-mut mt2">Treino registado antes da v4.6 — os detalhes dos exercícios aparecem automaticamente nos próximos treinos guardados.</div>`}
       </div>
-    </details>`;
+    </details>${rxHtml}</div>`;
   }).join('');
 }
 
@@ -6885,16 +7160,50 @@ function updateArenaDOM() {
 
 async function duoPoll(force) {
   if (!hasCoupleRoom() || (document.hidden && !force)) return;
+  const nowCheck = Date.now();
+  _duoLastCheckTs = nowCheck;
   try {
-    const res = await fetch(`${DUO.url}/rooms/${DUO.room}.json`);
-    if (!res.ok) return;
-    const data = await res.json() || {};
+    const base = `${DUO.url}/rooms/${DUO.room}`;
+    // Porteiro de 13 bytes: evita baixar dados se nada mudou na sala
+    if (!force && _duoLastFullTs > 0) {
+      const remRev = +(await fbJson(`${base}/meta/rev.json`)) || 0;
+      if (remRev && remRev === _duoRev) return;
+      if (!remRev && (nowCheck - _duoLastFullTs) < 45000) return;
+    }
+
+    // Leitura cirúrgica em paralelo (NUNCA baixa /backups/)
+    const [playersRaw, eventsRaw, metaRaw, trophiesRaw, presenceRaw, tugVoidRaw, claimsRaw, upRacesRaw, historyRaw] = await Promise.all([
+      fbJson(`${base}/players.json`),
+      fbJson(`${base}/events.json`),
+      fbJson(`${base}/meta.json`),
+      fbJson(`${base}/trophies.json`),
+      fbJson(`${base}/presence.json`),
+      fbJson(`${base}/tugVoid.json`),
+      fbJson(`${base}/claims.json`),
+      fbJson(`${base}/upcomingRaces.json`),
+      fbJson(`${base}/history.json`)
+    ]);
+    if (!playersRaw && !metaRaw && !eventsRaw && !trophiesRaw && !historyRaw) return;
+    const data = {
+      players: playersRaw || {},
+      events: eventsRaw || {},
+      meta: metaRaw || {},
+      trophies: trophiesRaw || {},
+      presence: presenceRaw || {},
+      tugVoid: tugVoidRaw || {},
+      claims: claimsRaw || {},
+      upcomingRaces: upRacesRaw || {},
+      history: historyRaw || {}
+    };
+    _duoLastFullTs = Date.now();
+    if (data.meta && +data.meta.rev) _duoRev = +data.meta.rev;
 
     const players = data.players || {};
     const peerKey = Object.keys(players).find(k => k !== DUO.me);
     const mkTrSig = arr => (arr || []).map(t => `${t.wk}:${t.tier}:${t.loot ? (t.loot.used ? 1 : 0) : 0}`).join('|');
     const mkVdSig = obj => Object.entries(obj || {}).map(([k, v]) => `${k}:${v && v.status}:${v && v.mode || ''}:${v && v.reactivateBy || ''}`).join('|');
     const mkPrSig = obj => Object.entries(obj || {}).map(([k, v]) => `${k}:${v && v.ts || 0}`).join('|');
+    const mkRxSig = arr => (arr || []).slice(0, 10).map(e => `${e && e.ts}:${JSON.stringify((e && e.rx) || {})}`).join('|');
     const prevPeerTs = DUO.peer ? DUO.peer.ts : 0;
     const prevStake = DUO.stake;
     const curWkNow = wkn(dnum(td()));
@@ -6903,6 +7212,7 @@ async function duoPoll(force) {
     const prevTrophySig = mkTrSig(DUO.trophies);
     const prevVoidSig = mkVdSig(DUO.tugVoid);
     const prevPresSig = mkPrSig(DUO.presence);
+    const prevRxSig = mkRxSig(DUO.feed);
     if (peerKey) {
       DUO.peer = players[peerKey];
       try {
@@ -7076,7 +7386,8 @@ async function duoPoll(force) {
     const trophyChanged = mkTrSig(DUO.trophies) !== prevTrophySig;
     const voidChanged = mkVdSig(DUO.tugVoid) !== prevVoidSig;
     const presChanged = mkPrSig(DUO.presence) !== prevPresSig;
-    if (trophyChanged || voidChanged || nextActiveTier !== prevActiveTier) {
+    const rxChanged = mkRxSig(DUO.feed) !== prevRxSig;
+    if (trophyChanged || voidChanged || rxChanged || nextActiveTier !== prevActiveTier) {
       localStorage.setItem(DUO_KEY, JSON.stringify(DUO));
       const nwDuo = chk();
       if (nwDuo.length) { save(); nb(nwDuo); }
@@ -7084,7 +7395,7 @@ async function duoPoll(force) {
     if (V === 'a') {
       DUO.seenTs = Date.now();
       localStorage.setItem(DUO_KEY, JSON.stringify(DUO));
-      if (!typingBet && (hasNewEv || trophyChanged || voidChanged || presChanged || nextActiveTier !== prevActiveTier || (+DUO.bossPressure || 0) !== prevPressure || (DUO.peer && DUO.peer.ts !== prevPeerTs) || DUO.stake !== prevStake)) {
+      if (!typingBet && (hasNewEv || trophyChanged || voidChanged || presChanged || rxChanged || nextActiveTier !== prevActiveTier || (+DUO.bossPressure || 0) !== prevPressure || (DUO.peer && DUO.peer.ts !== prevPeerTs) || DUO.stake !== prevStake)) {
         if (nextActiveTier !== prevActiveTier) R();
         else if (!updateArenaDOM()) R();
       }
@@ -7092,7 +7403,10 @@ async function duoPoll(force) {
     renderBnav();
   } catch (e) {}
 }
-setInterval(() => duoPoll(false), 15000);
+setInterval(() => {
+  if (V === 'a' && arenaTab === 'couple') duoPoll(false);
+  else if (Date.now() - _duoLastCheckTs >= 60000) duoPoll(false);
+}, 15000);
 
 /* Apostas da Semana */
 function getBetData() {
@@ -7112,6 +7426,7 @@ async function saveBetData(b, pushMsg) {
   if (hasCoupleRoom()) {
     try {
       await fetch(`${DUO.url}/rooms/${DUO.room}/meta/stake.json`, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(DUO.stake) });
+      bumpRoomRev(`${DUO.url}/rooms/${DUO.room}`);
     } catch (e) {}
   }
   if (pushMsg) sendPartnerPush('🎲 Aposta da Semana', pushMsg);
@@ -7472,7 +7787,7 @@ function setArenaTab(tab) {
   arenaTab = tab === 'league' ? 'league' : 'couple';
   if (arenaTab === 'league') {
     LEAGUE.seenTs = Date.now();
-    localStorage.setItem(LEAGUE_KEY, JSON.stringify({ enabled: LEAGUE.enabled, seenTs: LEAGUE.seenTs, lastTs: LEAGUE.lastTs }));
+    saveLeagueCache();
     leaguePoll(true);
   } else {
     duoPoll(true);
@@ -7697,11 +8012,13 @@ function vArena() {
 function mountArena() {
   if (arenaTab === 'league') {
     LEAGUE.seenTs = Date.now();
-    localStorage.setItem(LEAGUE_KEY, JSON.stringify({ enabled: LEAGUE.enabled, seenTs: LEAGUE.seenTs, lastTs: LEAGUE.lastTs }));
+    saveLeagueCache();
     renderBnav();
+    leaguePoll(false);
     return;
   }
   if (!hasCoupleRoom()) return;
+  duoPoll(false);
   DUO.seenTs = Date.now();
   localStorage.setItem(DUO_KEY, JSON.stringify(DUO));
   renderBnav();
@@ -7860,26 +8177,21 @@ async function leaguePush(ns, g, s1, customEv) {
 
   try {
     const base = `${fbUrl}/rooms/${LEAGUE_ROOM}`;
-    await fetch(`${base}/players/${encodeURIComponent(slug)}.json`, {
-      method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload)
-    });
-    await fetch(`${base}/history/${st.wk}/${encodeURIComponent(slug)}.json`, {
-      method: 'PUT', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ slug, name: me, gender: P.isMidina ? 'f' : 'm', lv: s1.lv, coupleRoom: cRoom, coupleLabel: cLabel, ...st.cur })
-    });
+    const revTs = Date.now();
+    const patchBody = {};
+    patchBody[`players/${slug}`] = payload;
+    patchBody[`history/${st.wk}/${slug}`] = { slug, name: me, gender: P.isMidina ? 'f' : 'm', lv: s1.lv, coupleRoom: cRoom, coupleLabel: cLabel, ...st.cur };
     if (st.prev.trades > 0 || st.prev.rel > 0) {
-      fetch(`${base}/history/${st.prevWk}/${encodeURIComponent(slug)}.json`, {
-        method: 'PUT', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ slug, name: me, gender: P.isMidina ? 'f' : 'm', lv: s1.lv, coupleRoom: cRoom, coupleLabel: cLabel, ...st.prev })
-      }).catch(() => {});
+      patchBody[`history/${st.prevWk}/${slug}`] = { slug, name: me, gender: P.isMidina ? 'f' : 'm', lv: s1.lv, coupleRoom: cRoom, coupleLabel: cLabel, ...st.prev };
     }
-    if (ev) {
-      await fetch(`${base}/events/${ev.ts}.json`, {
-        method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(ev)
-      });
-      if (LEAGUE.feed && LEAGUE.feed.length >= 28) {
-        LEAGUE.feed.slice(27).forEach(old => { if (old && old.ts) fetch(`${base}/events/${old.ts}.json`, { method: 'DELETE' }).catch(() => {}); });
-      }
+    if (ev) patchBody[`events/${ev.ts}`] = ev;
+    patchBody['meta/rev'] = revTs;
+    const pr = await fetch(`${base}.json`, {
+      method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(patchBody)
+    });
+    if (pr && pr.ok) _lgRev = revTs;
+    if (ev && LEAGUE.feed && LEAGUE.feed.length >= 28) {
+      LEAGUE.feed.slice(27).forEach(old => { if (old && old.ts) fetch(`${base}/events/${old.ts}.json`, { method: 'DELETE' }).catch(() => {}); });
     }
   } catch (e) {}
 }
@@ -7903,6 +8215,7 @@ async function leagueUpdateEditedWorkout(ns, g, s1, oldS) {
     await fetch(`${base}/events/${match.ts}.json`, {
       method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(updEv)
     });
+    bumpRoomRev(base);
   } catch (e) {}
 }
 
@@ -7919,6 +8232,7 @@ async function leagueDeleteWorkoutEvent(rem) {
     );
     if (!match || !match.ts) return;
     await fetch(`${base}/events/${match.ts}.json`, { method: 'DELETE' });
+    bumpRoomRev(base);
   } catch (e) {}
 }
 
@@ -7940,15 +8254,40 @@ async function leagueSendCheer(kind) {
 async function leaguePoll(force) {
   const fbUrl = DUO.url || DEFAULT_FB_URL;
   if (!fbUrl || !LEAGUE.enabled || isOnboardingNeeded() || (document.hidden && !force)) return;
+  const nowCheck = Date.now();
+  _lgLastCheckTs = nowCheck;
   try {
-    const res = await fetch(`${fbUrl}/rooms/${LEAGUE_ROOM}.json`);
-    if (!res.ok) return;
-    const data = await res.json() || {};
+    const base = `${fbUrl}/rooms/${LEAGUE_ROOM}`;
+    // Porteiro de 13 bytes: só puxa dados da Liga se houve atividade nova
+    if (!force && _lgLastFullTs > 0) {
+      const remRev = +(await fbJson(`${base}/meta/rev.json`)) || 0;
+      if (remRev && remRev === _lgRev) return;
+      if (!remRev && (nowCheck - _lgLastFullTs) < 45000) return;
+    }
+
+    // Leitura cirúrgica em paralelo (NUNCA baixa /backups/ de nenhum amigo!)
+    const curWk = wkn(dnum(td()));
+    const [playersRaw, eventsRaw, revRaw, curHistRaw, prevHistRaw] = await Promise.all([
+      fbJson(`${base}/players.json`),
+      fbJson(`${base}/events.json`),
+      fbJson(`${base}/meta/rev.json`),
+      fbJson(`${base}/history/${curWk}.json`),
+      fbJson(`${base}/history/${curWk - 1}.json`)
+    ]);
+    if (!playersRaw && !eventsRaw && !curHistRaw && !prevHistRaw) return;
+    _lgLastFullTs = Date.now();
+    if (+revRaw) _lgRev = +revRaw;
+
     const prevFeedTs = LEAGUE.feed && LEAGUE.feed[0] ? +LEAGUE.feed[0].ts : 0;
     const prevPCount = Object.keys(LEAGUE.players || {}).length;
-    LEAGUE.players = data.players || {};
-    LEAGUE.hist = data.history || {};
-    LEAGUE.feed = Object.values(data.events || {}).sort((a, b) => (+b.ts || 0) - (+a.ts || 0)).slice(0, 25);
+    const mkLgRxSig = arr => (arr || []).slice(0, 12).map(e => `${e && e.ts}:${JSON.stringify((e && e.rx) || {})}`).join('|');
+    const prevRxSig = mkLgRxSig(LEAGUE.feed);
+
+    LEAGUE.players = playersRaw || {};
+    LEAGUE.hist = {};
+    if (curHistRaw) LEAGUE.hist[curWk] = curHistRaw;
+    if (prevHistRaw) LEAGUE.hist[curWk - 1] = prevHistRaw;
+    LEAGUE.feed = Object.values(eventsRaw || {}).sort((a, b) => (+b.ts || 0) - (+a.ts || 0)).slice(0, 25);
 
     // Auto-alinhamento na Liga assim que dados locais estiverem prontos
     try {
@@ -7988,16 +8327,20 @@ async function leaguePoll(force) {
     if (V === 'a' && arenaTab === 'league') {
       LEAGUE.seenTs = Date.now();
       const newFeedTs = LEAGUE.feed[0] ? +LEAGUE.feed[0].ts : 0;
-      if (force || newFeedTs !== prevFeedTs || Object.keys(LEAGUE.players).length !== prevPCount) {
+      const rxChanged = mkLgRxSig(LEAGUE.feed) !== prevRxSig;
+      if (force || rxChanged || newFeedTs !== prevFeedTs || Object.keys(LEAGUE.players).length !== prevPCount) {
         const box = $('#leagueViewWrap');
         if (box) box.innerHTML = vLeagueInner();
       }
     }
-    localStorage.setItem(LEAGUE_KEY, JSON.stringify({ enabled: LEAGUE.enabled, seenTs: LEAGUE.seenTs, lastTs: LEAGUE.lastTs }));
+    saveLeagueCache();
     renderBnav();
   } catch (e) {}
 }
-setInterval(() => leaguePoll(false), 20000);
+setInterval(() => {
+  if (V === 'a' && arenaTab === 'league') leaguePoll(false);
+  else if (Date.now() - _lgLastCheckTs >= 60000) leaguePoll(false);
+}, 20000);
 
 function getLeagueRows() {
   const s = S(), my = getMyLeagueStats(s), myS = getMySlug();
@@ -8063,14 +8406,15 @@ function renderLeagueFeedHTML() {
   const list = (LEAGUE.feed || []).slice(0, 12);
   if (!list.length) return `<div class="t-xs t-mut">Ainda sem atividade na Liga esta semana.</div>`;
   return list.map(e => {
+    const rxHtml = renderFeedRxHTML('league', e);
     if (e.type === 'taunt' || e.type === 'race' || e.type === 'lvup') {
-      return `<div class="hist-row"><span class="trunc">${esc(e.text)}</span><span class="t-xxs t-mut shrink0">${fd(e.d || td())}</span></div>`;
+      return `<div class="feed-text-wrap"><div class="row-between"><span class="trunc t-xs">${esc(e.text)}</span><span class="t-xxs t-mut shrink0">${fd(e.d || td())}</span></div>${rxHtml}</div>`;
     }
     const exList = Array.isArray(e.ex) && e.ex.length ? e.ex : null;
     const sumDet = fmtEvDet(e.vol, e.km, 0, false);
     const tsKey = 'lg_' + String(e.ts || (e.d + '_' + e.who + '_' + e.day));
     const isOpen = _feedOpenTs.has(tsKey);
-    return `<details class="feed-wk" ${isOpen ? 'open' : ''} ontoggle="toggleFeedOpen('${jsEsc(tsKey)}', this.open)">
+    return `<div class="feed-wk-wrap"><details class="feed-wk" ${isOpen ? 'open' : ''} ontoggle="toggleFeedOpen('${jsEsc(tsKey)}', this.open)">
       <summary>
         <span class="trunc"><b>${esc(e.who)}</b> · <b class="t-acc">${esc(e.day)}</b> <span class="t-dim">(${sumDet})</span>${e.pr ? ' 🏅' : ''}</span>
         <span class="row shrink0" style="gap:6px">
@@ -8087,8 +8431,41 @@ function renderLeagueFeedHTML() {
           ? exList.map(ex => `<div class="mt2 t-xs"><b>${esc(ex.n)}</b><div class="t-dim">${(ex.s || []).map(z => esc(fmt(ex, z))).join(' · ')}</div></div>`).join('')
           : `<div class="t-xxs t-mut mt1">Vol. ${fx(e.vol || 0)} kg${e.km > 0 ? ` · ${fm(e.km)} km` : ''}</div>`}
       </div>
-    </details>`;
+    </details>${rxHtml}</div>`;
   }).join('');
+}
+
+function renderLeagueCrownsHTML(rows) {
+  if (!rows || !rows.length) return '';
+  const topBy = key => {
+    const sorted = rows.filter(r => (+r[key] || 0) > 0).sort((a, b) => (+b[key] - +a[key]) || (+b.rel - +a.rel));
+    return sorted[0] || null;
+  };
+  const crowns = [
+    { ico: '👑', lbl: 'MVP',     r: topBy('rel'), fmt: r => fm(r.rel) + '×' },
+    { ico: '🏋️', lbl: 'Ferro',   r: topBy('xp'),  fmt: r => fx(r.xp) + ' XP' },
+    { ico: '🏃', lbl: 'Asfalto', r: topBy('km'),  fmt: r => fm(r.km) + ' km' },
+    { ico: '🔥', lbl: 'Chama',   r: topBy('stk'), fmt: r => r.stk + 'd' }
+  ];
+  if (!crowns.some(c => c.r)) return '';
+  return `<div class="c col-sm">
+    <div class="row-between">
+      <b class="t-gold t-xs">👑 Coroas de Especialidade</b>
+      <span class="t-xxs t-dim">${lgPeriod === 'wk' ? 'Semana atual' : lgPeriod === 'prev' ? 'Semana passada' : 'Mês atual'}</span>
+    </div>
+    <div class="lg-crowns-grid">
+      ${crowns.map(c => c.r
+        ? `<button type="button" class="lg-crown-card ${c.r.isMe ? 'me' : ''}" onclick="openVisitHeroModal('league','${jsEsc(c.r.slug)}')">
+            <div class="row-between"><span class="t-xxs upper t-dim fw-b">${c.ico} ${c.lbl}</span><span class="t-xxs t-gold fw-b num">${c.fmt(c.r)}</span></div>
+            <div class="t-xs fw-b trunc mt1">${esc(c.r.name)}${c.r.isMe ? ' <span class="t-acc t-xxs">(Tu)</span>' : ''}</div>
+          </button>`
+        : `<div class="lg-crown-card empty">
+            <div class="t-xxs upper t-mut fw-b">${c.ico} ${c.lbl}</div>
+            <div class="t-xxs t-mut mt1">Por disputar</div>
+          </div>`
+      ).join('')}
+    </div>
+  </div>`;
 }
 
 function vLeagueInner() {
@@ -8132,6 +8509,8 @@ function vLeagueInner() {
       ${[['rel', '⚖️ Esforço'], ['xp', '⚡ XP'], ['km', '🏃 Km'], ['tr', '🏋️ Treinos']].map(([k, l]) => `<button class="ex-type-chip ${lgMetric === k ? 'on' : ''}" onclick="lgMetric='${k}';R()">${l}</button>`).join('')}
     </div>
   </div>
+
+  ${renderLeagueCrownsHTML(rows)}
 
   ${couples.length ? `<div class="c col">
     <div class="row-between">
@@ -8401,7 +8780,7 @@ function friendSaveProfile() {
 
 function toggleLeagueEnabled(on) {
   LEAGUE.enabled = !!on;
-  localStorage.setItem(LEAGUE_KEY, JSON.stringify({ enabled: LEAGUE.enabled, seenTs: LEAGUE.seenTs, lastTs: LEAGUE.lastTs }));
+  saveLeagueCache();
   if (LEAGUE.enabled) { leaguePush(null, null, S()).then(() => leaguePoll(true)); toast('🏆 Liga de Amigos ativada!'); }
   else toast('Liga de Amigos pausada.');
   R();
