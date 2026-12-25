@@ -11,7 +11,8 @@ if (P.theme === 'midina') document.documentElement.setAttribute('data-theme', 'm
 
 const $ = s => document.querySelector(s);
 const KEY = P.storageKey;
-const DEFAULT_FB_URL = P.defaultFbUrl || 'https://gym-rpg-casal-default-rtdb.europe-west1.firebasedatabase.app';
+const LEGACY_BAD_FB_URL = 'https://gym-rpg-casal-default-rtdb.europe-west1.firebasedatabase.app';
+const DEFAULT_FB_URL = (P.defaultFbUrl && P.defaultFbUrl !== LEGACY_BAD_FB_URL) ? P.defaultFbUrl : 'https://gym-rpg-casal-6f1d8-default-rtdb.europe-west1.firebasedatabase.app';
 const LEAGUE_ROOM = P.leagueRoom || 'liga-amigos';
 const MEDIA_BASE = P.sharedMediaBase || 'media/';
 const sharedMedia = f => MEDIA_BASE + f;
@@ -5447,7 +5448,7 @@ const DEFAULT_LOOT_POOL = [
 
 let DUO = { url: DEFAULT_FB_URL, room: P.isFriendsApp ? '' : 'joao-midina', me: P.defaultName, partnerName: '', lastTs: 0, seenTs: 0, peer: null, feed: [], stake: '', claims: {}, hist: {}, bossTier: 1, bossTiers: {}, bossPressure: 0, lastBossUpWk: 0, lastBossEscWk: 0, seasonRewards: {}, presence: {}, trophies: [], lootPool: null, tugVoid: {} };
 try { DUO = Object.assign(DUO, JSON.parse(localStorage.getItem(DUO_KEY) || '{}')); } catch (e) {}
-if (!DUO.url) DUO.url = DEFAULT_FB_URL;
+if (!DUO.url || DUO.url === LEGACY_BAD_FB_URL) { DUO.url = DEFAULT_FB_URL; try { localStorage.setItem(DUO_KEY, JSON.stringify(DUO)); } catch (e) {} }
 if (!P.isFriendsApp && !DUO.room) DUO.room = 'joao-midina';
 if (!DUO.me) DUO.me = P.defaultName;
 if (!DUO.seenTs) DUO.seenTs = DUO.lastTs || Date.now();
@@ -8987,7 +8988,7 @@ function replaceD(o, preserveEdit) {
   if (!D.whDel || typeof D.whDel !== 'object') D.whDel = {};
   if (!D.mch || typeof D.mch !== 'object') D.mch = {};
   if (D.p) { delete D.p.refKg; delete D.p.peakLc; }
-  if (D.duo && D.duo.url) { DUO = Object.assign(DUO, D.duo); localStorage.setItem(DUO_KEY, JSON.stringify(DUO)); }
+  if (D.duo && D.duo.url) { if (D.duo.url === LEGACY_BAD_FB_URL) D.duo.url = DEFAULT_FB_URL; DUO = Object.assign(DUO, D.duo); localStorage.setItem(DUO_KEY, JSON.stringify(DUO)); }
   srt(); wInit();
   if (prevEdit) {
     editIdx = D.ss.findIndex(s => (prevEdit._id && s._id === prevEdit._id) || (s.d === prevEdit.d && s.day === prevEdit.day));
@@ -9741,7 +9742,7 @@ function vDados() {
   return `<div class="c c-hi col">
     <b class="t-gold">⚔️ Arena de Casal (Ligação João &amp; Midina)</b>
     <p class="t-xs t-dim">Usa exatamente o mesmo link do Firebase e a mesma sala nos dois telemóveis.</p>
-    <input id="duoUrl" class="i i-sm" placeholder="https://gym-rpg-casal-default-rtdb.europe-west1.firebasedatabase.app" value="${esc(DUO.url)}">
+    <input id="duoUrl" class="i i-sm" placeholder="https://gym-rpg-casal-6f1d8-default-rtdb.europe-west1.firebasedatabase.app" value="${esc(DUO.url)}">
     <div class="g2">
       <input id="duoRoom" class="i i-sm" placeholder="Sala (ex: joao-midina)" value="${esc(DUO.room)}">
       <input id="duoMe" class="i i-sm" placeholder="O teu nome" value="${esc(DUO.me)}">
