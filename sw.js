@@ -1,12 +1,12 @@
 /* ==========================================================================
-   GYM RPG v9.1 — Service Worker Partilhado (João, Midina & Liga de Amigos)
+   GYM RPG v9.2 — Service Worker Partilhado (João, Midina & Liga de Amigos)
    - Código (HTML/CSS/JS/JSON): Stale-While-Revalidate (arranque instantâneo
      da cache + atualização silenciosa em segundo plano).
    - Vídeos MP4 & Imagens: Cache persistente (gymrpg_media_v1) com suporte
      total a pedidos Range (206 Partial Content) — nunca volta a descarregar!
    ========================================================================== */
 
-const VERSION = 'v9.1';
+const VERSION = 'v9.2';
 const MEDIA_CACHE = 'gymrpg_media_v1';
 const MAX_MEDIA_ENTRIES = 85;
 const _warmingVideos = new Set();

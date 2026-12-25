@@ -1,5 +1,5 @@
 /* ==========================================================================
-   GYM RPG v9.1 — Motor Partilhado (João, Midina & Liga de Amigos)
+   GYM RPG v9.2 — Motor Partilhado (João, Midina & Liga de Amigos)
    Lê toda a configuração específica a partir de window.PROFILE (config.js)
    ========================================================================== */
 'use strict';
@@ -18,15 +18,15 @@ const sharedMedia = f => MEDIA_BASE + f;
 const IC = ['🛡️', '🦵', '⚓', '🔥'];
 const LG = P.legacyDays || {};
 const EMB = 'embutido';
-const APP_VER = 'v9.1';
+const APP_VER = 'v9.2';
 const APP_CHANGELOG = {
   ver: APP_VER,
   date: '24/12/2026',
   title: 'Novidades da Atualização',
   items: [
-    '🚀 Firebase Ultra-Leve: a Arena e a Liga deixaram de descarregar backups em cada ciclo, usam porteiro de 13 bytes (rev), escrita em lote (PATCH) e cache instantânea da Liga.',
-    '⚔️ Frente a Frente (Head-to-Head): ao visitar o Herói de um amigo ou parceiro, toca em « ⚔️ Frente a Frente » para comparar Nível, Streak, 1RM e Corrida lado a lado.',
-    '👑 Coroas da Liga & Reações no Feed: coroas semanais por especialidade (MVP, Ferro, Asfalto e Chama) + reações rápidas (🔥 👏 💪) nos treinos do Casal e da Liga.'
+    '🎓 Tour Inicial Interativo: guia rápido de 5 passos na 1.ª abertura para novos jogadores (e sempre disponível em ⚙️ Dados).',
+    '❓ Secção « Como Funciona » em Dados: manual prático e expansível sobre XP, Streak, Treinos, Corridas, Liga, Casal e Notificações.',
+    { scope: 'owner', text: '🛡️ Gestão da Liga (Só João): painel em ⚙️ Dados para remover amigos inativos da Liga (e opcionalmente o backup) com 1 toque.' }
   ]
 };
 
@@ -5461,12 +5461,15 @@ if (!DUO.presence || typeof DUO.presence !== 'object') DUO.presence = {};
 if (!DUO.seasonRewards || typeof DUO.seasonRewards !== 'object') DUO.seasonRewards = {};
 if (DUO.room) arenaTab = 'couple';
 
+const isAdminOwner = () => !P.isFriendsApp && !P.isMidina && P.theme === 'joao';
+
 const LEAGUE_KEY = P.duoKey + '_league';
-let LEAGUE = { enabled: true, players: {}, hist: {}, feed: [], seenTs: 0, lastTs: 0, _lastAutoPush: 0, _rev: 0 };
+let LEAGUE = { enabled: true, players: {}, hist: {}, feed: [], removed: {}, seenTs: 0, lastTs: 0, _lastAutoPush: 0, _rev: 0 };
 try { LEAGUE = Object.assign(LEAGUE, JSON.parse(localStorage.getItem(LEAGUE_KEY) || '{}')); } catch (e) {}
 if (!LEAGUE.seenTs) LEAGUE.seenTs = LEAGUE.lastTs || Date.now();
 if (!LEAGUE.players || typeof LEAGUE.players !== 'object') LEAGUE.players = {};
 if (!LEAGUE.hist || typeof LEAGUE.hist !== 'object') LEAGUE.hist = {};
+if (!LEAGUE.removed || typeof LEAGUE.removed !== 'object') LEAGUE.removed = {};
 if (!Array.isArray(LEAGUE.feed)) LEAGUE.feed = [];
 
 let _duoRev = 0, _duoLastFullTs = 0, _duoLastCheckTs = 0;
@@ -5498,6 +5501,7 @@ function saveLeagueCache() {
       _rev: _lgRev,
       players: LEAGUE.players || {},
       hist: compactHist,
+      removed: LEAGUE.removed || {},
       feed: (LEAGUE.feed || []).slice(0, 20)
     }));
   } catch (e) {
@@ -8153,6 +8157,7 @@ async function leaguePush(ns, g, s1, customEv) {
   const fbUrl = DUO.url || DEFAULT_FB_URL;
   if (!fbUrl || !LEAGUE.enabled || isOnboardingNeeded()) return;
   const slug = getMySlug();
+  if (!isAdminOwner() && slug !== 'joao' && slug !== 'midina' && LEAGUE.removed && LEAGUE.removed[slug]) return;
   const me = DUO.me || P.defaultName;
   const st = getMyLeagueStats(s1);
   const cRoom = DUO.room || '';
@@ -8267,14 +8272,15 @@ async function leaguePoll(force) {
 
     // Leitura cirúrgica em paralelo (NUNCA baixa /backups/ de nenhum amigo!)
     const curWk = wkn(dnum(td()));
-    const [playersRaw, eventsRaw, revRaw, curHistRaw, prevHistRaw] = await Promise.all([
+    const [playersRaw, eventsRaw, revRaw, curHistRaw, prevHistRaw, removedRaw] = await Promise.all([
       fbJson(`${base}/players.json`),
       fbJson(`${base}/events.json`),
       fbJson(`${base}/meta/rev.json`),
       fbJson(`${base}/history/${curWk}.json`),
-      fbJson(`${base}/history/${curWk - 1}.json`)
+      fbJson(`${base}/history/${curWk - 1}.json`),
+      fbJson(`${base}/meta/removed.json`)
     ]);
-    if (!playersRaw && !eventsRaw && !curHistRaw && !prevHistRaw) return;
+    if (!playersRaw && !eventsRaw && !curHistRaw && !prevHistRaw && !removedRaw) return;
     _lgLastFullTs = Date.now();
     if (+revRaw) _lgRev = +revRaw;
 
@@ -8284,15 +8290,25 @@ async function leaguePoll(force) {
     const prevRxSig = mkLgRxSig(LEAGUE.feed);
 
     LEAGUE.players = playersRaw || {};
+    LEAGUE.removed = (removedRaw && typeof removedRaw === 'object') ? removedRaw : {};
     LEAGUE.hist = {};
     if (curHistRaw) LEAGUE.hist[curWk] = curHistRaw;
     if (prevHistRaw) LEAGUE.hist[curWk - 1] = prevHistRaw;
     LEAGUE.feed = Object.values(eventsRaw || {}).sort((a, b) => (+b.ts || 0) - (+a.ts || 0)).slice(0, 25);
 
+    // Se este amigo foi removido pelo administrador, pausa a Liga localmente para não se voltar a adicionar
+    const mySlugChk = getMySlug();
+    const amRemoved = !isAdminOwner() && mySlugChk !== 'joao' && mySlugChk !== 'midina' && !!(LEAGUE.removed && LEAGUE.removed[mySlugChk]);
+    if (amRemoved) {
+      LEAGUE.enabled = false;
+      saveLeagueCache();
+      return;
+    }
+
     // Auto-alinhamento na Liga assim que dados locais estiverem prontos
     try {
       const syncReady = !fbSyncEnabled() || CL.fbReady;
-      if (syncReady && (D.ss.length > 0 || (D.races && D.races.length > 0) || P.isFriendsApp)) {
+      if (syncReady && !amRemoved && (D.ss.length > 0 || (D.races && D.races.length > 0) || P.isFriendsApp)) {
         const sNow = S(), st = getMyLeagueStats(sNow), mySnap = buildHeroSnapshot(sNow), slug = getMySlug(), rem = LEAGUE.players[slug];
         const cLabel = getCoupleLabel();
         const diff = !rem ||
@@ -8334,6 +8350,7 @@ async function leaguePoll(force) {
       }
     }
     saveLeagueCache();
+    if (V === 'd' && isAdminOwner() && force) R();
     renderBnav();
   } catch (e) {}
 }
@@ -8677,6 +8694,9 @@ async function obSubmit(forceRecover) {
   V = 'h';
   R();
   toast(forceRecover ? `✅ Conta « ${name} » recuperada com sucesso!` : `⚔️ Bem-vindo ao GYM RPG, ${name}!`);
+  if (!forceRecover && !lsg(SEEN_TOUR_KEY)) {
+    setTimeout(() => openTourModal(0), 500);
+  }
 }
 
 function obChangeName() {
@@ -9662,6 +9682,8 @@ function vDados() {
       <button class="b btn-sm btn-full" onclick="friendSaveProfile()">💾 Guardar Perfil</button>
     </div>
 
+    ${vHowItWorksCard()}
+
     <div class="c col">
       <div class="row-between">
         <b class="t-gold">💞 Arena de Casal</b>
@@ -9741,6 +9763,9 @@ function vDados() {
     </label>
   </div>
 
+  ${vAdminLeagueMgr()}
+  ${vHowItWorksCard()}
+
   ${vRestSoundCfg()}
   ${vLootCfg()}
 
@@ -9810,6 +9835,7 @@ function getChangelogItems() {
     if (it && typeof it === 'object' && it.text) {
       if (it.scope === 'friends' && !P.isFriendsApp) return '';
       if (it.scope === 'couple' && P.isFriendsApp) return '';
+      if (it.scope === 'owner' && !isAdminOwner()) return '';
       return it.text;
     }
     return '';
@@ -9854,9 +9880,387 @@ function openUpdateNoticeModal(manual) {
 
 function chkUpdateNotice() {
   if (isOnboardingNeeded()) return;
+  if ($('#al') || $('#vicModal') || $('#awakenModal') || $('#visitHeroModal') || $('#tourModal')) return;
+  if (P.isFriendsApp && !lsg(SEEN_TOUR_KEY) && D.ss.length === 0) {
+    lss(SEEN_VER_KEY, APP_VER);
+    openTourModal(0);
+    return;
+  }
   if (lsg(SEEN_VER_KEY) === APP_VER) return;
-  if ($('#al') || $('#vicModal') || $('#awakenModal') || $('#visitHeroModal')) return;
   openUpdateNoticeModal(false);
+}
+
+/* ===== v9.2: TOUR INICIAL INTERATIVO, SECÇÃO COMO FUNCIONA & GESTÃO DA LIGA (SÓ JOÃO) ===== */
+const SEEN_TOUR_KEY = P.storageKey + '_seen_tour_v1';
+let _tourStep = 0;
+
+function getTourSlides() {
+  const isF = !!P.isFriendsApp;
+  return [
+    {
+      ico: '⚔️',
+      tag: 'Passo 1 de 5 · O Teu Herói',
+      title: 'Treina na vida real, evolui o teu Avatar',
+      bullets: [
+        'Cada treino, série e corrida dá <b>XP</b> para subir do <b>Nível 1 ao 100</b> e desbloquear <b>10 Fases do Avatar</b> com vídeo e aura.',
+        'Mantém o <b>🔥 Streak</b> (4+ treinos seguidos com margem até 3 dias) para ganhar <b>+5% XP</b> e acumular <b>🛡️ Escudos</b> (até 5 dias de proteção num imprevisto).',
+        isF
+          ? 'Podes personalizar os <b>4 exercícios de 1RM</b> em destaque no teu Herói e usar o botão <b>🧬 Fadiga</b> para ver que músculos já recuperaram.'
+          : 'No ecrã do Herói vês o teu 1RM estimado nos 4 levantamentos, corridas mensais/anuais e o <b>🧬 Scanner de Fadiga Muscular</b>.'
+      ],
+      tip: '💡 Dica: toca na barra do teu peso/altura no canto do Avatar para atualizar o teu peso sempre que precisares.'
+    },
+    {
+      ico: '🏋️',
+      tag: 'Passo 2 de 5 · Registo de Treinos',
+      title: 'Regista rápido e bate Recordes (PR)',
+      bullets: [
+        'No separador <b>🏋️ Treino</b>, escolhe o dia, introduz peso e repetições (ou km e tempo) e toca em <b>💾 Guardar treino</b>.',
+        'Os <b>🏅 Recordes Pessoais (PR)</b> acendem a dourado enquanto escreves e dão <b>+5% XP</b> e <b>+10% dano crítico</b> no Boss!',
+        isF
+          ? 'Toca em <b>⚙️ Gerir treinos</b> para criar, renomear ou editar os teus dias e exercícios (Peso, Peso Corporal, Segundos, Distância ou Tempo).'
+          : 'Usa o <b>⏱️ Temporizador de Descanso</b> (60s / 90s / 3m) no fundo do ecrã — podes ajustar o volume e toque em ⚙️ Dados.'
+      ],
+      tip: '💡 Dica: toca no nome de qualquer exercício (📈) para abrir logo o gráfico da sua evolução.'
+    },
+    {
+      ico: '🏆',
+      tag: 'Passo 3 de 5 · Liga de Amigos',
+      title: 'Competição justa com toda a malta',
+      bullets: [
+        'O ranking semanal (Seg–Dom) mede <b>⚖️ Esforço Relativo (×)</b> — ajusta o teu volume e cardio ao teu peso corporal para que todos compitam de igual para igual.',
+        'Luta pelas <b>4 Coroas de Especialidade</b> (👑 MVP, 🏋️ Ferro, 🏃 Asfalto e 🔥 Chama) e reage aos treinos no Feed com <b>🔥 👏 💪</b>.',
+        '<b>Toca no nome de qualquer amigo</b> na Liga para visitar o Herói dele e abre <b>⚔️ Frente a Frente</b> para comparar Nível, 1RM e Corrida lado a lado!'
+      ],
+      tip: '💡 Dica: podes alternar o ranking entre Esta Semana, Semana Passada e Este Mês, e filtrar por Esforço, XP, Km ou Treinos.'
+    },
+    {
+      ico: '💞',
+      tag: 'Passo 4 de 5 · Casal & Corridas',
+      title: isF ? 'Modo Casal opcional & Provas Oficiais' : 'Arena de Casal & Provas Oficiais',
+      bullets: [
+        isF
+          ? 'Treinas em casal? Vai a <b>🔥 Arena → 💞 Casal</b> e escrevam o nome um do outro para desbloquear uma sala privada (Boss Semanal, Cabo de Guerra Seg–Sex, Apostas e Baú Surpresa).'
+          : 'Na <b>🔥 Arena → 💞 Casal</b> derrotam juntos o <b>Boss Semanal</b> (com Combo +10% quando treinam no mesmo dia) e disputam o <b>Cabo de Guerra</b> Seg–Sex.',
+        'Em <b>📈 Progresso → 🏅 Provas</b> podes agendar provas oficiais (5K, 10K, 15K, 21K) com contagem decrescente e registar o tempo final para ganhar medalhas e <b>×1,4 XP</b>.',
+        'Em <b>📈 Progresso → 🏆 Conquistas</b> desbloqueias títulos para equipar no teu perfil (👑) e vês o que falta pouco para conquistar.'
+      ],
+      tip: '💡 Dica: precisas de descansar uma semana? Ativa a Semana de Descarga para pausar a Atrofia e proteger o teu Streak.'
+    },
+    {
+      ico: '📲',
+      tag: 'Passo 5 de 5 · Telemóvel & Alertas',
+      title: 'Instala no ecrã principal & ativa Push',
+      bullets: [
+        '<b>iPhone (Safari):</b> toca em <b>Partilhar (⬆️) → Adicionar ao ecrã principal</b> e abre sempre pelo ícone criado (obrigatório no iOS para notificações).',
+        '<b>Android (Chrome):</b> menu <b>⋮ → Instalar app</b> para abrir em ecrã inteiro e carregar instantaneamente.',
+        'Depois vai a <b>⚙️ Dados → 🔔 Ativar Notificações Push</b> para receber avisos da Liga, reações, dias de prova e Arena. Os teus treinos sincronizam automaticamente na nuvem!'
+      ],
+      tip: '✅ Podes rever este Tour ou consultar o guia completo a qualquer momento em ⚙️ Dados → ❓ Como Funciona.',
+      isLast: true
+    }
+  ];
+}
+
+function closeTourModal() {
+  lss(SEEN_TOUR_KEY, '1');
+  const el = $('#tourModal');
+  if (el) el.remove();
+}
+
+function renderTourModalContent() {
+  const box = $('#tourModalBox');
+  if (!box) return;
+  const slides = getTourSlides();
+  _tourStep = Math.max(0, Math.min(slides.length - 1, _tourStep));
+  const sl = slides[_tourStep];
+  const isFirst = _tourStep === 0;
+  const isLast = _tourStep === slides.length - 1;
+
+  box.innerHTML = `
+    <div class="row-between">
+      <span class="t-xxs upper t-acc fw-b">${esc(sl.tag)}</span>
+      <button class="g btn-xs btn-sq shrink0" onclick="closeTourModal()" aria-label="Fechar">✕</button>
+    </div>
+
+    <div class="tour-hero">
+      <div class="tour-ico">${sl.ico}</div>
+      <div class="t-lg fw-b hud-font mt1">${esc(sl.title)}</div>
+    </div>
+
+    <div class="tour-bullets">
+      ${sl.bullets.map(b => `<div class="tour-bullet">${b}</div>`).join('')}
+    </div>
+
+    <div class="tour-tip">${esc(sl.tip)}</div>
+
+    ${isLast ? `<button class="g btn-xs btn-full" onclick="closeTourModal();enablePush()">🔔 Ativar Notificações Push agora</button>` : ''}
+
+    <div class="tour-dots">
+      ${slides.map((_, idx) => `<button type="button" class="tour-dot ${idx === _tourStep ? 'on' : ''}" onclick="_tourStep=${idx};renderTourModalContent()" aria-label="Passo ${idx + 1}"></button>`).join('')}
+    </div>
+
+    <div class="row mt1">
+      ${isFirst
+        ? `<button class="g btn-sm f1" onclick="closeTourModal()">Saltar</button>`
+        : `<button class="g btn-sm f1" onclick="_tourStep--;renderTourModalContent()">◀ Anterior</button>`}
+      ${isLast
+        ? `<button class="b btn-sm f1" onclick="closeTourModal()">🚀 Começar!</button>`
+        : `<button class="b btn-sm f1" onclick="_tourStep++;renderTourModalContent()">Seguinte ▶</button>`}
+    </div>`;
+}
+
+function openTourModal(startStep) {
+  _tourStep = Math.max(0, +startStep || 0);
+  const old = $('#tourModal'); if (old) old.remove();
+  const o = document.createElement('div');
+  o.id = 'tourModal';
+  o.className = 'modal-bg';
+  o.setAttribute('role', 'dialog');
+  o.onclick = e => { if (e.target === o) closeTourModal(); };
+  o.innerHTML = `<div id="tourModalBox" class="c c-hi hud-frame modal-box tour-modal-box tl col"></div>`;
+  document.body.append(o);
+  renderTourModalContent();
+}
+
+function vHowItWorksCard() {
+  const isF = !!P.isFriendsApp;
+  const topics = [
+    [
+      '⚡ Nível, XP, Fases do Avatar e 1RM',
+      'Cada treino de força (volume × peso), exercício de peso corporal, corrida ou prova oficial soma <b>XP</b> e faz-te subir do <b>Nível 1 ao 100</b>. A cada 10 níveis o teu Avatar desbloqueia uma nova <b>Fase (1 a 10)</b> com visual e aura evoluídos. O <b>1RM Estimado</b> (fórmula Brzycki) calcula automaticamente a tua força máxima com base nas séries que registas.' + (isF ? ' No ecrã do Herói podes escolher quais os <b>4 exercícios</b> que queres destacar.' : '')
+    ],
+    [
+      '🔥 Streak, Escudos, Atrofia e Descarga',
+      '<b>Streak:</b> ativa após <b>4 dias de treino</b> consecutivos (com margem até <b>3 dias</b> entre treinos) e dá <b>+5% XP</b> em todos os treinos. A cada 20 dias de streak ganhas <b>1 Escudo 🛡️</b> (máx. 2) que estende a margem até <b>5 dias</b> em caso de imprevisto.<br><b>Atrofia:</b> mais de 7 dias seguidos sem treinar reduz −0,5% XP/dia (recuperável rapidamente assim que voltas).<br><b>Semana de Descarga:</b> ativa em Herói quando sugerida para treinar mais leve durante 7 dias com Atrofia e Streak pausados.'
+    ],
+    [
+      '🏋️ Treinos, Personalização e Temporizador',
+      'Em <b>🏋️ Treino</b> escolhes o dia e preenches peso/reps ou km/tempo. Séries que batem o teu melhor 1RM acendem a <b>dourado (🏅 PR)</b> e dão +5% XP. ' + (isF ? 'Usa <b>⚙️ Gerir treinos</b> para criar, renomear ou apagar dias e escolher o tipo de contagem de cada exercício (Peso, Corpo, Segundos, Distância ou Tempo). ' : 'Podes adicionar exercícios extra ou cardio só para o dia no fim da página. ') + 'O <b>⏱️ Temporizador de Descanso</b> (60s/90s/3m) acompanha-te no topo do ecrã e o som/volume ajusta-se aqui em ⚙️ Dados.'
+    ],
+    [
+      '🏃 Corridas, Provas Oficiais e Gráficos',
+      'Todas as corridas registadas em Treino somam automaticamente nos cartões mensais e anuais do <b>Herói</b> (toca nos cartões para ver a lista detalhada e o ritmo médio). Em <b>📈 Progresso → 🏅 Provas</b> podes agendar provas futuras (deixando o tempo vazio) para ter contagem decrescente e lembrete no dia, ou registar provas concluídas com <b>×1,4 XP</b> e quadro de recordes 5K/10K/15K/21K. Toca no nome de qualquer exercício (📈) para abrir o gráfico de evolução.'
+    ],
+    [
+      '🏆 Liga de Amigos (Esforço ×, Coroas e H2H)',
+      'A Liga funciona de <b>Segunda a Domingo</b> e mede <b>⚖️ Esforço Relativo (×)</b> — divide o volume e o cardio equivalente pelo teu peso corporal (com ajuste de equilíbrio entre Homem e Mulher), tornando a classificação justa para todos. No topo tens as <b>4 Coroas</b> (👑 MVP, 🏋️ Ferro, 🏃 Asfalto e 🔥 Chama). Toca em qualquer nome para <b>visitar o Herói</b> do amigo e muda para o separador <b>⚔️ Frente a Frente</b> para comparar estatísticas lado a lado. No Feed podes reagir com <b>🔥 👏 💪</b>.'
+    ],
+    [
+      '💞 Arena de Casal (Boss, Cabo de Guerra & Baú)',
+      (isF ? 'Opcional! Em <b>🔥 Arena → 💞 Casal</b> basta os dois escreverem o nome um do outro para criar uma sala privada. ' : '') + '<b>Boss Semanal:</b> os treinos e provas de ambos tiram HP ao Boss; treinar no mesmo dia ativa <b>Combo +10%</b> e bater PR dá <b>Crítico +10%</b>. Ao derrotar o Boss abrem um <b>🎁 Baú Surpresa</b> com vales secretos (que podem esconder aqui em Dados).<br><b>Cabo de Guerra (Seg–Sex):</b> duelo semanal de Esforço Relativo com Taça Trimestral, Apostas e botão de pausa por doença/descarga.'
+    ],
+    [
+      '📲 Instalar App, Notificações Push e Nuvem',
+      '<b>Instalar:</b> no <b>iPhone (Safari)</b> usa <i>Partilhar → Adicionar ao ecrã principal</i> e abre sempre pelo ícone; no <b>Android (Chrome)</b> usa <i>⋮ → Instalar app</i>.<br><b>Notificações:</b> depois de instalada, toca em <b>🔔 Ativar Notificações Push</b> em ⚙️ Dados e permite.<br><b>Nuvem:</b> os treinos guardam-se automaticamente no Firebase — se mudares de telemóvel, basta abrir o link e entrar com o mesmo nome para recuperar tudo.'
+    ]
+  ];
+
+  return `<div class="c col">
+    <div class="row-between row-wrap">
+      <div>
+        <b class="t-acc">❓ Como Funciona o GYM RPG</b>
+        <div class="t-xxs t-dim">Guia rápido para tirar o máximo partido do jogo</div>
+      </div>
+      <button class="b btn-xs" onclick="openTourModal(0)">🎓 Tour Rápido (5 passos)</button>
+    </div>
+    <div class="col-sm mt1">
+      ${topics.map(([title, body]) => `<details class="guide-item">
+        <summary class="guide-sum">
+          <span><b>${title}</b></span>
+          <span class="feed-arrow" aria-hidden="true">▾</span>
+        </summary>
+        <div class="guide-body">${body}</div>
+      </details>`).join('')}
+    </div>
+  </div>`;
+}
+
+function getAdminManageableFriends() {
+  const map = {};
+  Object.entries(LEAGUE.players || {}).forEach(([slug, p]) => {
+    if (!slug || slug === 'joao' || slug === 'midina') return;
+    map[slug] = {
+      slug,
+      name: (p && p.name) || slug,
+      lv: (p && +p.lv) || 1,
+      gender: (p && p.gender) || 'm',
+      coupleRoom: (p && p.coupleRoom) || '',
+      coupleLabel: (p && p.coupleLabel) || '',
+      wkTrades: (p && +p.wkTrades) || 0
+    };
+  });
+  Object.values(LEAGUE.hist || {}).forEach(wkObj => {
+    if (!wkObj || typeof wkObj !== 'object') return;
+    Object.entries(wkObj).forEach(([slug, r]) => {
+      if (!slug || slug === 'joao' || slug === 'midina' || map[slug]) return;
+      map[slug] = {
+        slug,
+        name: (r && r.name) || slug,
+        lv: (r && +r.lv) || 1,
+        gender: (r && r.gender) || 'm',
+        coupleRoom: (r && r.coupleRoom) || '',
+        coupleLabel: (r && r.coupleLabel) || '',
+        wkTrades: (r && +r.trades) || 0
+      };
+    });
+  });
+  return Object.values(map).sort((a, b) => a.name.localeCompare(b.name, 'pt-PT'));
+}
+
+function openAdminRemoveFriendModal(slug) {
+  if (!isAdminOwner()) return;
+  const f = getAdminManageableFriends().find(x => x.slug === slug);
+  if (!f) return toast('Amigo não encontrado na lista.');
+  const hasCouple = !!(f.coupleRoom && f.coupleRoom !== 'joao-midina');
+  const old = $('#admRemModal'); if (old) old.remove();
+  const o = document.createElement('div');
+  o.id = 'admRemModal';
+  o.className = 'modal-bg';
+  o.setAttribute('role', 'dialog');
+  o.onclick = e => { if (e.target === o) o.remove(); };
+  o.innerHTML = `<div class="c c-danger modal-box tl col" style="max-width:400px">
+    <div class="row-between">
+      <div>
+        <div class="t-xxs upper t-red fw-b">🛡️ Gestão da Liga (Só João)</div>
+        <div class="t-lg fw-b hud-font">Remover ${esc(f.name)}</div>
+        <div class="t-xxs t-dim">ID: <code>${esc(f.slug)}</code> · Nv ${f.lv}</div>
+      </div>
+      <button class="g btn-xs btn-sq" onclick="document.getElementById('admRemModal').remove()">✕</button>
+    </div>
+
+    <div class="subbox t-xs t-dim">
+      Vai remover <b>${esc(f.name)}</b> do ranking atual, do histórico semanal e do Feed da Liga, e impedir que volte a ser adicionado automaticamente se ainda abrir a app.
+    </div>
+
+    <label class="row t-xs" style="cursor:pointer">
+      <input id="admDelBk" type="checkbox" checked style="accent-color:var(--danger);width:16px;height:16px">
+      <span>Apagar também o backup na nuvem (<code>backups/${esc(f.slug)}</code>)</span>
+    </label>
+
+    ${hasCouple ? `<label class="row t-xs" style="cursor:pointer">
+      <input id="admDelCpl" type="checkbox" style="accent-color:var(--danger);width:16px;height:16px">
+      <span>Remover também da sala de casal (<code>${esc(f.coupleRoom)}</code>)</span>
+    </label>` : ''}
+
+    <div class="row mt2">
+      <button class="g btn-sm f1" onclick="document.getElementById('admRemModal').remove()">Cancelar</button>
+      <button id="admRemConfirmBtn" class="b btn-sm f1" style="background:var(--danger);color:#fff;box-shadow:0 0 14px rgba(255,77,109,.4)" onclick="adminExecRemoveFriend('${jsEsc(f.slug)}','${jsEsc(f.name)}','${jsEsc(f.coupleRoom)}')">🗑️ Confirmar</button>
+    </div>
+  </div>`;
+  document.body.append(o);
+}
+
+async function adminExecRemoveFriend(slug, name, coupleRoom) {
+  if (!isAdminOwner() || !slug || slug === 'joao' || slug === 'midina') return;
+  const fbUrl = DUO.url || DEFAULT_FB_URL;
+  if (!fbUrl) return toast('Firebase não configurado.');
+  const delBk = !!($('#admDelBk')?.checked);
+  const delCpl = !!($('#admDelCpl')?.checked);
+  const btn = $('#admRemConfirmBtn');
+  if (btn) { btn.disabled = true; btn.textContent = '⏳ A remover…'; }
+
+  const base = `${fbUrl}/rooms/${LEAGUE_ROOM}`;
+  const revTs = Date.now();
+  try {
+    const [histKeys, eventsRaw] = await Promise.all([
+      fbJson(`${base}/history.json?shallow=true`),
+      fbJson(`${base}/events.json`)
+    ]);
+
+    const patchBody = {};
+    patchBody[`players/${slug}`] = null;
+    const curWk = wkn(dnum(td()));
+    const wkSet = new Set([String(curWk), String(curWk - 1), ...Object.keys(histKeys || {})]);
+    wkSet.forEach(wk => { patchBody[`history/${wk}/${slug}`] = null; });
+
+    Object.entries(eventsRaw || {}).forEach(([evKey, ev]) => {
+      if (ev && (ev.slug === slug || (name && nz(ev.who) === nz(name)))) {
+        patchBody[`events/${evKey}`] = null;
+      }
+    });
+
+    patchBody[`meta/removed/${slug}`] = { name: name || slug, ts: revTs };
+    patchBody['meta/rev'] = revTs;
+    if (delBk) patchBody[`backups/${slug}`] = null;
+
+    const pr = await fetch(`${base}.json`, {
+      method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(patchBody)
+    });
+    if (!pr || !pr.ok) throw new Error('HTTP ' + (pr ? pr.status : 'erro'));
+    _lgRev = revTs;
+
+    if (delCpl && coupleRoom && coupleRoom !== 'joao-midina') {
+      const cBase = `${fbUrl}/rooms/${encodeURIComponent(coupleRoom)}`;
+      const cKey = fbSafeKey(name || slug);
+      await fetch(`${cBase}/players/${encodeURIComponent(cKey)}.json`, { method: 'DELETE' }).catch(() => {});
+      bumpRoomRev(cBase);
+    }
+
+    if (LEAGUE.players) delete LEAGUE.players[slug];
+    Object.values(LEAGUE.hist || {}).forEach(wkObj => { if (wkObj && wkObj[slug]) delete wkObj[slug]; });
+    LEAGUE.feed = (LEAGUE.feed || []).filter(e => !(e && (e.slug === slug || (name && nz(e.who) === nz(name)))));
+    LEAGUE.removed = LEAGUE.removed || {};
+    LEAGUE.removed[slug] = { name: name || slug, ts: revTs };
+    saveLeagueCache();
+
+    const m = $('#admRemModal'); if (m) m.remove();
+    toast(`✅ ${name || slug} removido da Liga${delBk ? ' e backup apagado' : ''}!`);
+    R();
+  } catch (e) {
+    if (btn) { btn.disabled = false; btn.textContent = '🗑️ Confirmar'; }
+    toast('⚠️ Erro ao remover amigo: ' + ((e && e.message) ? e.message : 'verifica a ligação'));
+  }
+}
+
+async function adminRestoreFriend(slug) {
+  if (!isAdminOwner() || !slug) return;
+  const fbUrl = DUO.url || DEFAULT_FB_URL;
+  if (!fbUrl) return;
+  const base = `${fbUrl}/rooms/${LEAGUE_ROOM}`;
+  try {
+    await fetch(`${base}/meta/removed/${encodeURIComponent(slug)}.json`, { method: 'DELETE' });
+    bumpRoomRev(base);
+    if (LEAGUE.removed) delete LEAGUE.removed[slug];
+    saveLeagueCache();
+    toast(`↩ ${slug} re-autorizado na Liga (basta reativar ou abrir a app).`);
+    R();
+  } catch (e) {
+    toast('⚠️ Erro ao re-autorizar.');
+  }
+}
+
+function vAdminLeagueMgr() {
+  if (!isAdminOwner()) return '';
+  const friends = getAdminManageableFriends();
+  const removedEntries = Object.entries(LEAGUE.removed || {}).filter(([sl]) => sl && sl !== 'joao' && sl !== 'midina');
+  return `<div class="c col" style="border-color:rgba(255,77,109,0.34)">
+    <div class="row-between">
+      <div>
+        <b class="t-red">🛡️ Gerir Amigos da Liga (Só João)</b>
+        <div class="t-xxs t-dim">Remove amigos que já não querem participar na Liga ou no jogo</div>
+      </div>
+      <button class="g btn-xs btn-sq" onclick="leaguePoll(true)" title="Atualizar lista">🔄</button>
+    </div>
+    ${friends.length ? `<div class="col-sm">
+      ${friends.map(f => `<div class="adm-friend-row">
+        <div style="min-width:0">
+          <div class="t-xs fw-b trunc">${f.gender === 'f' ? '♀️' : '♂️'} ${esc(f.name)} <span class="t-xxs t-dim">· Nv ${f.lv}</span></div>
+          <div class="t-xxs t-mut trunc">@${esc(f.slug)}${f.coupleLabel ? ` · 💞 ${esc(f.coupleLabel)}` : ''}</div>
+        </div>
+        <button class="g btn-xs btn-sq btn-danger shrink0" onclick="openAdminRemoveFriendModal('${jsEsc(f.slug)}')">🗑️ Remover</button>
+      </div>`).join('')}
+    </div>` : `<div class="subbox t-xs t-mut tc">Sem outros amigos ativos na Liga neste momento.</div>`}
+    ${removedEntries.length ? `<details class="pt2">
+      <summary class="t-xxs t-dim fw-b">🚫 Removidos (${removedEntries.length}) — tocar para re-autorizar</summary>
+      <div class="col-sm mt2">
+        ${removedEntries.map(([sl, info]) => `<div class="adm-friend-row">
+          <span class="t-xs trunc">${esc((info && info.name) || sl)} <span class="t-xxs t-mut">(@${esc(sl)})</span></span>
+          <button class="g btn-xs btn-sq shrink0" onclick="adminRestoreFriend('${jsEsc(sl)}')">↩ Re-autorizar</button>
+        </div>`).join('')}
+      </div>
+    </details>` : ''}
+  </div>`;
 }
 
 function vUpdateCard() {
