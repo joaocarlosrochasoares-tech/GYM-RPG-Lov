@@ -1,5 +1,5 @@
 /* ==========================================================================
-   GYM RPG v9.3 — Motor Partilhado (João, Midina & Liga de Amigos)
+   GYM RPG v9.4 — Motor Partilhado (João, Midina & Liga de Amigos)
    Lê toda a configuração específica a partir de window.PROFILE (config.js)
    ========================================================================== */
 'use strict';
@@ -19,16 +19,14 @@ const sharedMedia = f => MEDIA_BASE + f;
 const IC = ['🛡️', '🦵', '⚓', '🔥'];
 const LG = P.legacyDays || {};
 const EMB = 'embutido';
-const APP_VER = 'v9.3';
+const APP_VER = 'v9.4';
 const APP_CHANGELOG = {
   ver: APP_VER,
-  date: '25/12/2026',
-  title: 'Mega-Bosses Mensais da Liga',
+  date: '26/12/2026',
+  title: 'Correção das Apostas da Arena',
   items: [
-    '🐉 12 Mega-Bosses Mensais na Liga de Amigos: cada mês traz um Mega-Boss épico para derrotar em equipa (Dezembro em Pré-Temporada com Bahamut Astral; arranca a valer a 01/01 com Kronos Glacial).',
-    '🎁 Recompensas de Raid & Overkill: abater o Mega-Boss desbloqueia o Baú da Liga (+500 XP + Título exclusivo do mês), Mural de Mega-Bosses e disputa pelo 👑 MVP de Dano.',
-    '📈 Escalada Justa & Vídeos Automáticos: HP escala pelos atletas ativos congelados no dia 1 (22.000/atleta), +8% Pressão por vitória (−6% se escapar), +15% por Tier anual e transição automática de JPG para vídeo MP4.',
-    { scope: 'owner', text: '🛡️ Controlo do Mega-Boss (Só João): painel em ⚙️ Dados para ajustar Jogadores Base, Multiplicador de HP ou Pressão Global da Liga.' }
+    '🔒 Vencedor da Aposta Fixado: cada aposta guarda agora a semana em que foi fechada e congela o vencedor real até ser confirmada como cumprida — nunca mais muda de dono na semana seguinte.',
+    '🔄 Corrigir Aposta Anterior: se uma aposta antiga ficou por cumprir antes desta atualização, podes corrigir o vencedor com 1 toque diretamente no cartão da aposta.'
   ]
 };
 
@@ -6335,7 +6333,8 @@ function hasArenaAlert() {
     const leader = my.rel > pRel ? me : pRel > my.rel ? (p ? p.name : 'Parceiro') : 'Empate';
     const b = getBetData();
     if (b.status === 'negotiating' && b.proposedBy && b.proposedBy !== me) return true;
-    if (b.status === 'locked' && weekEnded && !tugVoided && leader === me) return true;
+    const bs = resolveBetState(b, my.wk, weekEnded, leader, p ? p.name : '', tugVoided);
+    if (bs.isPending && !bs.isVoided && bs.winner === me) return true;
 
     const latestPartnerEv = (DUO.feed || []).find(e => e.who !== me);
     if (latestPartnerEv && latestPartnerEv.ts > (DUO.seenTs || 0)) return true;
@@ -7472,11 +7471,49 @@ async function saveBetData(b, pushMsg) {
   duoPoll(true);
 }
 
+function resolveBetState(b, curWk, weekEnded, curLeader, peerName, curVoided) {
+  if (!b || b.status !== 'locked') {
+    return { isPending: false, isVoided: false, isDeload: false, winner: '', betWk: 0, isOldWeek: false };
+  }
+  const me = DUO.me || P.defaultName;
+  const outro = peerName || getPeerFallbackName();
+  const betWk = +b.wk || curWk;
+  const isOldWeek = betWk < curWk;
+
+  // Se o vencedor já foi congelado (ou corrigido), mantém-se fixo até ser confirmado como cumprido
+  if (b.winner) {
+    return { isPending: true, isVoided: false, isDeload: false, winner: b.winner, betWk, isOldWeek };
+  }
+
+  const betVoided = isOldWeek ? isWeekVoided(betWk) : !!curVoided;
+  const betDeload = isOldWeek ? isWeekDeload(betWk) : isWeekDeload(curWk);
+  if (betVoided) {
+    return { isPending: false, isVoided: true, isDeload: betDeload, winner: '', betWk, isOldWeek };
+  }
+
+  const betEnded = isOldWeek || !!weekEnded;
+  if (!betEnded) {
+    return { isPending: false, isVoided: false, isDeload: false, winner: '', betWk, isOldWeek: false };
+  }
+
+  let winner = curLeader;
+  if (isOldWeek) {
+    const hObj = DUO.hist && DUO.hist[betWk];
+    if (hObj) {
+      const rm = hObj[me] ? (+hObj[me].rel || 0) : 0;
+      const rp = hObj[outro] ? (+hObj[outro].rel || 0) : 0;
+      winner = rm > rp ? me : rp > rm ? outro : 'Empate';
+    }
+  }
+  return { isPending: true, isVoided: false, isDeload: false, winner, betWk, isOldWeek };
+}
+
 function betPropose() {
   const txt = ($('#betInput')?.value || '').trim();
   if (!txt) return toast('Escreve primeiro a proposta de aposta!');
   const me = DUO.me || P.defaultName, b = getBetData();
   b.text = txt; b.proposedBy = me; b.status = 'negotiating';
+  delete b.winner; delete b.wk;
   saveBetData(b, `🎲 ${me} propôs uma aposta: "${txt}"`);
   toast('Proposta enviada!');
 }
@@ -7497,14 +7534,27 @@ function betAccept() {
   const me = DUO.me || P.defaultName, b = getBetData();
   if (!b.text) return;
   if (b.proposedBy === me) return toast('Tem de ser o outro a aceitar a tua proposta!');
-  b.status = 'locked'; b.acceptedBy = me;
+  b.status = 'locked';
+  b.acceptedBy = me;
+  b.wk = wkn(dnum(td()));
+  b.winner = '';
   saveBetData(b, `🔒 ${me} aceitou a aposta "${b.text}"! A semana está oficialmente lançada.`);
   toast('🔒 Aposta fechada até Sexta às 23:59!');
 }
 
+function betTransferWinner(newWinner) {
+  if (!newWinner) return;
+  const b = getBetData();
+  if (b.status !== 'locked') return;
+  b.winner = newWinner;
+  if (!b.wk) b.wk = wkn(dnum(td())) - 1;
+  saveBetData(b, `🔄 Aposta pendente atribuída a ${newWinner} até ser cumprida.`);
+  toast(`🔒 Aposta fixada em ${newWinner} até ser cumprida!`);
+}
+
 function betConfirmSettled(winnerName) {
   const me = DUO.me || P.defaultName;
-  if (winnerName !== me) return toast('Apenas o vencedor pode confirmar a conclusão!');
+  if (winnerName !== me && winnerName !== 'Empate') return toast('Apenas o vencedor pode confirmar a conclusão!');
   saveBetData({ text: '', proposedBy: '', status: 'empty', lastMsg: {} }, `🏆 ${me} confirmou que a aposta foi cumprida! Já podem negociar a próxima.`);
   toast('🏆 Aposta concluída! Espaço aberto para nova aposta.');
 }
@@ -7519,25 +7569,37 @@ function renderWeeklyBetCard(weekEnded, winnerName, peerName, tugVoided, isDeloa
   const me = DUO.me || P.defaultName;
   const b = getBetData();
   const outro = peerName || getPeerFallbackName();
+  const curWk = wkn(dnum(td()));
+  const bs = resolveBetState(b, curWk, weekEnded, winnerName, outro, tugVoided);
 
-  if (b.status === 'locked' && tugVoided) {
+  // Congela automaticamente o vencedor da aposta no Firebase assim que a semana dela termina
+  if (b.status === 'locked' && bs.isPending && !b.winner && bs.winner && bs.winner !== 'Empate' && b.wk) {
+    b.winner = bs.winner;
+    saveBetData(b, '');
+  }
+
+  if (b.status === 'locked' && bs.isVoided) {
+    const dl = bs.isDeload || isDeload;
     return `<div class="bet-card bet-pending">
-      <div class="row-between"><b class="t-gold t-xs">${isDeload ? '🛌 Aposta Suspensa (Semana de Descarga)' : '🤒 Aposta Suspensa (Semana Anulada)'}</b><span class="chip chip-warn">Pausada</span></div>
+      <div class="row-between"><b class="t-gold t-xs">${dl ? '🛌 Aposta Suspensa (Semana de Descarga)' : '🤒 Aposta Suspensa (Semana Anulada)'}</b><span class="chip chip-warn">Pausada</span></div>
       <div class="subbox t-xs fw-b">"${esc(b.text)}"</div>
-      <div class="t-xxs t-dim">${isDeload ? 'Semana de Descarga do Casal ativa — esta aposta não tem vencedor.' : 'O Cabo de Guerra desta semana foi anulado por acordo mútuo — esta aposta não tem vencedor.'}</div>
+      <div class="t-xxs t-dim">${dl ? 'Semana de Descarga do Casal ativa — esta aposta não tem vencedor.' : 'O Cabo de Guerra desta semana foi anulado por acordo mútuo — esta aposta não tem vencedor.'}</div>
       <button class="g btn-xs btn-full" onclick="betCancelVoided()">🗑️ Limpar aposta desta semana</button>
     </div>`;
   }
 
-  if (b.status === 'locked' && weekEnded) {
-    const souVencedor = (winnerName === me);
+  if (b.status === 'locked' && bs.isPending) {
+    const realWinner = bs.winner;
+    const souVencedor = (realWinner === me);
+    const badgeLbl = bs.isOldWeek ? 'Semana anterior' : 'Fim de Semana';
     return `<div class="bet-card bet-pending">
-      <div class="row-between"><b class="t-gold t-xs">🏆 Aposta Pendente de Conclusão</b><span class="chip chip-warn">Fim de Semana</span></div>
+      <div class="row-between"><b class="t-gold t-xs">🏆 Aposta Pendente de Conclusão</b><span class="chip chip-warn">${badgeLbl}</span></div>
       <div class="subbox t-xs fw-b">"${esc(b.text)}"</div>
       ${souVencedor
-        ? `<button class="b btn-sm btn-full" onclick="betConfirmSettled('${jsEsc(winnerName)}')">✅ Confirmar que ${esc(outro)} cumpriu a aposta</button>
-           <div class="t-xxs t-dim tc">Só depois de confirmares abre espaço para a próxima aposta.</div>`
-        : `<div class="subbox t-xs t-gold tc">⏳ À espera que <b>${esc(winnerName === 'Empate' ? outro : winnerName)}</b> confirme que cumpriste a aposta.</div>`
+        ? `<button class="b btn-sm btn-full" onclick="betConfirmSettled('${jsEsc(realWinner)}')">✅ Confirmar que ${esc(outro)} cumpriu a aposta</button>
+           <div class="t-xxs t-dim tc">Só depois de confirmares abre espaço para a próxima aposta.</div>
+           ${!b.winner ? `<button class="g btn-xs btn-full mt1" onclick="betTransferWinner('${jsEsc(outro)}')">🔄 Esta aposta era de ${esc(outro)} (semana passada)</button>` : ''}`
+        : `<div class="subbox t-xs t-gold tc">⏳ À espera que <b>${esc(realWinner === 'Empate' ? outro : realWinner)}</b> confirme que cumpriste a aposta.</div>`
       }
     </div>`;
   }
